@@ -48,3 +48,4 @@ public class TMDbServiceTests
         Assert.Equal("Breaking Bad (2008)", show.DisplayTitle);
     }
 }
+

@@ -50,3 +50,4 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
   - Tastatur-Shortcuts: `Strg+Z` (Undo), `Strg+Enter` (Umbenennen ausführen).
 - **Test-Suite**:
   - 26 Unit-Tests für Scraping, Rename-Logik, Compliance-Regeln, FolderPacker, GoPro-Sequenzierung, TMDb-Mapping und Undo-System.
+

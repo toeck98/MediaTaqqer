@@ -79,3 +79,4 @@ public class UndoServiceTests : IDisposable
         Assert.False(_service.CanRedo);
     }
 }
+
