@@ -104,3 +104,4 @@ public class MkvToolServiceTests
         Assert.Contains("--edit track:@1003 --set flag-forced=\"1\"", args);
     }
 }
+

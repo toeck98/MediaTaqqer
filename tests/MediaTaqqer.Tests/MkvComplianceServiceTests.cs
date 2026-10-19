@@ -110,3 +110,4 @@ public class MkvComplianceServiceTests
         Assert.False(result.Violations[0].IsAutoFixable);
     }
 }
+
