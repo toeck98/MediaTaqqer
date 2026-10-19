@@ -1,16 +1,361 @@
 @page "/folder-packer"
+@inject FolderPackerService PackerService
+@inject FileService FileService
+@inject SettingsService SettingsService
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
 
 <PageTitle>Ordner packen - MediaTaqqer</PageTitle>
 
-<MudText Typo="Typo.h5" Class="mb-2">
+<MudText Typo="Typo.h5" Class="mb-1">
     <MudIcon Icon="@Icons.Material.Filled.FolderZip" Class="mr-2" />
     Ordner packen & organisieren
 </MudText>
 <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">
-    Staffeldiscs konsolidieren und Filme automatisch in Jellyfin-Einzelordner einsortieren.
+    Staffeldiscs zusammenführen oder Filme automatisch in Jellyfin-Einzelordner einsortieren.
 </MudText>
 
-<MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
-    Dieses Feature wird in <strong>Phase 4</strong> implementiert.
-</MudAlert>
+<MudTabs Elevation="2" Rounded="true" ApplyEffectsToContainer="true" Class="mb-4">
+    <!-- MODUS 1: STAFFEL- & DISC-ORDNER KONSOLIDIEREN -->
+    <MudTabPanel Text="Staffel / Discs konsolidieren" Icon="@Icons.Material.Filled.FolderCopy">
+        <MudCard Elevation="0" Class="pa-4">
+            <MudGrid>
+                <!-- Quellordner -->
+                <MudItem xs="12" md="6">
+                    <MudText Typo="Typo.subtitle2" Class="font-weight-bold mb-2">1. Quellordner (z.B. Disc 1, Disc 2):</MudText>
+                    <MudPaper Outlined="true" Class="pa-2 mb-2" Style="height: 180px; overflow-y: auto;">
+                        <MudList T="string" Dense="true">
+                            @foreach (var src in _sourceFolders)
+                            {
+                                <MudListItem Icon="@Icons.Material.Filled.Folder">
+                                    <div class="d-flex justify-space-between align-center">
+                                        <MudText Typo="Typo.body2" Class="text-truncate" Style="max-width: 320px;" title="@src">@src</MudText>
+                                        <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" OnClick="@(() => _sourceFolders.Remove(src))" />
+                                    </div>
+                                </MudListItem>
+                            }
+                            @if (!_sourceFolders.Any())
+                            {
+                                <MudText Typo="Typo.caption" Color="Color.Secondary" Align="Align.Center" Class="py-6 d-block">
+                                    Noch keine Quellordner hinzugefügt.
+                                </MudText>
+                            }
+                        </MudList>
+                    </MudPaper>
+                    <MudButton Variant="Variant.Outlined"
+                               Color="Color.Primary"
+                               Size="Size.Small"
+                               StartIcon="@Icons.Material.Filled.CreateNewFolder"
+                               OnClick="AddSourceFolder">
+                        Quellordner hinzufügen...
+                    </MudButton>
+                </MudItem>
 
+                <!-- Zielordner & Optionen -->
+                <MudItem xs="12" md="6">
+                    <MudText Typo="Typo.subtitle2" Class="font-weight-bold mb-2">2. Zielordner & Optionen:</MudText>
+                    <MudTextField @bind-Value="_destinationFolder"
+                                  Label="Gemeinsamer Zielordner"
+                                  Variant="Variant.Outlined"
+                                  Margin="Margin.Dense"
+                                  Adornment="Adornment.End"
+                                  AdornmentIcon="@Icons.Material.Filled.FolderOpen"
+                                  OnAdornmentClick="BrowseDestinationFolder"
+                                  Class="mb-3" />
+
+                    <MudCheckBox @bind-Value="_moveNonVideosToTrash"
+                                 Label="Nicht-Video-Dateien in Unterordner 'trash/' auslagern"
+                                 Color="Color.Primary"
+                                 Dense="true" />
+                    <MudCheckBox @bind-Value="_deleteEmptySourceFolders"
+                                 Label="Leere Quellordner nach Erfolg löschen"
+                                 Color="Color.Warning"
+                                 Dense="true" />
+
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Primary"
+                               Class="mt-4"
+                               FullWidth="true"
+                               StartIcon="@Icons.Material.Filled.Preview"
+                               OnClick="PlanConsolidation"
+                               Disabled="!_sourceFolders.Any() || string.IsNullOrEmpty(_destinationFolder)">
+                        Vorschau erstellen
+                    </MudButton>
+                </MudItem>
+            </MudGrid>
+        </MudCard>
+
+        @if (_consolidationPlan.Any())
+        {
+            <MudDivider Class="my-3" />
+            <MudText Typo="Typo.subtitle2" Class="px-4 font-weight-bold">
+                Vorschau: @_consolidationPlan.Count Dateien werden verschoben (@_consolidationPlan.Count(p => p.IsVideo) Videos)
+            </MudText>
+
+            <MudTable Items="_consolidationPlan" Dense="true" Hover="true" Elevation="0" Height="280px" FixedHeader="true" Class="mt-2">
+                <HeaderContent>
+                    <MudTh Style="width: 40px;">Typ</MudTh>
+                    <MudTh>Quelldatei</MudTh>
+                    <MudTh Style="width: 30px; text-align: center;"></MudTh>
+                    <MudTh>Zielpfad</MudTh>
+                    <MudTh Style="width: 90px;">Größe</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd>
+                        @if (context.IsVideo)
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Filled">Video</MudChip>
+                        }
+                        else
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Default" Variant="Variant.Outlined">Trash</MudChip>
+                        }
+                    </MudTd>
+                    <MudTd Class="text-truncate" Style="max-width: 320px;" title="@context.SourcePath">@context.SourceFileName</MudTd>
+                    <MudTd Style="text-align: center;"><MudIcon Icon="@Icons.Material.Filled.ArrowForward" Size="Size.Small" Color="Color.Secondary" /></MudTd>
+                    <MudTd Class="text-truncate font-weight-bold" Style="max-width: 380px;" title="@context.DestinationPath">@context.DestinationPath</MudTd>
+                    <MudTd>@context.FormattedSize</MudTd>
+                </RowTemplate>
+            </MudTable>
+
+            <MudPaper Class="d-flex justify-end pa-4" Elevation="0">
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Success"
+                           Size="Size.Large"
+                           StartIcon="@Icons.Material.Filled.DriveFileMove"
+                           OnClick="ExecuteConsolidation"
+                           Disabled="_isProcessing">
+                    @(_isProcessing ? "Verschiebe Dateien..." : $"Jetzt {_consolidationPlan.Count} Dateien konsolidieren")
+                </MudButton>
+            </MudPaper>
+        }
+    </MudTabPanel>
+
+    <!-- MODUS 2: JELLYFIN MOVIE FOLDER PACKER -->
+    <MudTabPanel Text="Jellyfin Movie Packer" Icon="@Icons.Material.Filled.Movie">
+        <MudCard Elevation="0" Class="pa-4">
+            <MudGrid Class="align-center">
+                <MudItem xs="12" md="8">
+                    <MudTextField @bind-Value="_moviesFolder"
+                                  Label="Ordner mit Filmen"
+                                  HelperText="Jeder Film wird in einen eigenen Unterordner nach Jellyfin-Standard sortiert"
+                                  Variant="Variant.Outlined"
+                                  Margin="Margin.Dense"
+                                  Adornment="Adornment.End"
+                                  AdornmentIcon="@Icons.Material.Filled.FolderOpen"
+                                  OnAdornmentClick="BrowseMoviesFolder" />
+                </MudItem>
+                <MudItem xs="12" md="4">
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Primary"
+                               StartIcon="@Icons.Material.Filled.Search"
+                               FullWidth="true"
+                               OnClick="ScanMoviesFolder"
+                               Disabled="_isProcessing">
+                        Filme scannen & Vorschau
+                    </MudButton>
+                </MudItem>
+            </MudGrid>
+        </MudCard>
+
+        @if (_moviePackingPlan.Any())
+        {
+            <MudDivider Class="my-3" />
+            <MudText Typo="Typo.subtitle2" Class="px-4 font-weight-bold">
+                Gefundene Filme: @_moviePackingPlan.Count(p => p.IsVideo) (inklusive @_moviePackingPlan.Count(p => !p.IsVideo) Sidecars)
+            </MudText>
+
+            <MudTable Items="_moviePackingPlan" Dense="true" Hover="true" Elevation="0" Height="320px" FixedHeader="true" Class="mt-2">
+                <HeaderContent>
+                    <MudTh Style="width: 40px;">Typ</MudTh>
+                    <MudTh>Aktuelle Datei</MudTh>
+                    <MudTh Style="width: 30px; text-align: center;"></MudTh>
+                    <MudTh>Neuer Einzelordner-Pfad</MudTh>
+                    <MudTh Style="width: 90px;">Größe</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd>
+                        @if (context.IsVideo)
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Filled">Film</MudChip>
+                        }
+                        else
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Outlined">Sidecar</MudChip>
+                        }
+                    </MudTd>
+                    <MudTd Class="text-truncate" Style="max-width: 320px;" title="@context.SourcePath">@context.SourceFileName</MudTd>
+                    <MudTd Style="text-align: center;"><MudIcon Icon="@Icons.Material.Filled.ArrowForward" Size="Size.Small" Color="Color.Secondary" /></MudTd>
+                    <MudTd Class="text-truncate font-weight-bold" Style="max-width: 380px;" title="@context.DestinationPath">@context.DestinationPath</MudTd>
+                    <MudTd>@context.FormattedSize</MudTd>
+                </RowTemplate>
+            </MudTable>
+
+            <MudPaper Class="d-flex justify-end pa-4" Elevation="0">
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Success"
+                           Size="Size.Large"
+                           StartIcon="@Icons.Material.Filled.DriveFileMove"
+                           OnClick="ExecuteMoviePacking"
+                           Disabled="_isProcessing">
+                    @(_isProcessing ? "Verschiebe Filme..." : "Filme in Einzelordner verschieben")
+                </MudButton>
+            </MudPaper>
+        }
+    </MudTabPanel>
+</MudTabs>
+
+@if (_isProcessing)
+{
+    <MudProgressLinear Color="Color.Primary" Value="_processProgress" Class="my-4" />
+}
+
+@code {
+    // Modus 1: Konsolidierung
+    private List<string> _sourceFolders = [];
+    private string _destinationFolder = string.Empty;
+    private bool _moveNonVideosToTrash = true;
+    private bool _deleteEmptySourceFolders = true;
+    private List<PackerPlanItem> _consolidationPlan = [];
+
+    // Modus 2: Movie Packer
+    private string _moviesFolder = string.Empty;
+    private List<PackerPlanItem> _moviePackingPlan = [];
+
+    private bool _isProcessing = false;
+    private int _processProgress = 0;
+
+    private async Task AddSourceFolder()
+    {
+        var dialog = await DialogService.ShowAsync<FolderPickerDialog>("Quellordner hinzufügen");
+        var result = await dialog.Result;
+
+        if (result != null && !result.Canceled && result.Data is string folder)
+        {
+            if (!_sourceFolders.Contains(folder, StringComparer.OrdinalIgnoreCase))
+            {
+                _sourceFolders.Add(folder);
+            }
+        }
+    }
+
+    private async Task BrowseDestinationFolder()
+    {
+        var parameters = new DialogParameters<FolderPickerDialog>
+        {
+            { x => x.InitialPath, _destinationFolder }
+        };
+
+        var dialog = await DialogService.ShowAsync<FolderPickerDialog>("Zielordner wählen", parameters);
+        var result = await dialog.Result;
+
+        if (result != null && !result.Canceled && result.Data is string folder)
+        {
+            _destinationFolder = folder;
+        }
+    }
+
+    private void PlanConsolidation()
+    {
+        _consolidationPlan = PackerService.PlanConsolidation(_sourceFolders, _destinationFolder, _moveNonVideosToTrash);
+        if (!_consolidationPlan.Any())
+        {
+            Snackbar.Add("In den Quellordnern wurden keine Dateien gefunden.", Severity.Warning);
+        }
+    }
+
+    private async Task ExecuteConsolidation()
+    {
+        if (!_consolidationPlan.Any()) return;
+
+        _isProcessing = true;
+        _processProgress = 0;
+        StateHasChanged();
+
+        var progress = new Progress<int>(p =>
+        {
+            _processProgress = p;
+            StateHasChanged();
+        });
+
+        try
+        {
+            var res = await PackerService.ExecutePackingAsync(_consolidationPlan, _deleteEmptySourceFolders, progress);
+            Snackbar.Add($"{res.SuccessCount} Dateien erfolgreich konsolidiert!", Severity.Success);
+            _consolidationPlan.Clear();
+            _sourceFolders.Clear();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Fehler: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _isProcessing = false;
+        }
+    }
+
+    private async Task BrowseMoviesFolder()
+    {
+        var parameters = new DialogParameters<FolderPickerDialog>
+        {
+            { x => x.InitialPath, _moviesFolder }
+        };
+
+        var dialog = await DialogService.ShowAsync<FolderPickerDialog>("Filmordner wählen", parameters);
+        var result = await dialog.Result;
+
+        if (result != null && !result.Canceled && result.Data is string folder)
+        {
+            _moviesFolder = folder;
+            await ScanMoviesFolder();
+        }
+    }
+
+    private async Task ScanMoviesFolder()
+    {
+        if (string.IsNullOrWhiteSpace(_moviesFolder) || !Directory.Exists(_moviesFolder))
+        {
+            Snackbar.Add("Bitte einen gültigen Ordner angeben.", Severity.Warning);
+            return;
+        }
+
+        var files = await FileService.ScanDirectoryAsync(_moviesFolder, recursive: false);
+        _moviePackingPlan = PackerService.PlanMoviePacking(_moviesFolder, files);
+
+        if (!_moviePackingPlan.Any())
+        {
+            Snackbar.Add("Keine Filme im ausgewählten Ordner gefunden.", Severity.Warning);
+        }
+    }
+
+    private async Task ExecuteMoviePacking()
+    {
+        if (!_moviePackingPlan.Any()) return;
+
+        _isProcessing = true;
+        _processProgress = 0;
+        StateHasChanged();
+
+        var progress = new Progress<int>(p =>
+        {
+            _processProgress = p;
+            StateHasChanged();
+        });
+
+        try
+        {
+            var res = await PackerService.ExecutePackingAsync(_moviePackingPlan, deleteEmptySourceFolders: false, progress);
+            Snackbar.Add($"{res.SuccessCount} Dateien in Jellyfin-Einzelordner einsortiert!", Severity.Success);
+            _moviePackingPlan.Clear();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Fehler: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _isProcessing = false;
+        }
+    }
+}

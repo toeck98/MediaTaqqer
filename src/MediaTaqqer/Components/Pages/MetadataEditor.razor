@@ -1,16 +1,343 @@
 @page "/metadata-editor"
+@inject MetadataService MetadataService
+@inject FileService FileService
+@inject SettingsService SettingsService
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
 
 <PageTitle>Metadaten & Datum - MediaTaqqer</PageTitle>
 
-<MudText Typo="Typo.h5" Class="mb-2">
+<MudText Typo="Typo.h5" Class="mb-1">
     <MudIcon Icon="@Icons.Material.Filled.Tag" Class="mr-2" />
-    Metadaten- & Datums-Editor
+    Metadaten- & Zeitstempel-Editor
 </MudText>
 <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">
-    Sequenzielle Zeitstempel-Anpassungen (+1 Min), TagLib-Titel setzen oder entfernen und ExifTool-Integration.
+    Sequenzielle Zeitstempel-Anpassung (+1 Min/Datei) für exakte Player-Sortierung sowie Titel-Tag-Verwaltung.
 </MudText>
 
-<MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
-    Dieses Feature wird in <strong>Phase 4</strong> implementiert.
-</MudAlert>
+<!-- Ordner-Auswahl -->
+<MudCard Elevation="2" Class="mb-4">
+    <MudCardContent>
+        <MudGrid Class="align-center">
+            <MudItem xs="12" md="8">
+                <MudTextField @bind-Value="_selectedFolder"
+                              Label="Medienordner"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Adornment="Adornment.End"
+                              AdornmentIcon="@Icons.Material.Filled.FolderOpen"
+                              OnAdornmentClick="BrowseFolder" />
+            </MudItem>
+            <MudItem xs="6" md="2">
+                <MudCheckBox @bind-Value="_recursive" Label="Unterordner" Color="Color.Primary" Dense="true" />
+            </MudItem>
+            <MudItem xs="6" md="2">
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.Refresh"
+                           FullWidth="true"
+                           OnClick="LoadFiles"
+                           Disabled="_isProcessing">
+                    Laden
+                </MudButton>
+            </MudItem>
+        </MudGrid>
+    </MudCardContent>
+</MudCard>
 
+@if (_files.Any())
+{
+    <MudTabs Elevation="2" Rounded="true" ApplyEffectsToContainer="true" Class="mb-4">
+        <!-- TAB 1: ZEITSTEMPEL ANPASSEN -->
+        <MudTabPanel Text="Zeitstempel anpassen" Icon="@Icons.Material.Filled.AccessTime">
+            <MudGrid Class="pa-4 align-center">
+                <MudItem xs="12" sm="4">
+                    <MudDatePicker @bind-Date="_startDate"
+                                   Label="Start-Datum"
+                                   Variant="Variant.Outlined"
+                                   Margin="Margin.Dense" />
+                </MudItem>
+                <MudItem xs="12" sm="4">
+                    <MudTimePicker @bind-Time="_startTime"
+                                   Label="Start-Uhrzeit"
+                                   Variant="Variant.Outlined"
+                                   Margin="Margin.Dense" />
+                </MudItem>
+                <MudItem xs="12" sm="4">
+                    <MudStack Spacing="1">
+                        <MudCheckBox @bind-Value="_sequential" Label="Sequenziell (+1 Minute / Datei)" Color="Color.Primary" Dense="true" />
+                        <MudCheckBox @bind-Value="_updateFilesystem" Label="Dateisystem (Erstellt/Geändert)" Color="Color.Primary" Dense="true" />
+                        <MudCheckBox @bind-Value="_updateHeaders" Label="Header (MKV/MP4)" Color="Color.Secondary" Dense="true" />
+                    </MudStack>
+                </MudItem>
+            </MudGrid>
+
+            <MudDivider />
+
+            <!-- Datum-Vorschau-Tabelle -->
+            <MudTable Items="_files" Dense="true" Hover="true" Elevation="0" Height="340px" FixedHeader="true">
+                <HeaderContent>
+                    <MudTh Style="width: 40px;">#</MudTh>
+                    <MudTh>Dateiname</MudTh>
+                    <MudTh>Format</MudTh>
+                    <MudTh>Aktuelles Datum</MudTh>
+                    <MudTh Style="width: 40px; text-align: center;"></MudTh>
+                    <MudTh>Neues Zieldatum</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd>@(_files.IndexOf(context) + 1)</MudTd>
+                    <MudTd Class="font-weight-bold text-truncate" Style="max-width: 300px;">@context.FileName</MudTd>
+                    <MudTd><MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@context.Extension</MudChip></MudTd>
+                    <MudTd>@context.LastWriteTime?.ToString("dd.MM.yyyy HH:mm:ss")</MudTd>
+                    <MudTd Style="text-align: center;"><MudIcon Icon="@Icons.Material.Filled.ArrowForward" Size="Size.Small" Color="Color.Secondary" /></MudTd>
+                    <MudTd>
+                        @{
+                            var targetDate = CalculateTargetDate(_files.IndexOf(context));
+                        }
+                        <MudText Typo="Typo.body2" Color="Color.Primary" Class="font-weight-bold">
+                            @targetDate.ToString("dd.MM.yyyy HH:mm:ss")
+                        </MudText>
+                    </MudTd>
+                </RowTemplate>
+            </MudTable>
+
+            <MudPaper Class="d-flex justify-end pa-4" Elevation="0">
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           Size="Size.Large"
+                           StartIcon="@Icons.Material.Filled.Schedule"
+                           OnClick="ApplyDates"
+                           Disabled="_isProcessing">
+                    @(_isProcessing ? "Aktualisiere Zeitstempel..." : $"Zeitstempel für {_files.Count} Dateien anwenden")
+                </MudButton>
+            </MudPaper>
+        </MudTabPanel>
+
+        <!-- TAB 2: TITEL-TAGS (TAGLIBSHARP) -->
+        <MudTabPanel Text="Titel-Tags (Metadaten)" Icon="@Icons.Material.Filled.Label">
+            <MudPaper Class="pa-4 d-flex justify-space-between align-center flex-wrap gap-2" Elevation="0">
+                <MudStack Row="true" AlignItems="AlignItems.Center">
+                    <MudCheckBox @bind-Value="_replaceUmlauts" Label="Umlaute ersetzen" Color="Color.Primary" Dense="true" />
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Primary"
+                               StartIcon="@Icons.Material.Filled.DriveFileRenameOutline"
+                               OnClick="SetTitlesFromFileName"
+                               Disabled="_isProcessing">
+                        Dateiname als Titel-Tag setzen
+                    </MudButton>
+                </MudStack>
+
+                <MudButton Variant="Variant.Outlined"
+                           Color="Color.Error"
+                           StartIcon="@Icons.Material.Filled.DeleteSweep"
+                           OnClick="ClearAllTitles"
+                           Disabled="_isProcessing">
+                    Alle Titel-Tags entfernen
+                </MudButton>
+            </MudPaper>
+
+            <MudDivider />
+
+            <MudTable Items="_files" Dense="true" Hover="true" Elevation="0" Height="340px" FixedHeader="true">
+                <HeaderContent>
+                    <MudTh Style="width: 40px;">#</MudTh>
+                    <MudTh>Dateiname</MudTh>
+                    <MudTh>Interner Titel-Tag</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd>@(_files.IndexOf(context) + 1)</MudTd>
+                    <MudTd Class="font-weight-bold text-truncate" Style="max-width: 350px;">@context.FileName</MudTd>
+                    <MudTd>
+                        @if (!string.IsNullOrWhiteSpace(context.MetadataTitle))
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Filled">
+                                @context.MetadataTitle
+                            </MudChip>
+                        }
+                        else
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">(Kein Titel vorhanden)</MudText>
+                        }
+                    </MudTd>
+                </RowTemplate>
+            </MudTable>
+        </MudTabPanel>
+    </MudTabs>
+
+    @if (_isProcessing)
+    {
+        <MudProgressLinear Color="Color.Primary" Value="_processProgress" Class="mb-4" />
+    }
+}
+else if (!string.IsNullOrEmpty(_selectedFolder))
+{
+    <MudAlert Severity="Severity.Info" Class="mt-4">
+        Im ausgewählten Ordner wurden keine passenden Mediendateien gefunden.
+    </MudAlert>
+}
+
+@code {
+    private string _selectedFolder = string.Empty;
+    private bool _recursive = false;
+    private List<MediaFile> _files = [];
+
+    // Zeitstempel-Felder
+    private DateTime? _startDate = DateTime.Today;
+    private TimeSpan? _startTime = new TimeSpan(9, 0, 0); // 09:00:00 Uhr Standard
+    private bool _sequential = true;
+    private bool _updateFilesystem = true;
+    private bool _updateHeaders = true;
+
+    // Titel-Felder
+    private bool _replaceUmlauts = false;
+
+    // Status
+    private bool _isProcessing = false;
+    private int _processProgress = 0;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var settings = await SettingsService.GetSettingsAsync();
+        if (settings.RecentFolders.Any())
+        {
+            _selectedFolder = settings.RecentFolders.First();
+            await LoadFiles();
+        }
+    }
+
+    private async Task BrowseFolder()
+    {
+        var parameters = new DialogParameters<FolderPickerDialog>
+        {
+            { x => x.InitialPath, _selectedFolder }
+        };
+
+        var dialog = await DialogService.ShowAsync<FolderPickerDialog>("Ordner auswählen", parameters);
+        var result = await dialog.Result;
+
+        if (result != null && !result.Canceled && result.Data is string folder)
+        {
+            _selectedFolder = folder;
+            await SettingsService.AddRecentFolderAsync(folder);
+            await LoadFiles();
+        }
+    }
+
+    private async Task LoadFiles()
+    {
+        if (Directory.Exists(_selectedFolder))
+        {
+            _files = await FileService.ScanDirectoryAsync(_selectedFolder, _recursive);
+
+            // Metadaten für Titel-Tags parallel nachladen
+            foreach (var file in _files)
+            {
+                var meta = await MetadataService.ReadMetadataAsync(file.FullPath);
+                if (meta != null)
+                {
+                    file.MetadataTitle = meta.Title;
+                }
+            }
+        }
+    }
+
+    private DateTime CalculateTargetDate(int index)
+    {
+        var baseDate = _startDate ?? DateTime.Today;
+        var baseTime = _startTime ?? TimeSpan.Zero;
+        var start = baseDate.Date.Add(baseTime);
+
+        return _sequential ? start.AddMinutes(index) : start;
+    }
+
+    private async Task ApplyDates()
+    {
+        if (!_files.Any()) return;
+
+        var start = (_startDate ?? DateTime.Today).Date.Add(_startTime ?? TimeSpan.Zero);
+        _isProcessing = true;
+        _processProgress = 0;
+        StateHasChanged();
+
+        var progress = new Progress<int>(p =>
+        {
+            _processProgress = p;
+            StateHasChanged();
+        });
+
+        try
+        {
+            var res = await MetadataService.ApplyDatesAsync(_files, start, _sequential, _updateFilesystem, _updateHeaders, progress);
+            Snackbar.Add($"Zeitstempel für {res.SuccessCount} Dateien erfolgreich angewendet!", Severity.Success);
+            await LoadFiles();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Fehler: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _isProcessing = false;
+        }
+    }
+
+    private async Task SetTitlesFromFileName()
+    {
+        if (!_files.Any()) return;
+
+        _isProcessing = true;
+        _processProgress = 0;
+        StateHasChanged();
+
+        var progress = new Progress<int>(p =>
+        {
+            _processProgress = p;
+            StateHasChanged();
+        });
+
+        try
+        {
+            int updated = await MetadataService.SetTitlesFromFileNameAsync(_files, _replaceUmlauts, progress);
+            Snackbar.Add($"Titel-Tags für {updated} Dateien erfolgreich gesetzt!", Severity.Success);
+            await LoadFiles();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Fehler: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _isProcessing = false;
+        }
+    }
+
+    private async Task ClearAllTitles()
+    {
+        if (!_files.Any()) return;
+
+        _isProcessing = true;
+        _processProgress = 0;
+        StateHasChanged();
+
+        var progress = new Progress<int>(p =>
+        {
+            _processProgress = p;
+            StateHasChanged();
+        });
+
+        try
+        {
+            int cleared = await MetadataService.ClearTitlesAsync(_files, progress);
+            Snackbar.Add($"Titel-Tags aus {cleared} Dateien entfernt!", Severity.Info);
+            await LoadFiles();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Fehler: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _isProcessing = false;
+        }
+    }
+}

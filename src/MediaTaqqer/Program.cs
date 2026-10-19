@@ -15,6 +15,9 @@ builder.Services.AddSingleton<EpisodeScraperService>();
 builder.Services.AddSingleton<RenameService>();
 builder.Services.AddSingleton<MkvToolService>();
 builder.Services.AddSingleton<MkvComplianceService>();
+builder.Services.AddSingleton<MetadataService>();
+builder.Services.AddSingleton<FolderPackerService>();
+builder.Services.AddSingleton<GoProRenameService>();
 
 var app = builder.Build();
 

@@ -1,16 +1,222 @@
 @page "/quick-tools"
+@inject GoProRenameService GoProService
+@inject SettingsService SettingsService
+@inject FileService FileService
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+@using System.Diagnostics
 
 <PageTitle>Schnellwerkzeuge - MediaTaqqer</PageTitle>
 
-<MudText Typo="Typo.h5" Class="mb-2">
+<MudText Typo="Typo.h5" Class="mb-1">
     <MudIcon Icon="@Icons.Material.Filled.Bolt" Class="mr-2" />
-    Schnellwerkzeuge
+    Schnellwerkzeuge & externe Programme
 </MudText>
 <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">
-    GoPro-Massenumbenennung, MKVToolNix GUI Direktstart und Hilfsfunktionen.
+    GoPro-Massenumbenennung, Direktstart externer Tools und Analysefunktionen.
 </MudText>
 
-<MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
-    Dieses Feature wird in <strong>Phase 4</strong> implementiert.
-</MudAlert>
+<MudGrid>
+    <!-- GOPRO UMBENENNUNG -->
+    <MudItem xs="12" md="8">
+        <MudCard Elevation="2" Class="mb-4">
+            <MudCardHeader>
+                <CardHeaderAvatar>
+                    <MudAvatar Color="Color.Primary">
+                        <MudIcon Icon="@Icons.Material.Filled.Videocam" />
+                    </MudAvatar>
+                </CardHeaderAvatar>
+                <CardHeaderContent>
+                    <MudText Typo="Typo.h6">GoPro Video-Umbenennung</MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">
+                        Sortiert GOPR####.mp4 und Fortsetzungskapitel GP######.mp4 sequenziell (z.B. Urlaub #1, Urlaub #2)
+                    </MudText>
+                </CardHeaderContent>
+            </MudCardHeader>
+            <MudCardContent>
+                <MudGrid Class="align-center">
+                    <MudItem xs="12" sm="7">
+                        <MudTextField @bind-Value="_goproFolder"
+                                      Label="GoPro Ordner"
+                                      Variant="Variant.Outlined"
+                                      Margin="Margin.Dense"
+                                      Adornment="Adornment.End"
+                                      AdornmentIcon="@Icons.Material.Filled.FolderOpen"
+                                      OnAdornmentClick="BrowseGoProFolder" />
+                    </MudItem>
+                    <MudItem xs="12" sm="5">
+                        <MudTextField @bind-Value="_goproBaseName"
+                                      Label="Basisname (z.B. Mountainbike)"
+                                      Variant="Variant.Outlined"
+                                      Margin="Margin.Dense" />
+                    </MudItem>
+                </MudGrid>
 
+                <MudPaper Elevation="0" Class="d-flex justify-end mt-3">
+                    <MudButton Variant="Variant.Outlined"
+                               Color="Color.Primary"
+                               StartIcon="@Icons.Material.Filled.Preview"
+                               OnClick="PlanGoPro"
+                               Disabled="string.IsNullOrWhiteSpace(_goproFolder) || string.IsNullOrWhiteSpace(_goproBaseName)">
+                        Vorschau generieren
+                    </MudButton>
+                </MudPaper>
+
+                @if (_goproPlan.Any())
+                {
+                    <MudDivider Class="my-3" />
+                    <MudText Typo="Typo.subtitle2" Class="font-weight-bold mb-2">
+                        Gefundene GoPro-Clips: @_goproPlan.Count
+                    </MudText>
+
+                    <MudTable Items="_goproPlan" Dense="true" Hover="true" Elevation="0" Height="240px" FixedHeader="true">
+                        <HeaderContent>
+                            <MudTh>Original</MudTh>
+                            <MudTh Style="width: 30px; text-align: center;"></MudTh>
+                            <MudTh>Neuer Name</MudTh>
+                        </HeaderContent>
+                        <RowTemplate>
+                            <MudTd>@context.OriginalFileName</MudTd>
+                            <MudTd Style="text-align: center;"><MudIcon Icon="@Icons.Material.Filled.ArrowForward" Size="Size.Small" Color="Color.Secondary" /></MudTd>
+                            <MudTd Class="font-weight-bold mud-primary-text">@context.NewFileName</MudTd>
+                        </RowTemplate>
+                    </MudTable>
+
+                    <MudPaper Elevation="0" Class="d-flex justify-end mt-3">
+                        <MudButton Variant="Variant.Filled"
+                                   Color="Color.Success"
+                                   StartIcon="@Icons.Material.Filled.Check"
+                                   OnClick="ExecuteGoPro"
+                                   Disabled="_isProcessing">
+                            @(_isProcessing ? "Wird umbenannt..." : $"Jetzt {_goproPlan.Count} Clips umbenennen")
+                        </MudButton>
+                    </MudPaper>
+                }
+            </MudCardContent>
+        </MudCard>
+    </MudItem>
+
+    <!-- EXTERNE TOOLS DIREKTSTART -->
+    <MudItem xs="12" md="4">
+        <MudCard Elevation="2" Class="mb-4">
+            <MudCardHeader>
+                <CardHeaderAvatar>
+                    <MudAvatar Color="Color.Secondary">
+                        <MudIcon Icon="@Icons.Material.Filled.Launch" />
+                    </MudAvatar>
+                </CardHeaderAvatar>
+                <CardHeaderContent>
+                    <MudText Typo="Typo.h6">Externe Tools</MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Direktstart externer Anwendungen</MudText>
+                </CardHeaderContent>
+            </MudCardHeader>
+            <MudCardContent>
+                <MudStack Spacing="3">
+                    <MudPaper Outlined="true" Class="pa-3">
+                        <div class="d-flex justify-space-between align-center mb-2">
+                            <MudText Typo="Typo.subtitle2" Class="font-weight-bold">MKVToolNix GUI</MudText>
+                            <MudChip T="string"
+                                     Size="Size.Small"
+                                     Color="@(SettingsService.IsMkvToolNixInstalled() ? Color.Success : Color.Error)">
+                                @(SettingsService.IsMkvToolNixInstalled() ? "Bereit" : "Nicht gefunden")
+                            </MudChip>
+                        </div>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mb-3">
+                            Startet das offizielle MKVToolNix GUI für manuelle Spezialfälle oder Fehleranalysen.
+                        </MudText>
+                        <MudButton Variant="Variant.Filled"
+                                   Color="Color.Secondary"
+                                   FullWidth="true"
+                                   StartIcon="@Icons.Material.Filled.PlayArrow"
+                                   OnClick="LaunchMkvToolNixGui"
+                                   Disabled="!SettingsService.IsMkvToolNixInstalled()">
+                            MKVToolNix öffnen
+                        </MudButton>
+                    </MudPaper>
+                </MudStack>
+            </MudCardContent>
+        </MudCard>
+    </MudItem>
+</MudGrid>
+
+@code {
+    private string _goproFolder = string.Empty;
+    private string _goproBaseName = string.Empty;
+    private List<GoProRenameItem> _goproPlan = [];
+    private bool _isProcessing = false;
+
+    private async Task BrowseGoProFolder()
+    {
+        var parameters = new DialogParameters<FolderPickerDialog>
+        {
+            { x => x.InitialPath, _goproFolder }
+        };
+
+        var dialog = await DialogService.ShowAsync<FolderPickerDialog>("GoPro Ordner wählen", parameters);
+        var result = await dialog.Result;
+
+        if (result != null && !result.Canceled && result.Data is string folder)
+        {
+            _goproFolder = folder;
+        }
+    }
+
+    private void PlanGoPro()
+    {
+        _goproPlan = GoProService.PlanGoProRename(_goproFolder, _goproBaseName);
+        if (!_goproPlan.Any())
+        {
+            Snackbar.Add("Keine passenden GoPro-Dateien (GOPR*.mp4 / GP*.mp4) gefunden.", Severity.Warning);
+        }
+    }
+
+    private async Task ExecuteGoPro()
+    {
+        if (!_goproPlan.Any()) return;
+
+        _isProcessing = true;
+        StateHasChanged();
+
+        try
+        {
+            int count = await GoProService.ExecuteGoProRenameAsync(_goproPlan);
+            Snackbar.Add($"Erfolgreich {count} GoPro-Dateien umbenannt!", Severity.Success);
+            _goproPlan.Clear();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Fehler: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _isProcessing = false;
+        }
+    }
+
+    private async Task LaunchMkvToolNixGui()
+    {
+        try
+        {
+            var settings = await SettingsService.GetSettingsAsync();
+            var exePath = Path.Combine(settings.MkvToolNixPath, "mkvtoolnix-gui.exe");
+
+            if (File.Exists(exePath))
+            {
+                Process.Start(new ProcessStartInfo
+                {
+                    FileName = exePath,
+                    UseShellExecute = true
+                });
+                Snackbar.Add("MKVToolNix GUI gestartet.", Severity.Info);
+            }
+            else
+            {
+                Snackbar.Add("mkvtoolnix-gui.exe nicht im angegebenen Pfad gefunden.", Severity.Error);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Konnte Anwendung nicht starten: {ex.Message}", Severity.Error);
+        }
+    }
+}

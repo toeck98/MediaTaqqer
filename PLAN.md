@@ -639,11 +639,12 @@ public record CompliancePreset
 - [x] Compliance-Presets & Regel-Konfigurator
 - [x] Unit-Tests für MKV-Parsing & Compliance-Engine (16 Tests erfolgreich)
 
-### Phase 4 — Metadaten & Tools *(~1-2 Tage)*
-- [ ] `MetadataService` (TagLib + ExifTool)
-- [ ] `MetadataEditor.razor` (Datum, Titel)
-- [ ] `FolderPacker.razor`
-- [ ] `QuickTools.razor` (GoPro)
+### Phase 4 — Metadaten & Tools *(~1-2 Tage)* ✅
+- [x] `MetadataService` (TagLibSharp + ExifTool + mkvpropedit Zeitstempel)
+- [x] `MetadataEditor.razor` (Sequenzielle Datumsanpassung + Titel-Tags)
+- [x] `FolderPackerService` & `FolderPacker.razor` (Discs konsolidieren & Jellyfin Movie Packer)
+- [x] `GoProRenameService` & `QuickTools.razor` (GoPro-Sequenzierung & MKVToolNix Launcher)
+- [x] Unit-Tests für FolderPacker und GoPro-Renamer (18 Tests erfolgreich)
 
 ### Phase 5 — QoL & Polish *(~1 Tag)*
 - [ ] TMDb-Integration (`TMDbService`)
