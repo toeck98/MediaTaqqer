@@ -39,32 +39,43 @@ Dieser Abschnitt gilt für jedes Software-Repository und regelt Grundhaltung, Co
 
 ## 🔄 3. Universeller Arbeitszyklus
 
-Jede Aufgabe folgt dem Vier-Schritt-Zyklus:
+Jede neue Aufgabe folgt dem strukturierten Branching- und Release-Zyklus:
 
 ```mermaid
 flowchart LR
-    A["1. Analyse & Plan"] --> B["2. Umsetzung"]
-    B --> C["3. Verifikation"]
-    C --> D["4. Atomic Commit"]
+    A["1. Feature-Branch<br/>erstellen"] --> B["2. Umsetzung &<br/>Atomic Commits"]
+    B --> C["3. Verifikation<br/>(Build & Test)"]
+    C --> D["4. Merge in Main<br/>+ Version & Changelog"]
 ```
 
-1. **Analyse & Plan**:
-   - Lies relevante Quelldateien.
-   - Skizziere bei größeren Aufgaben kurz die geplante Vorgehensweise.
-2. **Umsetzung**:
+1. **Feature-Branch erstellen**:
+   - Für jede neue zusammenhängende Änderung wird vom aktuellen Hauptbranch ein dedizierter Branch abgezweigt.
+2. **Umsetzung & Atomic Commits**:
    - Schreibe zielgerichteten, modularen Code.
+   - Committe fleißig in kleinen, logischen Schritten nach Conventional Commits.
 3. **Verifikation (Quality Gate)**:
-   - **Pflicht vor jedem Commit**: Das Projekt MUSS fehlerfrei und ohne neue Compiler-Warnungen bauen.
-   - Vorhandene Tests müssen erfolgreich durchlaufen.
-4. **Dokumentation & Commit**:
-   - Projektdokumente (z. B. Task-Listen, Readme) aktualisieren.
-   - Atomaren Git-Commit nach den Regeln in Abschnitt 4 erstellen.
+   - **Pflicht vor jedem Merge**: Das Projekt MUSS fehlerfrei und ohne neue Compiler-Warnungen bauen (`dotnet build`).
+   - Vorhandene Tests müssen erfolgreich durchlaufen (`dotnet test`).
+4. **Merge, Release & Changelog**:
+   - Feature-Branch in den Hauptbranch mergen.
+   - Neue SemVer-Version vergeben, Git-Tag setzen und `CHANGELOG.md` aktualisieren.
+   - Projektdokumente (z. B. Task-Listen, Readme) synchronisieren.
 
 ---
 
-## 📦 4. Git- & Commit-Standards
+## 📦 4. Git-, Branching- & Release-Standards
 
-- **Commit-Frequenz**: Nach jedem abgeschlossenen Feature, logischen Teilschritt oder Refactoring wird committed ("Fleißig committen"). Keine riesigen Sammel-Commits am Ende eines Tages.
+### 4.1 Branching-Strategie
+- **Keine direkten Commits auf den Hauptbranch (`master` / `main`)**:
+  - Neue Features, Refactorings oder Fehlerbehebungen werden ausnahmslos in einem **separaten Branch** begonnen.
+  - Namenskonvention:
+    - `feat/<kurzbeschreibung>` (z. B. `feat/mkv-compliance`)
+    - `fix/<kurzbeschreibung>` (z. B. `fix/path-escaping`)
+    - `refactor/<kurzbeschreibung>`
+    - `docs/<kurzbeschreibung>`
+
+### 4.2 Commit-Standards im Feature-Branch
+- **Commit-Frequenz**: Nach jedem abgeschlossenen Teilschritt innerhalb des Branches wird committed ("Fleißig committen"). Keine riesigen Sammel-Commits am Ende eines Tages.
 - **Sprache der Commit-Nachrichten**: **Englisch**.
 - **Format**: [Conventional Commits](https://www.conventionalcommits.org/):
   - `feat: <description>` – Neues Feature oder sichtbare Funktionalität
@@ -75,6 +86,21 @@ flowchart LR
   - `test: <description>` – Unit- oder Integrationstests
   - `chore: <description>` – Build, Dependencies, Tooling
 - **Commit-Message-Stil**: Imperativ, prägnant, mit optionalem Scope (z. B. `feat(rename): add support for sidecar subtitle files`).
+
+### 4.3 Merge- & Release-Workflow
+Sobald die Arbeiten im Feature-Branch abgeschlossen und verifiziert sind (`dotnet build` und `dotnet test` erfolgreich):
+1. **Merge in den Hauptbranch**:
+   - Merge des Feature-Branches in `master` / `main` (z. B. `git checkout master && git merge --no-ff feat/...`).
+2. **Versionierung nach SemVer**:
+   - Ermittlung der neuen Version anhand der Commits im Branch:
+     - **PATCH** (`x.y.Z`): Bei reinen Bugfixes (`fix:`)
+     - **MINOR** (`x.Y.0`): Bei neuen Features oder funktionalen Erweiterungen (`feat:`)
+     - **MAJOR** (`X.0.0`): Bei Breaking Changes
+   - Git-Tag erzeugen (z. B. `v1.1.0`) und Projektdatei aktualisieren.
+3. **Changelog-Aktualisierung (`CHANGELOG.md`)**:
+   - Alle Neuerungen seit dem letzten Release werden im Changelog unter der neuen Versionsnummer dokumentiert.
+4. **Branch bereinigen**:
+   - Der gemergte Feature-Branch wird nach erfolgreichem Release gelöscht.
 
 ---
 
@@ -146,13 +172,16 @@ Dieser Abschnitt definiert die projektspezifischen Vorgaben für **MediaTaqqer**
 
 ---
 
-## 📝 3. Dokumentations- & Aufgaben-Pflege
+## 📝 3. Dokumentations-, Versionierungs- & Changelog-Pflege
 
 - **Projektplan (`PLAN.md`)**:
   - [`PLAN.md`](PLAN.md) ist die zentrale Quelle des Projektfortschritts.
   - Erledigte Meilensteine und Unterpunkte werden zeitnah abgehakt (`- [x]`).
 - **Readme (`README.md`)**:
   - Bei Einführung neuer, für den Endnutzer relevanter Kernfunktionen wird [`README.md`](README.md) entsprechend aktualisiert.
-- **Changelog-Strategie**:
-  - Kein Führen separater Changelog-Schattendateien während der Entwicklung (Token-Ersparnis).
-  - Die Git-History mit Conventional Commits bildet die Basis, aus der bei Releases Release-Notes erzeugt werden.
+- **Projekt-Versionierung**:
+  - Die Versionierung folgt Semantic Versioning (SemVer).
+  - Die Versionsnummer wird in `src/MediaTaqqer/MediaTaqqer.csproj` unter `<PropertyGroup>` via `<Version>X.Y.Z</Version>` gepflegt und stimmt stets mit dem Git-Tag (`vX.Y.Z`) überein.
+- **Changelog (`CHANGELOG.md`)**:
+  - Beim Mergen eines Feature-Branches in den Hauptbranch wird `CHANGELOG.md` aktualisiert (nach [Keep a Changelog](https://keepachangelog.com/)).
+  - Die Änderungen werden direkt aus den Conventional Commits des gemergten Branches zusammengestellt und der neuen Version zugeordnet.
