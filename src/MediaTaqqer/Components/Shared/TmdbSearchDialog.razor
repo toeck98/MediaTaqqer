@@ -1,0 +1,312 @@
+@using MediaTaqqer.Models
+@using MediaTaqqer.Services
+@inject TMDbService TmdbService
+@inject NavigationManager NavigationManager
+@inject ISnackbar Snackbar
+
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">
+            <MudIcon Icon="@Icons.Material.Filled.Movie" Class="mr-2" />
+            @(IsFilm ? "Film auf The Movie Database (TMDb) suchen" : "Serie auf The Movie Database (TMDb) suchen")
+        </MudText>
+    </TitleContent>
+    <DialogContent>
+        @if (!TmdbService.HasApiKey)
+        {
+            <MudAlert Severity="Severity.Warning" Class="mb-3">
+                Kein TMDb API-Key hinterlegt. Bitte hinterlege einen kostenlosen Key in den Einstellungen.
+            </MudAlert>
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="GoToSettings">
+                Zu den Einstellungen
+            </MudButton>
+        }
+        else
+        {
+            <div class="d-flex gap-2 mb-3">
+                <MudTextField @bind-Value="_searchQuery"
+                              Label="Suchbegriff"
+                              Placeholder="z.B. Breaking Bad, Inception..."
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Immediate="true"
+                              OnKeyDown="@(async e => { if (e.Key == "Enter") await SearchAsync(); })" />
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.Search"
+                           OnClick="SearchAsync"
+                           Disabled="_isSearching">
+                    @(_isSearching ? "Suche..." : "Suchen")
+                </MudButton>
+            </div>
+
+            @if (_isSearching)
+            {
+                <div class="d-flex justify-center my-4">
+                    <MudProgressCircular Indeterminate="true" Color="Color.Primary" />
+                </div>
+            }
+            else if (_selectedShow != null && !IsFilm)
+            {
+                <!-- Staffel-Auswahl für gewählte Serie -->
+                <div class="mb-3 d-flex align-center justify-space-between">
+                    <div>
+                        <MudText Typo="Typo.subtitle1" Class="font-weight-bold">
+                            @_selectedShow.DisplayTitle
+                        </MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">
+                            Staffel auswählen, um Episodennamen zu laden
+                        </MudText>
+                    </div>
+                    <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => _selectedShow = null)">
+                        ← Andere Serie wählen
+                    </MudButton>
+                </div>
+
+                @if (_isLoadingSeasons)
+                {
+                    <div class="d-flex justify-center my-4">
+                        <MudProgressCircular Indeterminate="true" Color="Color.Secondary" />
+                    </div>
+                }
+                else
+                {
+                    <MudPaper Outlined="true" Style="max-height: 350px; overflow-y: auto;">
+                        <MudList T="TmdbSeasonItem" Dense="true">
+                            @foreach (var season in _seasons)
+                            {
+                                <MudListItem T="TmdbSeasonItem" OnClick="@(() => SelectSeasonAsync(season))">
+                                    <div class="d-flex justify-space-between align-center">
+                                        <div>
+                                            <MudText Typo="Typo.body2" Class="font-weight-medium">
+                                                @season.DisplayName
+                                            </MudText>
+                                            @if (season.AirDate.HasValue)
+                                            {
+                                                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                                    Erstausstrahlung: @season.AirDate.Value.ToString("yyyy-MM-dd")
+                                                </MudText>
+                                            }
+                                        </div>
+                                        <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary">
+                                            Auswählen
+                                        </MudButton>
+                                    </div>
+                                </MudListItem>
+                            }
+                        </MudList>
+                    </MudPaper>
+                }
+            }
+            else
+            {
+                <!-- Suchergebnisse Serien / Filme -->
+                @if (IsFilm)
+                {
+                    @if (_movieResults.Count > 0)
+                    {
+                        <MudPaper Outlined="true" Style="max-height: 350px; overflow-y: auto;">
+                            <MudList T="TmdbMovieItem" Dense="true">
+                                @foreach (var movie in _movieResults)
+                                {
+                                    <MudListItem T="TmdbMovieItem" OnClick="@(() => SelectMovie(movie))">
+                                        <div class="d-flex gap-3 align-center">
+                                            @if (!string.IsNullOrEmpty(movie.PosterUrl))
+                                            {
+                                                <img src="@movie.PosterUrl" alt="Poster" style="width: 40px; height: 60px; object-fit: cover; border-radius: 4px;" />
+                                            }
+                                            <div class="flex-grow-1">
+                                                <MudText Typo="Typo.body2" Class="font-weight-bold">
+                                                    @movie.DisplayTitle
+                                                </MudText>
+                                                <MudText Typo="Typo.caption" Class="text-truncate d-block" Style="max-width: 400px;" Color="Color.Secondary">
+                                                    @movie.Overview
+                                                </MudText>
+                                            </div>
+                                            <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary">
+                                                Wählen
+                                            </MudButton>
+                                        </div>
+                                    </MudListItem>
+                                }
+                            </MudList>
+                        </MudPaper>
+                    }
+                    else if (_hasSearched)
+                    {
+                        <MudText Typo="Typo.body2" Align="Align.Center" Color="Color.Secondary" Class="py-6">
+                            Keine passenden Filme auf TMDb gefunden.
+                        </MudText>
+                    }
+                }
+                else
+                {
+                    @if (_showResults.Count > 0)
+                    {
+                        <MudPaper Outlined="true" Style="max-height: 350px; overflow-y: auto;">
+                            <MudList T="TmdbShowItem" Dense="true">
+                                @foreach (var show in _showResults)
+                                {
+                                    <MudListItem T="TmdbShowItem" OnClick="@(() => SelectShowAsync(show))">
+                                        <div class="d-flex gap-3 align-center">
+                                            @if (!string.IsNullOrEmpty(show.PosterUrl))
+                                            {
+                                                <img src="@show.PosterUrl" alt="Poster" style="width: 40px; height: 60px; object-fit: cover; border-radius: 4px;" />
+                                            }
+                                            <div class="flex-grow-1">
+                                                <MudText Typo="Typo.body2" Class="font-weight-bold">
+                                                    @show.DisplayTitle
+                                                </MudText>
+                                                <MudText Typo="Typo.caption" Class="text-truncate d-block" Style="max-width: 400px;" Color="Color.Secondary">
+                                                    @show.Overview
+                                                </MudText>
+                                            </div>
+                                            <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary">
+                                                Staffeln...
+                                            </MudButton>
+                                        </div>
+                                    </MudListItem>
+                                }
+                            </MudList>
+                        </MudPaper>
+                    }
+                    else if (_hasSearched)
+                    {
+                        <MudText Typo="Typo.body2" Align="Align.Center" Color="Color.Secondary" Class="py-6">
+                            Keine passenden Serien auf TMDb gefunden.
+                        </MudText>
+                    }
+                }
+            }
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">Abbrechen</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter]
+    public string InitialQuery { get; set; } = string.Empty;
+
+    [Parameter]
+    public bool IsFilm { get; set; }
+
+    private string _searchQuery = string.Empty;
+    private bool _isSearching;
+    private bool _hasSearched;
+    private bool _isLoadingSeasons;
+
+    private List<TmdbShowItem> _showResults = [];
+    private List<TmdbMovieItem> _movieResults = [];
+
+    private TmdbShowItem? _selectedShow;
+    private List<TmdbSeasonItem> _seasons = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        _searchQuery = InitialQuery;
+        if (!string.IsNullOrWhiteSpace(_searchQuery) && TmdbService.HasApiKey)
+        {
+            await SearchAsync();
+        }
+    }
+
+    private async Task SearchAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_searchQuery) || !TmdbService.HasApiKey) return;
+
+        _isSearching = true;
+        _hasSearched = true;
+        _selectedShow = null;
+
+        try
+        {
+            if (IsFilm)
+            {
+                _movieResults = await TmdbService.SearchMoviesAsync(_searchQuery);
+            }
+            else
+            {
+                _showResults = await TmdbService.SearchTvShowsAsync(_searchQuery);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Fehler bei der TMDb-Suche: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _isSearching = false;
+        }
+    }
+
+    private async Task SelectShowAsync(TmdbShowItem show)
+    {
+        _selectedShow = show;
+        _isLoadingSeasons = true;
+
+        try
+        {
+            _seasons = await TmdbService.GetTvShowSeasonsAsync(show.Id);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Fehler beim Laden der Staffeln: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _isLoadingSeasons = false;
+        }
+    }
+
+    private async Task SelectSeasonAsync(TmdbSeasonItem season)
+    {
+        if (_selectedShow == null) return;
+
+        try
+        {
+            var rawEpisodes = await TmdbService.GetSeasonEpisodesAsync(_selectedShow.Id, season.SeasonNumber);
+            var episodes = rawEpisodes.Select(e => e.ToEpisode()).ToList();
+
+            var result = new TmdbSelectionResult
+            {
+                Title = _selectedShow.Name,
+                SeasonNumber = season.SeasonNumber,
+                Year = _selectedShow.FirstAirDate?.Year,
+                Episodes = episodes,
+                PosterUrl = season.PosterUrl ?? _selectedShow.PosterUrl
+            };
+
+            MudDialog.Close(DialogResult.Ok(result));
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Fehler beim Laden der Episoden: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private void SelectMovie(TmdbMovieItem movie)
+    {
+        var result = new TmdbSelectionResult
+        {
+            Title = movie.Title,
+            Year = movie.ReleaseDate?.Year,
+            PosterUrl = movie.PosterUrl,
+            Episodes = []
+        };
+
+        MudDialog.Close(DialogResult.Ok(result));
+    }
+
+    private void GoToSettings()
+    {
+        MudDialog.Cancel();
+        NavigationManager.NavigateTo("/settings");
+    }
+
+    private void Cancel() => MudDialog.Cancel();
+}
