@@ -1,16 +1,331 @@
 @page "/mkv-editor"
+@inject MkvToolService MkvTool
+@inject FileService FileService
+@inject SettingsService SettingsService
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
 
 <PageTitle>MKV-Editor - MediaTaqqer</PageTitle>
 
-<MudText Typo="Typo.h5" Class="mb-2">
+<MudText Typo="Typo.h5" Class="mb-1">
     <MudIcon Icon="@Icons.Material.Filled.VideoSettings" Class="mr-2" />
     MKV Track-Editor
 </MudText>
 <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">
-    Inspektion und Bearbeitung von MKV-Tracks via mkvpropedit und mkvmerge.
+    MKV-Spuren inspizieren, Sprachen anpassen, Flags (Standard, Forced, SDH, Kommentar) setzen und ohne Remuxen via mkvpropedit speichern.
 </MudText>
 
-<MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
-    Dieses Feature wird in <strong>Phase 3</strong> implementiert.
-</MudAlert>
+<!-- Dateiauswahl & Ordner-Leiste -->
+<MudCard Elevation="2" Class="mb-4">
+    <MudCardContent>
+        <MudGrid Class="align-center">
+            <MudItem xs="12" md="5">
+                <MudTextField @bind-Value="_selectedFolder"
+                              Label="Ordner mit MKV-Dateien"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Adornment="Adornment.End"
+                              AdornmentIcon="@Icons.Material.Filled.FolderOpen"
+                              OnAdornmentClick="BrowseFolder" />
+            </MudItem>
+            <MudItem xs="12" md="7">
+                <MudSelect T="MediaFile"
+                           Label="MKV-Datei wählen"
+                           Variant="Variant.Outlined"
+                           Margin="Margin.Dense"
+                           Value="_selectedFile"
+                           ValueChanged="OnFileChanged"
+                           ToStringFunc="@(f => f?.FileName ?? "Keine Datei gewählt")">
+                    @foreach (var file in _mkvFiles)
+                    {
+                        <MudSelectItem Value="@file">@file.FileName (@file.FormattedSize)</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
+        </MudGrid>
+    </MudCardContent>
+</MudCard>
 
+@if (_isLoadingFile)
+{
+    <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="my-4" />
+}
+else if (_currentMkvInfo != null)
+{
+    <!-- Datei-Details & Titel -->
+    <MudCard Elevation="2" Class="mb-4">
+        <MudCardHeader>
+            <CardHeaderAvatar>
+                <MudAvatar Color="Color.Primary" Size="Size.Small">
+                    <MudIcon Icon="@Icons.Material.Filled.Movie" />
+                </MudAvatar>
+            </CardHeaderAvatar>
+            <CardHeaderContent>
+                <MudText Typo="Typo.subtitle1" Class="font-weight-bold text-truncate" Style="max-width: 600px;">
+                    @_currentMkvInfo.FileName
+                </MudText>
+                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                    Laufzeit: @_currentMkvInfo.Duration.ToString(@"hh\:mm\:ss") | Spuren: @_currentMkvInfo.Tracks.Count
+                </MudText>
+            </CardHeaderContent>
+            <CardHeaderActions>
+                <MudButton Variant="Variant.Outlined"
+                           Color="Color.Info"
+                           Size="Size.Small"
+                           StartIcon="@Icons.Material.Filled.Code"
+                           Class="mr-2"
+                           OnClick="ShowCommandPreview">
+                    Befehlsvorschau
+                </MudButton>
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           Size="Size.Small"
+                           StartIcon="@Icons.Material.Filled.Save"
+                           OnClick="SaveChanges"
+                           Disabled="_isSaving">
+                    @(_isSaving ? "Speichere..." : "Änderungen anwenden")
+                </MudButton>
+            </CardHeaderActions>
+        </MudCardHeader>
+        <MudCardContent>
+            <MudTextField @bind-Value="_currentMkvInfo.Title"
+                          Label="MKV Header-Titel (optional)"
+                          Variant="Variant.Outlined"
+                          Margin="Margin.Dense"
+                          HelperText="Interner Titel der MKV-Datei"
+                          Class="mb-4" />
+
+            <!-- Spuren-Tabelle -->
+            <MudTable Items="_currentMkvInfo.Tracks" Dense="true" Hover="true" Elevation="0" Outlined="true">
+                <HeaderContent>
+                    <MudTh Style="width: 40px;">ID</MudTh>
+                    <MudTh Style="width: 130px;">Typ</MudTh>
+                    <MudTh Style="width: 140px;">Codec</MudTh>
+                    <MudTh Style="width: 140px;">Sprache</MudTh>
+                    <MudTh>Spurname</MudTh>
+                    <MudTh Style="width: 90px; text-align: center;">Standard</MudTh>
+                    <MudTh Style="width: 90px; text-align: center;">Forced</MudTh>
+                    <MudTh Style="width: 80px; text-align: center;">SDH</MudTh>
+                    <MudTh Style="width: 80px; text-align: center;">Komm.</MudTh>
+                    <MudTh>Details</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="ID">
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@context.Id</MudChip>
+                    </MudTd>
+                    <MudTd DataLabel="Typ">
+                        @switch (context.Type)
+                        {
+                            case TrackType.Video:
+                                <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Filled" Icon="@Icons.Material.Filled.Videocam">Video</MudChip>
+                                break;
+                            case TrackType.Audio:
+                                <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Filled" Icon="@Icons.Material.Filled.VolumeUp">Audio</MudChip>
+                                break;
+                            case TrackType.Subtitles:
+                                <MudChip T="string" Size="Size.Small" Color="Color.Secondary" Variant="Variant.Filled" Icon="@Icons.Material.Filled.Subtitles">Untertitel</MudChip>
+                                break;
+                        }
+                    </MudTd>
+                    <MudTd DataLabel="Codec">
+                        <MudText Typo="Typo.body2" Class="font-weight-bold">@context.CodecFriendly</MudText>
+                    </MudTd>
+                    <MudTd DataLabel="Sprache">
+                        <MudSelect @bind-Value="context.Language" Margin="Margin.Dense" Dense="true" Variant="Variant.Text">
+                            <MudSelectItem Value="@("ger")">ger (Deutsch)</MudSelectItem>
+                            <MudSelectItem Value="@("eng")">eng (Englisch)</MudSelectItem>
+                            <MudSelectItem Value="@("jpn")">jpn (Japanisch)</MudSelectItem>
+                            <MudSelectItem Value="@("fre")">fre (Französisch)</MudSelectItem>
+                            <MudSelectItem Value="@("spa")">spa (Spanisch)</MudSelectItem>
+                            <MudSelectItem Value="@("ita")">ita (Italienisch)</MudSelectItem>
+                            <MudSelectItem Value="@("und")">und (Unbestimmt)</MudSelectItem>
+                        </MudSelect>
+                    </MudTd>
+                    <MudTd DataLabel="Spurname">
+                        <MudTextField @bind-Value="context.Name" Margin="Margin.Dense" Variant="Variant.Text" Placeholder="z.B. Deutsch oder Forced" />
+                    </MudTd>
+                    <MudTd Style="text-align: center;" DataLabel="Standard">
+                        <MudCheckBox @bind-Value="context.IsDefault" Color="Color.Primary" Dense="true" />
+                    </MudTd>
+                    <MudTd Style="text-align: center;" DataLabel="Forced">
+                        <MudCheckBox @bind-Value="context.IsForced" Color="Color.Secondary" Dense="true" Disabled="@(context.Type == TrackType.Video)" />
+                    </MudTd>
+                    <MudTd Style="text-align: center;" DataLabel="SDH">
+                        <MudCheckBox @bind-Value="context.IsHearingImpaired" Color="Color.Info" Dense="true" Disabled="@(context.Type == TrackType.Video)" />
+                    </MudTd>
+                    <MudTd Style="text-align: center;" DataLabel="Komm.">
+                        <MudCheckBox @bind-Value="context.IsCommentary" Color="Color.Warning" Dense="true" Disabled="@(context.Type == TrackType.Video)" />
+                    </MudTd>
+                    <MudTd DataLabel="Details">
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@context.Properties</MudText>
+                    </MudTd>
+                </RowTemplate>
+            </MudTable>
+        </MudCardContent>
+    </MudCard>
+}
+else if (!_mkvFiles.Any() && !string.IsNullOrEmpty(_selectedFolder))
+{
+    <MudAlert Severity="Severity.Info" Class="mt-4">
+        Im gewählten Ordner wurden keine MKV-Dateien gefunden.
+    </MudAlert>
+}
+
+<!-- Dialog für Befehlsvorschau -->
+<MudDialog @bind-Visible="_commandPreviewDialogOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true })">
+    <TitleContent>
+        <MudText Typo="Typo.h6">
+            <MudIcon Icon="@Icons.Material.Filled.Terminal" Class="mr-2" />
+            Vorschau des mkvpropedit-Befehls
+        </MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Class="mb-2" Color="Color.Secondary">
+            Dieser CLI-Aufruf wird ohne Neukodierung oder Remuxen ausgeführt:
+        </MudText>
+        <MudPaper Elevation="0" Outlined="true" Class="pa-3" Style="background-color: #121212; color: #a5d6a7; font-family: monospace; overflow-x: auto;">
+            <code>@_generatedCommandPreview</code>
+        </MudPaper>
+    </DialogContent>
+    <DialogActions>
+        <MudButton Color="Color.Primary" OnClick="@(() => _commandPreviewDialogOpen = false)">Schließen</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private string _selectedFolder = string.Empty;
+    private List<MediaFile> _mkvFiles = [];
+    private MediaFile? _selectedFile;
+    private MkvFileInfo? _currentMkvInfo;
+    private bool _isLoadingFile = false;
+    private bool _isSaving = false;
+
+    private bool _commandPreviewDialogOpen = false;
+    private string _generatedCommandPreview = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var settings = await SettingsService.GetSettingsAsync();
+        if (settings.RecentFolders.Any())
+        {
+            _selectedFolder = settings.RecentFolders.First();
+            await LoadFolderMkvs();
+        }
+    }
+
+    private async Task BrowseFolder()
+    {
+        var parameters = new DialogParameters<FolderPickerDialog>
+        {
+            { x => x.InitialPath, _selectedFolder }
+        };
+
+        var dialog = await DialogService.ShowAsync<FolderPickerDialog>("Ordner auswählen", parameters);
+        var result = await dialog.Result;
+
+        if (result != null && !result.Canceled && result.Data is string folder)
+        {
+            _selectedFolder = folder;
+            await SettingsService.AddRecentFolderAsync(folder);
+            await LoadFolderMkvs();
+        }
+    }
+
+    private async Task LoadFolderMkvs()
+    {
+        if (Directory.Exists(_selectedFolder))
+        {
+            _mkvFiles = await FileService.ScanDirectoryAsync(_selectedFolder, recursive: false, [".mkv"]);
+            if (_mkvFiles.Any())
+            {
+                await SelectFile(_mkvFiles.First());
+            }
+            else
+            {
+                _selectedFile = null;
+                _currentMkvInfo = null;
+            }
+        }
+    }
+
+    private async Task OnFileChanged(MediaFile file)
+    {
+        await SelectFile(file);
+    }
+
+    private async Task SelectFile(MediaFile file)
+    {
+        _selectedFile = file;
+        _isLoadingFile = true;
+        StateHasChanged();
+
+        try
+        {
+            _currentMkvInfo = await MkvTool.GetFileInfoAsync(file.FullPath);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Konnte MKV nicht analysieren: {ex.Message}", Severity.Error);
+            _currentMkvInfo = null;
+        }
+        finally
+        {
+            _isLoadingFile = false;
+        }
+    }
+
+    private List<TrackEdit> CollectEdits()
+    {
+        var edits = new List<TrackEdit>();
+        if (_currentMkvInfo == null) return edits;
+
+        foreach (var track in _currentMkvInfo.Tracks)
+        {
+            edits.Add(new TrackEdit { TrackId = track.Id, TrackUid = track.Uid, Property = "language", Value = track.Language });
+            if (!string.IsNullOrWhiteSpace(track.Name))
+            {
+                edits.Add(new TrackEdit { TrackId = track.Id, TrackUid = track.Uid, Property = "name", Value = track.Name });
+            }
+            edits.Add(new TrackEdit { TrackId = track.Id, TrackUid = track.Uid, Property = "flag-default", Value = track.IsDefault ? "1" : "0" });
+            edits.Add(new TrackEdit { TrackId = track.Id, TrackUid = track.Uid, Property = "flag-forced", Value = track.IsForced ? "1" : "0" });
+            edits.Add(new TrackEdit { TrackId = track.Id, TrackUid = track.Uid, Property = "flag-hearing-impaired", Value = track.IsHearingImpaired ? "1" : "0" });
+            edits.Add(new TrackEdit { TrackId = track.Id, TrackUid = track.Uid, Property = "flag-commentary", Value = track.IsCommentary ? "1" : "0" });
+        }
+
+        return edits;
+    }
+
+    private void ShowCommandPreview()
+    {
+        if (_currentMkvInfo == null) return;
+        var edits = CollectEdits();
+        _generatedCommandPreview = MkvTool.GenerateCommandPreview(_currentMkvInfo.FilePath, edits);
+        _commandPreviewDialogOpen = true;
+    }
+
+    private async Task SaveChanges()
+    {
+        if (_currentMkvInfo == null) return;
+
+        _isSaving = true;
+        StateHasChanged();
+
+        try
+        {
+            var edits = CollectEdits();
+            await MkvTool.ApplyBatchEditsAsync(_currentMkvInfo.FilePath, edits);
+            Snackbar.Add("MKV-Header erfolgreich ohne Remuxen aktualisiert!", Severity.Success);
+
+            // Neu einlesen zur Bestätigung
+            _currentMkvInfo = await MkvTool.GetFileInfoAsync(_currentMkvInfo.FilePath);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Fehler beim Speichern: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _isSaving = false;
+        }
+    }
+}

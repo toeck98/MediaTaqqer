@@ -1,16 +1,349 @@
 @page "/mkv-compliance"
+@inject MkvComplianceService ComplianceService
+@inject SettingsService SettingsService
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
 
 <PageTitle>MKV Compliance-Check - MediaTaqqer</PageTitle>
 
-<MudText Typo="Typo.h5" Class="mb-2">
+<MudText Typo="Typo.h5" Class="mb-1">
     <MudIcon Icon="@Icons.Material.Filled.FactCheck" Class="mr-2" />
     MKV Compliance-Check & Auto-Fix
 </MudText>
 <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">
-    Regelbasierte Massenprüfung (German Audio, German Forced Subs) und automatisiertes Fixen von Verstößen.
+    Prüfe deine gesamte Bibliothek automatisch auf deutsches Standard-Audio und German Forced Untertitel – und korrigiere Verstöße mit 1 Klick.
 </MudText>
 
-<MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
-    Dieses Feature wird in <strong>Phase 3</strong> implementiert.
-</MudAlert>
+<!-- Konfiguration & Scan-Leiste -->
+<MudCard Elevation="2" Class="mb-4">
+    <MudCardContent>
+        <MudGrid Class="align-center">
+            <MudItem xs="12" md="6">
+                <MudTextField @bind-Value="_selectedFolder"
+                              Label="Zu prüfender Ordner"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Adornment="Adornment.End"
+                              AdornmentIcon="@Icons.Material.Filled.FolderOpen"
+                              OnAdornmentClick="BrowseFolder" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <MudCheckBox @bind-Value="_recursive" Label="Unterordner (Staffeln/Filme)" Color="Color.Primary" Dense="true" />
+            </MudItem>
+            <MudItem xs="6" md="3">
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.Search"
+                           FullWidth="true"
+                           OnClick="StartScan"
+                           Disabled="_isScanning || _isFixing">
+                    @(_isScanning ? "Scanne MKVs..." : "Bibliothek scannen")
+                </MudButton>
+            </MudItem>
+        </MudGrid>
 
+        <!-- Regel-Konfiguration -->
+        <MudExpansionPanels Elevation="0" Class="mt-3">
+            <MudExpansionPanel Text="Aktive Compliance-Regeln anpassen">
+                <MudGrid>
+                    @foreach (var rule in _rules)
+                    {
+                        <MudItem xs="12" md="6">
+                            <MudPaper Class="pa-3 d-flex align-center justify-space-between" Outlined="true">
+                                <div>
+                                    <MudText Typo="Typo.body2" Class="font-weight-bold">@rule.Description</MudText>
+                                    <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                        Typ: @rule.Type | Sprache: @rule.Language @(rule.MustBeForced ? "| Nur Forced" : "")
+                                    </MudText>
+                                </div>
+                                <MudSwitch @bind-Value="rule.IsEnabled" Color="Color.Primary" />
+                            </MudPaper>
+                        </MudItem>
+                    }
+                </MudGrid>
+            </MudExpansionPanel>
+        </MudExpansionPanels>
+    </MudCardContent>
+</MudCard>
+
+@if (_isScanning)
+{
+    <MudCard Elevation="2" Class="pa-4 mb-4">
+        <MudText Typo="Typo.subtitle2" Class="mb-2">MKV-Dateien werden analysiert... (@_scanProgress%)</MudText>
+        <MudProgressLinear Color="Color.Primary" Value="_scanProgress" Class="my-2" />
+    </MudCard>
+}
+else if (_scanResult != null)
+{
+    <!-- Ergebnis-Statistik Karten -->
+    <MudGrid Class="mb-4">
+        <MudItem xs="6" sm="3">
+            <MudCard Elevation="2" Class="pa-2">
+                <MudCardContent Class="d-flex align-center">
+                    <MudAvatar Color="Color.Primary" Class="mr-3">
+                        <MudIcon Icon="@Icons.Material.Filled.Movie" />
+                    </MudAvatar>
+                    <div>
+                        <MudText Typo="Typo.h5" Class="font-weight-bold">@_scanResult.TotalFiles</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">Geprüfte MKVs</MudText>
+                    </div>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+        <MudItem xs="6" sm="3">
+            <MudCard Elevation="2" Class="pa-2">
+                <MudCardContent Class="d-flex align-center">
+                    <MudAvatar Color="Color.Success" Class="mr-3">
+                        <MudIcon Icon="@Icons.Material.Filled.CheckCircle" />
+                    </MudAvatar>
+                    <div>
+                        <MudText Typo="Typo.h5" Class="font-weight-bold">@_scanResult.PassedFiles</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Success">Vollständig Konform</MudText>
+                    </div>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+        <MudItem xs="6" sm="3">
+            <MudCard Elevation="2" Class="pa-2">
+                <MudCardContent Class="d-flex align-center">
+                    <MudAvatar Color="Color.Error" Class="mr-3">
+                        <MudIcon Icon="@Icons.Material.Filled.Error" />
+                    </MudAvatar>
+                    <div>
+                        <MudText Typo="Typo.h5" Class="font-weight-bold">@_scanResult.FailedFiles</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Error">Verstöße gefunden</MudText>
+                    </div>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+        <MudItem xs="6" sm="3">
+            <MudCard Elevation="2" Class="pa-2">
+                <MudCardContent Class="d-flex align-center">
+                    <MudAvatar Color="Color.Warning" Class="mr-3">
+                        <MudIcon Icon="@Icons.Material.Filled.AutoFixHigh" />
+                    </MudAvatar>
+                    <div>
+                        <MudText Typo="Typo.h5" Class="font-weight-bold">@_scanResult.AutoFixableViolationsCount</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Warning">Automatisch behebbar</MudText>
+                    </div>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+    </MudGrid>
+
+    <!-- Aktions-Leiste & Tabelle -->
+    <MudCard Elevation="3">
+        <MudCardHeader>
+            <CardHeaderContent>
+                <MudStack Row="true" AlignItems="AlignItems.Center">
+                    <MudText Typo="Typo.h6">Prüfergebnisse</MudText>
+                    <MudRadioGroup T="string" @bind-Value="_filter" Class="ml-4">
+                        <MudRadio Value="@("all")" Color="Color.Primary" Dense="true">Alle (@_scanResult.TotalFiles)</MudRadio>
+                        <MudRadio Value="@("failed")" Color="Color.Error" Dense="true">Nur Verstöße (@_scanResult.FailedFiles)</MudRadio>
+                        <MudRadio Value="@("fixable")" Color="Color.Warning" Dense="true">Behebbar</MudRadio>
+                    </MudRadioGroup>
+                </MudStack>
+            </CardHeaderContent>
+            <CardHeaderActions>
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Success"
+                           Size="Size.Medium"
+                           StartIcon="@Icons.Material.Filled.AutoFixHigh"
+                           Disabled="_isFixing || _scanResult.AutoFixableViolationsCount == 0"
+                           OnClick="ExecuteAutoFix">
+                    @(_isFixing ? "Behebe Verstöße..." : $"Alle {_scanResult.AutoFixableViolationsCount} Verstöße auto-fixen")
+                </MudButton>
+            </CardHeaderActions>
+        </MudCardHeader>
+        <MudCardContent>
+            @if (_isFixing)
+            {
+                <MudProgressLinear Color="Color.Success" Value="_fixProgress" Class="my-3" />
+            }
+
+            <MudTable Items="FilteredResults" Dense="true" Hover="true" Elevation="0" Outlined="true" FixedHeader="true" Height="420px">
+                <HeaderContent>
+                    <MudTh Style="width: 50px;">Status</MudTh>
+                    <MudTh>Dateiname</MudTh>
+                    <MudTh>Gefundene Probleme & Korrekturen</MudTh>
+                    <MudTh Style="width: 130px; text-align: center;">Auto-Fixbar</MudTh>
+                </HeaderContent>
+                <RowTemplate>
+                    <MudTd DataLabel="Status">
+                        @if (context.Passed)
+                        {
+                            <MudIcon Icon="@Icons.Material.Filled.CheckCircle" Color="Color.Success" />
+                        }
+                        else
+                        {
+                            <MudIcon Icon="@Icons.Material.Filled.Cancel" Color="Color.Error" />
+                        }
+                    </MudTd>
+                    <MudTd DataLabel="Dateiname">
+                        <MudText Typo="Typo.body2" Class="font-weight-bold text-truncate" Style="max-width: 320px;" title="@context.FilePath">
+                            @context.FileName
+                        </MudText>
+                    </MudTd>
+                    <MudTd DataLabel="Probleme">
+                        @if (context.Passed)
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Success">Alle Regeln eingehalten ✅</MudText>
+                        }
+                        else
+                        {
+                            @foreach (var violation in context.Violations)
+                            {
+                                <div class="mb-1">
+                                    <MudChip T="string" Size="Size.Small" Color="@(violation.IsAutoFixable ? Color.Warning : Color.Error)" Variant="Variant.Outlined" Class="mr-1">
+                                        @(violation.IsAutoFixable ? "Behebbar" : "Manuell")
+                                    </MudChip>
+                                    <MudText Typo="Typo.body2" Inline="true">@violation.Description</MudText>
+                                </div>
+                            }
+                        }
+                    </MudTd>
+                    <MudTd Style="text-align: center;" DataLabel="Auto-Fixbar">
+                        @if (context.Violations.Any(v => v.IsAutoFixable))
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Filled">
+                                Ja
+                            </MudChip>
+                        }
+                        else if (!context.Passed)
+                        {
+                            <MudChip T="string" Size="Size.Small" Color="Color.Default" Variant="Variant.Outlined">
+                                Nein
+                            </MudChip>
+                        }
+                        else
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">-</MudText>
+                        }
+                    </MudTd>
+                </RowTemplate>
+            </MudTable>
+        </MudCardContent>
+    </MudCard>
+}
+
+@code {
+    private string _selectedFolder = string.Empty;
+    private bool _recursive = true;
+    private List<ComplianceRule> _rules = [];
+    private ComplianceScanResult? _scanResult;
+    private bool _isScanning = false;
+    private int _scanProgress = 0;
+    private bool _isFixing = false;
+    private int _fixProgress = 0;
+    private string _filter = "failed";
+
+    private IEnumerable<FileComplianceResult> FilteredResults
+    {
+        get
+        {
+            if (_scanResult == null) return [];
+            return _filter switch
+            {
+                "failed" => _scanResult.Results.Where(r => !r.Passed),
+                "fixable" => _scanResult.Results.Where(r => r.Violations.Any(v => v.IsAutoFixable)),
+                _ => _scanResult.Results
+            };
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        _rules = CompliancePreset.CreateDefault().Rules;
+
+        var settings = await SettingsService.GetSettingsAsync();
+        if (settings.RecentFolders.Any())
+        {
+            _selectedFolder = settings.RecentFolders.First();
+        }
+    }
+
+    private async Task BrowseFolder()
+    {
+        var parameters = new DialogParameters<FolderPickerDialog>
+        {
+            { x => x.InitialPath, _selectedFolder }
+        };
+
+        var dialog = await DialogService.ShowAsync<FolderPickerDialog>("Ordner auswählen", parameters);
+        var result = await dialog.Result;
+
+        if (result != null && !result.Canceled && result.Data is string folder)
+        {
+            _selectedFolder = folder;
+            await SettingsService.AddRecentFolderAsync(folder);
+        }
+    }
+
+    private async Task StartScan()
+    {
+        if (string.IsNullOrWhiteSpace(_selectedFolder) || !Directory.Exists(_selectedFolder))
+        {
+            Snackbar.Add("Bitte einen gültigen Ordner auswählen.", Severity.Warning);
+            return;
+        }
+
+        _isScanning = true;
+        _scanProgress = 0;
+        StateHasChanged();
+
+        var progress = new Progress<int>(p =>
+        {
+            _scanProgress = p;
+            StateHasChanged();
+        });
+
+        try
+        {
+            _scanResult = await ComplianceService.ScanFolderAsync(_selectedFolder, _rules, _recursive, progress);
+            Snackbar.Add($"Scan abgeschlossen: {_scanResult.TotalFiles} MKVs geprüft, {_scanResult.FailedFiles} Verstöße.", Severity.Info);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Fehler beim Scannen: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _isScanning = false;
+        }
+    }
+
+    private async Task ExecuteAutoFix()
+    {
+        if (_scanResult == null || !_scanResult.Results.Any()) return;
+
+        _isFixing = true;
+        _fixProgress = 0;
+        StateHasChanged();
+
+        var progress = new Progress<int>(p =>
+        {
+            _fixProgress = p;
+            StateHasChanged();
+        });
+
+        try
+        {
+            int fixedCount = await ComplianceService.AutoFixAsync(_scanResult.Results, progress);
+            Snackbar.Add($"{fixedCount} MKV-Dateien erfolgreich auf Jellyfin-Standard korrigiert!", Severity.Success);
+
+            // Re-Scan um aktuelle Konformität zu bestätigen
+            await StartScan();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Fehler beim Auto-Fix: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _isFixing = false;
+        }
+    }
+}

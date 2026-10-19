@@ -1,0 +1,247 @@
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+using MediaTaqqer.Models;
+
+namespace MediaTaqqer.Services;
+
+public class MkvToolService
+{
+    private readonly SettingsService _settingsService;
+
+    public MkvToolService(SettingsService settingsService)
+    {
+        _settingsService = settingsService;
+    }
+
+    public async Task<string> GetMkvMergePathAsync()
+    {
+        var settings = await _settingsService.GetSettingsAsync();
+        var folder = settings.MkvToolNixPath;
+        var path = Path.Combine(folder, "mkvmerge.exe");
+        if (File.Exists(path)) return path;
+
+        // Fallback: PATH-Umgebungsvariable
+        return "mkvmerge";
+    }
+
+    public async Task<string> GetMkvPropEditPathAsync()
+    {
+        var settings = await _settingsService.GetSettingsAsync();
+        var folder = settings.MkvToolNixPath;
+        var path = Path.Combine(folder, "mkvpropedit.exe");
+        if (File.Exists(path)) return path;
+
+        // Fallback: PATH-Umgebungsvariable
+        return "mkvpropedit";
+    }
+
+    public async Task<MkvFileInfo> GetFileInfoAsync(string filePath, CancellationToken ct = default)
+    {
+        if (!File.Exists(filePath))
+            throw new FileNotFoundException("Die MKV-Datei wurde nicht gefunden.", filePath);
+
+        var mkvmergePath = await GetMkvMergePathAsync();
+        var (stdout, stderr, exitCode) = await RunProcessAsync(mkvmergePath, $"-J \"{filePath}\"", ct);
+
+        if (exitCode != 0)
+        {
+            throw new InvalidOperationException($"mkvmerge Fehler (ExitCode {exitCode}): {stderr}");
+        }
+
+        return ParseMkvMergeJson(filePath, stdout);
+    }
+
+    public MkvFileInfo ParseMkvMergeJson(string filePath, string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        var root = doc.RootElement;
+
+        var info = new MkvFileInfo
+        {
+            FilePath = filePath
+        };
+
+        if (root.TryGetProperty("container", out var container) &&
+            container.TryGetProperty("properties", out var containerProps))
+        {
+            if (containerProps.TryGetProperty("title", out var titleProp))
+            {
+                info.Title = titleProp.GetString();
+            }
+
+            if (containerProps.TryGetProperty("duration", out var durProp) && durProp.TryGetInt64(out var durNs))
+            {
+                info.Duration = TimeSpan.FromTicks(durNs / 100);
+            }
+        }
+
+        if (root.TryGetProperty("tracks", out var tracksArr))
+        {
+            foreach (var trackElem in tracksArr.EnumerateArray())
+            {
+                var track = new MkvTrack();
+
+                if (trackElem.TryGetProperty("id", out var idProp))
+                    track.Id = idProp.GetInt32();
+
+                if (trackElem.TryGetProperty("type", out var typeProp))
+                {
+                    var typeStr = typeProp.GetString()?.ToLowerInvariant();
+                    track.Type = typeStr switch
+                    {
+                        "video" => TrackType.Video,
+                        "audio" => TrackType.Audio,
+                        "subtitles" => TrackType.Subtitles,
+                        _ => TrackType.Video
+                    };
+                }
+
+                if (trackElem.TryGetProperty("codec", out var codecProp))
+                {
+                    track.Codec = codecProp.GetString() ?? string.Empty;
+                    track.CodecFriendly = MapFriendlyCodec(track.Codec, track.Type);
+                }
+
+                if (trackElem.TryGetProperty("properties", out var props))
+                {
+                    if (props.TryGetProperty("language", out var langProp))
+                        track.Language = langProp.GetString() ?? "und";
+
+                    if (props.TryGetProperty("track_name", out var nameProp))
+                        track.Name = nameProp.GetString();
+
+                    if (props.TryGetProperty("default_track", out var defProp))
+                        track.IsDefault = defProp.GetBoolean();
+
+                    if (props.TryGetProperty("forced_track", out var forcedProp))
+                        track.IsForced = forcedProp.GetBoolean();
+
+                    if (props.TryGetProperty("flag_hearing_impaired", out var sdhProp))
+                        track.IsHearingImpaired = sdhProp.GetBoolean();
+
+                    if (props.TryGetProperty("flag_commentary", out var commProp))
+                        track.IsCommentary = commProp.GetBoolean();
+
+                    if (props.TryGetProperty("uid", out var uidProp) && uidProp.TryGetUInt64(out var uid))
+                        track.Uid = uid;
+
+                    // Detail-Infos zusammenstellen
+                    var details = new List<string>();
+                    if (props.TryGetProperty("pixel_dimensions", out var pxProp))
+                        details.Add(pxProp.GetString() ?? "");
+                    if (props.TryGetProperty("audio_channels", out var chProp))
+                        details.Add($"{chProp.GetInt32()} Kanäle");
+                    if (props.TryGetProperty("audio_sampling_frequency", out var freqProp))
+                        details.Add($"{freqProp.GetInt32()} Hz");
+
+                    track.Properties = string.Join(", ", details.Where(d => !string.IsNullOrEmpty(d)));
+                }
+
+                info.Tracks.Add(track);
+            }
+        }
+
+        return info;
+    }
+
+    public async Task ApplyBatchEditsAsync(string filePath, IEnumerable<TrackEdit> edits, CancellationToken ct = default)
+    {
+        var editList = edits.ToList();
+        if (!editList.Any()) return;
+
+        var mkvpropeditPath = await GetMkvPropEditPathAsync();
+        var arguments = BuildPropEditArguments(filePath, editList);
+
+        var (_, stderr, exitCode) = await RunProcessAsync(mkvpropeditPath, arguments, ct);
+        if (exitCode != 0)
+        {
+            throw new InvalidOperationException($"mkvpropedit Fehler (ExitCode {exitCode}): {stderr}");
+        }
+    }
+
+    public string GenerateCommandPreview(string filePath, IEnumerable<TrackEdit> edits)
+    {
+        var editList = edits.ToList();
+        var args = BuildPropEditArguments(filePath, editList);
+        return $"mkvpropedit {args}";
+    }
+
+    public string BuildPropEditArguments(string filePath, List<TrackEdit> edits)
+    {
+        var sb = new StringBuilder();
+        sb.Append($"\"{filePath}\"");
+
+        // Gruppiere Edits nach Track (entweder nach UID oder nach TrackId)
+        var grouped = edits.GroupBy(e => (e.TrackUid, e.TrackId));
+
+        foreach (var group in grouped)
+        {
+            var (trackUid, trackId) = group.Key;
+            var selector = trackUid.HasValue ? $"track:@{trackUid.Value}" : $"track:{trackId + 1}";
+            sb.Append($" --edit {selector}");
+
+            foreach (var edit in group)
+            {
+                sb.Append($" --set {edit.Property}=\"{edit.Value}\"");
+            }
+        }
+
+        return sb.ToString();
+    }
+
+    public static string MapFriendlyCodec(string rawCodec, TrackType type)
+    {
+        var upper = rawCodec.ToUpperInvariant();
+        if (upper.Contains("HEVC") || upper.Contains("H.265")) return "H.265 / HEVC";
+        if (upper.Contains("AVC") || upper.Contains("H.264")) return "H.264 / AVC";
+        if (upper.Contains("AV1")) return "AV1";
+        if (upper.Contains("VP9")) return "VP9";
+        if (upper.Contains("AAC")) return "AAC";
+        if (upper.Contains("AC-3") || upper.Contains("AC3")) return "AC3 / Dolby Digital";
+        if (upper.Contains("E-AC-3") || upper.Contains("EAC3")) return "E-AC3 / DD+";
+        if (upper.Contains("DTS-HD")) return "DTS-HD";
+        if (upper.Contains("DTS")) return "DTS";
+        if (upper.Contains("TRUEHD")) return "Dolby TrueHD";
+        if (upper.Contains("FLAC")) return "FLAC";
+        if (upper.Contains("SUBRIP") || upper.Contains("SRT") || upper.Contains("UTF8")) return "SRT";
+        if (upper.Contains("VOBSUB")) return "VobSub";
+        if (upper.Contains("HDMV_PGS") || upper.Contains("PGS")) return "PGS";
+        if (upper.Contains("ASS") || upper.Contains("SSA")) return "ASS / SSA";
+
+        return rawCodec;
+    }
+
+    private static async Task<(string StdOut, string StdErr, int ExitCode)> RunProcessAsync(
+        string fileName,
+        string arguments,
+        CancellationToken ct)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = fileName,
+            Arguments = arguments,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            StandardOutputEncoding = Encoding.UTF8,
+            StandardErrorEncoding = Encoding.UTF8
+        };
+
+        using var process = new Process { StartInfo = psi };
+        var outputBuilder = new StringBuilder();
+        var errorBuilder = new StringBuilder();
+
+        process.OutputDataReceived += (_, e) => { if (e.Data != null) outputBuilder.AppendLine(e.Data); };
+        process.ErrorDataReceived += (_, e) => { if (e.Data != null) errorBuilder.AppendLine(e.Data); };
+
+        process.Start();
+        process.BeginOutputReadLine();
+        process.BeginErrorReadLine();
+
+        await process.WaitForExitAsync(ct);
+
+        return (outputBuilder.ToString(), errorBuilder.ToString(), process.ExitCode);
+    }
+}

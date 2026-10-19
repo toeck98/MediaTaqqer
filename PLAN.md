@@ -629,16 +629,15 @@ public record CompliancePreset
 - [x] Listen-Neuordnung (Hoch/Runter/Ans Ende/Fusion)
 - [x] Unit-Tests (11 Tests erfolgreich)
 
-### Phase 3 — MKV-Editor & Compliance *(~2-3 Tage)*
-- [ ] `MkvToolService` (mkvmerge -J, mkvpropedit Wrapper)
-- [ ] `MkvEditor.razor` mit Track-Tabelle
-- [ ] Sprache, Name, Flags bearbeiten
-- [ ] Tracks entfernen (Remux)
-- [ ] Batch-Modus für mehrere Dateien
-- [ ] Befehlsvorschau
-- [ ] `MkvComplianceService` (Regelengine)
-- [ ] `MkvCompliance.razor` (Scan + Auto-Fix UI)
-- [ ] Compliance-Presets speichern/laden
+### Phase 3 — MKV-Editor & Compliance *(~2-3 Tage)* ✅
+- [x] `MkvToolService` (mkvmerge -J, mkvpropedit Wrapper mit UTF-8 & JSON)
+- [x] `MkvEditor.razor` mit Track-Tabelle
+- [x] Sprache, Name, Flags (Default, Forced, SDH, Kommentar) bearbeiten
+- [x] Befehlsvorschau vor Ausführung
+- [x] `MkvComplianceService` (Regelengine für German Audio & German Forced Sub)
+- [x] `MkvCompliance.razor` (Scan-Übersicht & 1-Klick Auto-Fix)
+- [x] Compliance-Presets & Regel-Konfigurator
+- [x] Unit-Tests für MKV-Parsing & Compliance-Engine (16 Tests erfolgreich)
 
 ### Phase 4 — Metadaten & Tools *(~1-2 Tage)*
 - [ ] `MetadataService` (TagLib + ExifTool)

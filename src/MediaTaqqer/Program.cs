@@ -13,6 +13,8 @@ builder.Services.AddSingleton<SettingsService>();
 builder.Services.AddSingleton<FileService>();
 builder.Services.AddSingleton<EpisodeScraperService>();
 builder.Services.AddSingleton<RenameService>();
+builder.Services.AddSingleton<MkvToolService>();
+builder.Services.AddSingleton<MkvComplianceService>();
 
 var app = builder.Build();
 
