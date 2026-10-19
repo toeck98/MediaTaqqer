@@ -1,0 +1,242 @@
+@page "/settings"
+@inject SettingsService SettingsService
+@inject ISnackbar Snackbar
+@inject IDialogService DialogService
+
+<PageTitle>Einstellungen - MediaTaqqer</PageTitle>
+
+<MudText Typo="Typo.h5" Class="mb-4">
+    <MudIcon Icon="@Icons.Material.Filled.Settings" Class="mr-2" />
+    Einstellungen
+</MudText>
+
+@if (_settings == null)
+{
+    <MudProgressCircular Indeterminate="true" Color="Color.Primary" />
+}
+else
+{
+    <MudGrid>
+        <!-- Tool-Pfade -->
+        <MudItem xs="12" md="6">
+            <MudCard Elevation="2">
+                <MudCardHeader>
+                    <CardHeaderAvatar>
+                        <MudAvatar Color="Color.Primary">
+                            <MudIcon Icon="@Icons.Material.Filled.Handyman" />
+                        </MudAvatar>
+                    </CardHeaderAvatar>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">Externe Tools</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">Pfade zu MKVToolNix und ExifTool</MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    <MudStack Spacing="3">
+                        <div>
+                            <MudTextField @bind-Value="_settings.MkvToolNixPath"
+                                          Label="MKVToolNix Installationsordner"
+                                          HelperText="Enthält mkvpropedit.exe und mkvmerge.exe"
+                                          Variant="Variant.Outlined"
+                                          Adornment="Adornment.End"
+                                          AdornmentIcon="@Icons.Material.Filled.FolderOpen"
+                                          OnAdornmentClick="@(() => BrowseFolder(p => _settings.MkvToolNixPath = p, _settings.MkvToolNixPath))" />
+                            
+                            <MudChip T="string"
+                                     Size="Size.Small"
+                                     Class="mt-1"
+                                     Color="@(SettingsService.IsMkvToolNixInstalled(_settings.MkvToolNixPath) ? Color.Success : Color.Error)"
+                                     Icon="@(SettingsService.IsMkvToolNixInstalled(_settings.MkvToolNixPath) ? Icons.Material.Filled.CheckCircle : Icons.Material.Filled.Error)">
+                                @(SettingsService.IsMkvToolNixInstalled(_settings.MkvToolNixPath) ? "MKVToolNix gefunden" : "Nicht gefunden")
+                            </MudChip>
+                        </div>
+
+                        <div>
+                            <MudTextField @bind-Value="_settings.ExifToolPath"
+                                          Label="ExifTool Pfad"
+                                          HelperText="Pfad zur exiftool.exe (optional, für MP4-Metadaten)"
+                                          Variant="Variant.Outlined" />
+                            
+                            <MudChip T="string"
+                                     Size="Size.Small"
+                                     Class="mt-1"
+                                     Color="@(SettingsService.IsExifToolInstalled(_settings.ExifToolPath) ? Color.Success : Color.Warning)"
+                                     Icon="@(SettingsService.IsExifToolInstalled(_settings.ExifToolPath) ? Icons.Material.Filled.CheckCircle : Icons.Material.Filled.Warning)">
+                                @(SettingsService.IsExifToolInstalled(_settings.ExifToolPath) ? "ExifTool verfügbar" : "Optional / Nicht gefunden")
+                            </MudChip>
+                        </div>
+                    </MudStack>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+        <!-- TMDb API -->
+        <MudItem xs="12" md="6">
+            <MudCard Elevation="2">
+                <MudCardHeader>
+                    <CardHeaderAvatar>
+                        <MudAvatar Color="Color.Secondary">
+                            <MudIcon Icon="@Icons.Material.Filled.Movie" />
+                        </MudAvatar>
+                    </CardHeaderAvatar>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">The Movie Database (TMDb)</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">Metadaten & Episoden automatisch abrufen</MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    <MudStack Spacing="3">
+                        <MudTextField @bind-Value="_settings.TmdbApiKey"
+                                      Label="TMDb API Key (v3)"
+                                      HelperText="Kostenlos erhältlich auf themoviedb.org"
+                                      InputType="InputType.Password"
+                                      Variant="Variant.Outlined" />
+
+                        <MudSelect @bind-Value="_settings.TmdbLanguage"
+                                   Label="Bevorzugte Sprache"
+                                   Variant="Variant.Outlined">
+                            <MudSelectItem Value="@("de-DE")">Deutsch (de-DE)</MudSelectItem>
+                            <MudSelectItem Value="@("en-US")">Englisch (en-US)</MudSelectItem>
+                            <MudSelectItem Value="@("fr-FR")">Französisch (fr-FR)</MudSelectItem>
+                            <MudSelectItem Value="@("es-ES")">Spanisch (es-ES)</MudSelectItem>
+                        </MudSelect>
+                    </MudStack>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+        <!-- Dateikonventionen & Jellyfin -->
+        <MudItem xs="12" md="6">
+            <MudCard Elevation="2">
+                <MudCardHeader>
+                    <CardHeaderAvatar>
+                        <MudAvatar Color="Color.Info">
+                            <MudIcon Icon="@Icons.Material.Filled.FormatPaint" />
+                        </MudAvatar>
+                    </CardHeaderAvatar>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">Jellyfin & Dateiformat</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">Standardmuster und Ordnerstruktur</MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    <MudStack Spacing="3">
+                        <MudTextField @bind-Value="_settings.JellyfinNamingPattern"
+                                      Label="Namensmuster für Serien"
+                                      HelperText="{Series} S{Season}E{Episode} {Title}"
+                                      Variant="Variant.Outlined" />
+
+                        <MudSelect @bind-Value="_settings.DefaultFileExtension"
+                                   Label="Standard Dateityp"
+                                   Variant="Variant.Outlined">
+                            <MudSelectItem Value="@(".mkv")">.mkv (Matroska)</MudSelectItem>
+                            <MudSelectItem Value="@(".mp4")">.mp4 (MPEG-4)</MudSelectItem>
+                            <MudSelectItem Value="@(".avi")">.avi (Audio Video Interleave)</MudSelectItem>
+                        </MudSelect>
+
+                        <MudSwitch @bind-Value="_settings.CreateSeasonFolders"
+                                   Color="Color.Primary"
+                                   Label="Automatisch Staffelordner (Season 01/) anlegen" />
+
+                        <MudSwitch @bind-Value="_settings.ReplaceUmlauts"
+                                   Color="Color.Primary"
+                                   Label="Umlaute automatisch ersetzen (ä→ae, ö→oe, ü→ue, ß→ss)" />
+                    </MudStack>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+        <!-- Verlauf & Reset -->
+        <MudItem xs="12" md="6">
+            <MudCard Elevation="2">
+                <MudCardHeader>
+                    <CardHeaderAvatar>
+                        <MudAvatar Color="Color.Dark">
+                            <MudIcon Icon="@Icons.Material.Filled.History" />
+                        </MudAvatar>
+                    </CardHeaderAvatar>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">Verlauf & Cache</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">Kürzlich geöffnete Ordner</MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    @if (!_settings.RecentFolders.Any())
+                    {
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">Keine Einträge im Verlauf.</MudText>
+                    }
+                    else
+                    {
+                        <MudList T="string" Dense="true" Style="max-height: 180px; overflow-y: auto;">
+                            @foreach (var folder in _settings.RecentFolders)
+                            {
+                                <MudListItem Icon="@Icons.Material.Filled.Folder" Text="@folder" />
+                            }
+                        </MudList>
+                        <MudButton Variant="Variant.Outlined"
+                                   Color="Color.Error"
+                                   Size="Size.Small"
+                                   Class="mt-2"
+                                   OnClick="ClearRecentFolders">
+                            Verlauf leeren
+                        </MudButton>
+                    }
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+    </MudGrid>
+
+    <MudPaper Elevation="0" Class="d-flex justify-end mt-4">
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   Size="Size.Large"
+                   StartIcon="@Icons.Material.Filled.Save"
+                   OnClick="SaveSettings">
+            Einstellungen speichern
+        </MudButton>
+    </MudPaper>
+}
+
+@code {
+    private AppSettings? _settings;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _settings = await SettingsService.GetSettingsAsync();
+    }
+
+    private async Task BrowseFolder(Action<string> setPath, string currentPath)
+    {
+        var parameters = new DialogParameters<FolderPickerDialog>
+        {
+            { x => x.InitialPath, currentPath }
+        };
+
+        var dialog = await DialogService.ShowAsync<FolderPickerDialog>("Ordner auswählen", parameters);
+        var result = await dialog.Result;
+
+        if (result != null && !result.Canceled && result.Data is string selectedPath)
+        {
+            setPath(selectedPath);
+            StateHasChanged();
+        }
+    }
+
+    private async Task SaveSettings()
+    {
+        if (_settings != null)
+        {
+            await SettingsService.SaveSettingsAsync(_settings);
+            Snackbar.Add("Einstellungen erfolgreich gespeichert!", Severity.Success);
+        }
+    }
+
+    private void ClearRecentFolders()
+    {
+        if (_settings != null)
+        {
+            _settings.RecentFolders.Clear();
+            Snackbar.Add("Verlauf geleert.", Severity.Info);
+        }
+    }
+}

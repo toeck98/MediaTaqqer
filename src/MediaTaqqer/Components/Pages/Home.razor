@@ -1,7 +1,315 @@
-﻿@page "/"
+@page "/"
+@inject SettingsService SettingsService
+@inject FileService FileService
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
 
-<PageTitle>Home</PageTitle>
+<PageTitle>Dashboard - MediaTaqqer</PageTitle>
 
-<h1>Hello, world!</h1>
+<MudText Typo="Typo.h4" Class="font-weight-bold mb-1">
+    Willkommen bei MediaTaqqer
+</MudText>
+<MudText Typo="Typo.subtitle1" Color="Color.Secondary" Class="mb-6">
+    Vorbereitung, Organisation und Qualitätsprüfung deiner Mediendateien für Jellyfin
+</MudText>
 
-Welcome to your new app.
+<!-- Status-Leiste -->
+<MudGrid Class="mb-6">
+    <MudItem xs="12" sm="4">
+        <MudCard Elevation="2" Class="pa-2">
+            <MudCardContent Class="d-flex align-center">
+                <MudAvatar Color="@(_mkvToolNixOk ? Color.Success : Color.Error)" Class="mr-3">
+                    <MudIcon Icon="@(_mkvToolNixOk ? Icons.Material.Filled.Check : Icons.Material.Filled.Close)" />
+                </MudAvatar>
+                <div>
+                    <MudText Typo="Typo.subtitle2" Class="font-weight-bold">MKVToolNix</MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">
+                        @(_mkvToolNixOk ? "Installiert & Bereit" : "Nicht gefunden (Prüfe Einstellungen)")
+                    </MudText>
+                </div>
+            </MudCardContent>
+        </MudCard>
+    </MudItem>
+
+    <MudItem xs="12" sm="4">
+        <MudCard Elevation="2" Class="pa-2">
+            <MudCardContent Class="d-flex align-center">
+                <MudAvatar Color="@(_exifToolOk ? Color.Success : Color.Warning)" Class="mr-3">
+                    <MudIcon Icon="@(_exifToolOk ? Icons.Material.Filled.Check : Icons.Material.Filled.WarningAmber)" />
+                </MudAvatar>
+                <div>
+                    <MudText Typo="Typo.subtitle2" Class="font-weight-bold">ExifTool</MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">
+                        @(_exifToolOk ? "Verfügbar" : "Optional (für MP4-Metadaten)")
+                    </MudText>
+                </div>
+            </MudCardContent>
+        </MudCard>
+    </MudItem>
+
+    <MudItem xs="12" sm="4">
+        <MudCard Elevation="2" Class="pa-2">
+            <MudCardContent Class="d-flex align-center">
+                <MudAvatar Color="@(_tmdbOk ? Color.Success : Color.Default)" Class="mr-3">
+                    <MudIcon Icon="@(_tmdbOk ? Icons.Material.Filled.CloudDone : Icons.Material.Filled.CloudQueue)" />
+                </MudAvatar>
+                <div>
+                    <MudText Typo="Typo.subtitle2" Class="font-weight-bold">TMDb API</MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">
+                        @(_tmdbOk ? "API-Key aktiv" : "Kein Key hinterlegt (Optional)")
+                    </MudText>
+                </div>
+            </MudCardContent>
+        </MudCard>
+    </MudItem>
+</MudGrid>
+
+<!-- Schnellzugriff Kacheln -->
+<MudText Typo="Typo.h6" Class="mb-3 font-weight-bold">Schnellzugriff</MudText>
+<MudGrid Class="mb-6">
+    <MudItem xs="12" sm="6" md="3">
+        <MudCard Elevation="3" Class="cursor-pointer mud-hover" Style="height: 100%;">
+            <MudCardContent>
+                <MudAvatar Color="Color.Primary" Size="Size.Large" Class="mb-3">
+                    <MudIcon Icon="@Icons.Material.Filled.DriveFileRenameOutline" Size="Size.Medium" />
+                </MudAvatar>
+                <MudText Typo="Typo.h6">Serien & Filme</MudText>
+                <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-1">
+                    Dateien mit Episodenlisten abgleichen und direkt ins Jellyfin-Format umbenennen.
+                </MudText>
+            </MudCardContent>
+            <MudCardActions>
+                <MudButton Variant="Variant.Text" Color="Color.Primary" Href="/series-rename" EndIcon="@Icons.Material.Filled.ArrowForward">
+                    Öffnen
+                </MudButton>
+            </MudCardActions>
+        </MudCard>
+    </MudItem>
+
+    <MudItem xs="12" sm="6" md="3">
+        <MudCard Elevation="3" Class="cursor-pointer mud-hover" Style="height: 100%;">
+            <MudCardContent>
+                <MudAvatar Color="Color.Secondary" Size="Size.Large" Class="mb-3">
+                    <MudIcon Icon="@Icons.Material.Filled.FactCheck" Size="Size.Medium" />
+                </MudAvatar>
+                <MudText Typo="Typo.h6">Compliance-Check</MudText>
+                <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-1">
+                    MKV-Dateien auf German Audio & German Forced Subs prüfen und automatisch fixen.
+                </MudText>
+            </MudCardContent>
+            <MudCardActions>
+                <MudButton Variant="Variant.Text" Color="Color.Secondary" Href="/mkv-compliance" EndIcon="@Icons.Material.Filled.ArrowForward">
+                    Öffnen
+                </MudButton>
+            </MudCardActions>
+        </MudCard>
+    </MudItem>
+
+    <MudItem xs="12" sm="6" md="3">
+        <MudCard Elevation="3" Class="cursor-pointer mud-hover" Style="height: 100%;">
+            <MudCardContent>
+                <MudAvatar Color="Color.Tertiary" Size="Size.Large" Class="mb-3">
+                    <MudIcon Icon="@Icons.Material.Filled.VideoSettings" Size="Size.Medium" />
+                </MudAvatar>
+                <MudText Typo="Typo.h6">MKV-Editor</MudText>
+                <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-1">
+                    Tracks inspizieren, Sprachen anpassen, Flags (Default/Forced/SDH) setzen.
+                </MudText>
+            </MudCardContent>
+            <MudCardActions>
+                <MudButton Variant="Variant.Text" Color="Color.Tertiary" Href="/mkv-editor" EndIcon="@Icons.Material.Filled.ArrowForward">
+                    Öffnen
+                </MudButton>
+            </MudCardActions>
+        </MudCard>
+    </MudItem>
+
+    <MudItem xs="12" sm="6" md="3">
+        <MudCard Elevation="3" Class="cursor-pointer mud-hover" Style="height: 100%;">
+            <MudCardContent>
+                <MudAvatar Color="Color.Info" Size="Size.Large" Class="mb-3">
+                    <MudIcon Icon="@Icons.Material.Filled.FolderZip" Size="Size.Medium" />
+                </MudAvatar>
+                <MudText Typo="Typo.h6">Ordner packen</MudText>
+                <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-1">
+                    Staffeldiscs zusammenführen oder Filme in Jellyfin-Einzelordner einsortieren.
+                </MudText>
+            </MudCardContent>
+            <MudCardActions>
+                <MudButton Variant="Variant.Text" Color="Color.Info" Href="/folder-packer" EndIcon="@Icons.Material.Filled.ArrowForward">
+                    Öffnen
+                </MudButton>
+            </MudCardActions>
+        </MudCard>
+    </MudItem>
+</MudGrid>
+
+<!-- Schneller Ordner-Scanner -->
+<MudCard Elevation="2" Class="mb-6">
+    <MudCardHeader>
+        <CardHeaderAvatar>
+            <MudAvatar Color="Color.Primary">
+                <MudIcon Icon="@Icons.Material.Filled.FolderOpen" />
+            </MudAvatar>
+        </CardHeaderAvatar>
+        <CardHeaderContent>
+            <MudText Typo="Typo.h6">Ordner-Schnellprüfung</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">Wähle ein Medienverzeichnis, um enthaltene Video- und Sidecar-Dateien anzuzeigen</MudText>
+        </CardHeaderContent>
+    </MudCardHeader>
+    <MudCardContent>
+        <MudGrid Class="align-center">
+            <MudItem xs="12" md="8">
+                <MudTextField @bind-Value="_selectedFolder"
+                              Label="Zu prüfender Ordner"
+                              Variant="Variant.Outlined"
+                              Adornment="Adornment.End"
+                              AdornmentIcon="@Icons.Material.Filled.FolderOpen"
+                              OnAdornmentClick="BrowseFolder" />
+            </MudItem>
+            <MudItem xs="6" md="2">
+                <MudCheckBox @bind-Value="_scanRecursive" Label="Unterordner" Color="Color.Primary" />
+            </MudItem>
+            <MudItem xs="6" md="2">
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.Search"
+                           FullWidth="true"
+                           OnClick="ScanFolder"
+                           Disabled="_isScanning">
+                    @(_isScanning ? "Scanne..." : "Scannen")
+                </MudButton>
+            </MudItem>
+        </MudGrid>
+
+        @if (_isScanning)
+        {
+            <MudProgressLinear Color="Color.Primary" Indeterminate="true" Class="mt-4" />
+        }
+        else if (_scannedFiles != null)
+        {
+            <MudDivider Class="my-4" />
+            <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-2">
+                <MudText Typo="Typo.subtitle1">
+                    Gefundene Dateien: <strong>@_scannedFiles.Count</strong>
+                </MudText>
+                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                    Gesamtgröße: @_scannedFiles.Sum(f => f.FileSizeBytes / (1024.0 * 1024.0 * 1024.0)).ToString("F2") GB
+                </MudText>
+            </MudStack>
+
+            @if (!_scannedFiles.Any())
+            {
+                <MudAlert Severity="Severity.Info" Class="mt-2">
+                    In diesem Ordner wurden keine Videodateien gefunden.
+                </MudAlert>
+            }
+            else
+            {
+                <MudTable Items="_scannedFiles" Dense="true" Hover="true" Elevation="0" Outlined="true">
+                    <HeaderContent>
+                        <MudTh>Dateiname</MudTh>
+                        <MudTh>Format</MudTh>
+                        <MudTh>Größe</MudTh>
+                        <MudTh>Geändert am</MudTh>
+                        <MudTh>Sidecar-Dateien</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd DataLabel="Dateiname">
+                            <MudIcon Icon="@Icons.Material.Filled.Movie" Size="Size.Small" Class="mr-1" />
+                            @context.FileName
+                        </MudTd>
+                        <MudTd DataLabel="Format">
+                            <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined">@context.Extension</MudChip>
+                        </MudTd>
+                        <MudTd DataLabel="Größe">@context.FormattedSize</MudTd>
+                        <MudTd DataLabel="Geändert">@context.LastWriteTime?.ToString("dd.MM.yyyy HH:mm")</MudTd>
+                        <MudTd DataLabel="Sidecars">
+                            @if (context.CompanionFiles.Any())
+                            {
+                                @foreach (var sidecar in context.CompanionFiles)
+                                {
+                                    <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Text" Class="mr-1">
+                                        @Path.GetExtension(sidecar)
+                                    </MudChip>
+                                }
+                            }
+                            else
+                            {
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">-</MudText>
+                            }
+                        </MudTd>
+                    </RowTemplate>
+                </MudTable>
+            }
+        }
+    </MudCardContent>
+</MudCard>
+
+@code {
+    private bool _mkvToolNixOk;
+    private bool _exifToolOk;
+    private bool _tmdbOk;
+
+    private string _selectedFolder = string.Empty;
+    private bool _scanRecursive = false;
+    private bool _isScanning = false;
+    private List<MediaFile>? _scannedFiles;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var settings = await SettingsService.GetSettingsAsync();
+        _mkvToolNixOk = SettingsService.IsMkvToolNixInstalled(settings.MkvToolNixPath);
+        _exifToolOk = SettingsService.IsExifToolInstalled(settings.ExifToolPath);
+        _tmdbOk = !string.IsNullOrWhiteSpace(settings.TmdbApiKey);
+
+        if (settings.RecentFolders.Any())
+        {
+            _selectedFolder = settings.RecentFolders.First();
+        }
+    }
+
+    private async Task BrowseFolder()
+    {
+        var parameters = new DialogParameters<FolderPickerDialog>
+        {
+            { x => x.InitialPath, _selectedFolder }
+        };
+
+        var dialog = await DialogService.ShowAsync<FolderPickerDialog>("Ordner auswählen", parameters);
+        var result = await dialog.Result;
+
+        if (result != null && !result.Canceled && result.Data is string folder)
+        {
+            _selectedFolder = folder;
+            await ScanFolder();
+        }
+    }
+
+    private async Task ScanFolder()
+    {
+        if (string.IsNullOrWhiteSpace(_selectedFolder) || !Directory.Exists(_selectedFolder))
+        {
+            Snackbar.Add("Bitte einen gültigen Ordner angeben.", Severity.Warning);
+            return;
+        }
+
+        _isScanning = true;
+        StateHasChanged();
+
+        try
+        {
+            await SettingsService.AddRecentFolderAsync(_selectedFolder);
+            _scannedFiles = await FileService.ScanDirectoryAsync(_selectedFolder, _scanRecursive);
+            Snackbar.Add($"{_scannedFiles.Count} Videodateien gefunden.", Severity.Success);
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Fehler beim Scannen: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _isScanning = false;
+        }
+    }
+}

@@ -1,0 +1,176 @@
+@inject FileService FileService
+@inject SettingsService SettingsService
+
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">
+            <MudIcon Icon="@Icons.Material.Filled.FolderOpen" Class="mr-2" />
+            Ordner auswählen
+        </MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudStack Spacing="3">
+            <MudTextField @bind-Value="_currentPath"
+                          Label="Aktueller Pfad"
+                          Variant="Variant.Outlined"
+                          Adornment="Adornment.End"
+                          AdornmentIcon="@Icons.Material.Filled.Refresh"
+                          OnAdornmentClick="LoadCurrentFolder"
+                          Immediate="false" />
+
+            <!-- Schnellauswahl: Laufwerke -->
+            <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
+                <MudText Typo="Typo.caption" Class="mr-2">Laufwerke:</MudText>
+                @foreach (var drive in _drives)
+                {
+                    <MudChip T="string"
+                             Size="Size.Small"
+                             Variant="Variant.Outlined"
+                             Color="Color.Primary"
+                             OnClick="@(() => NavigateTo(drive.RootDirectory.FullName))">
+                        @drive.Name.TrimEnd('\\') (@drive.VolumeLabel)
+                    </MudChip>
+                }
+            </MudStack>
+
+            <!-- Kürzlich verwendet -->
+            @if (_recentFolders.Any())
+            {
+                <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
+                    <MudText Typo="Typo.caption" Class="mr-2">Zuletzt:</MudText>
+                    @foreach (var recent in _recentFolders.Take(4))
+                    {
+                        var folderName = Path.GetFileName(recent);
+                        if (string.IsNullOrEmpty(folderName)) folderName = recent;
+                        <MudChip T="string"
+                                 Size="Size.Small"
+                                 Variant="Variant.Text"
+                                 Color="Color.Secondary"
+                                 OnClick="@(() => NavigateTo(recent))">
+                            @folderName
+                        </MudChip>
+                    }
+                </MudStack>
+            }
+
+            <MudDivider />
+
+            <!-- Unterordner-Liste -->
+            <MudPaper Elevation="0" Outlined="true" Style="max-height: 280px; overflow-y: auto;">
+                <MudList T="string" Dense="true">
+                    @if (CanGoUp())
+                    {
+                        <MudListItem Icon="@Icons.Material.Filled.ArrowUpward"
+                                     Text=".. (Ebene nach oben)"
+                                     OnClick="GoUp" />
+                    }
+
+                    @if (!_subdirectories.Any())
+                    {
+                        <MudListItem Disabled="true" Text="Keine Unterordner vorhanden" />
+                    }
+                    else
+                    {
+                        @foreach (var subDir in _subdirectories)
+                        {
+                            var dirName = Path.GetFileName(subDir);
+                            <MudListItem Icon="@Icons.Material.Filled.Folder"
+                                         Text="@dirName"
+                                         OnClick="@(() => NavigateTo(subDir))" />
+                        }
+                    }
+                </MudList>
+            </MudPaper>
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="Cancel">Abbrechen</MudButton>
+        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SelectCurrent">Auswählen</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter]
+    private IMudDialogInstance MudDialog { get; set; } = default!;
+
+    [Parameter]
+    public string? InitialPath { get; set; }
+
+    private string _currentPath = string.Empty;
+    private List<DriveInfo> _drives = [];
+    private List<string> _recentFolders = [];
+    private List<string> _subdirectories = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        _drives = FileService.GetLocalDrives();
+        var settings = await SettingsService.GetSettingsAsync();
+        _recentFolders = settings.RecentFolders;
+
+        if (!string.IsNullOrWhiteSpace(InitialPath) && Directory.Exists(InitialPath))
+        {
+            _currentPath = InitialPath;
+        }
+        else if (_recentFolders.Any() && Directory.Exists(_recentFolders.First()))
+        {
+            _currentPath = _recentFolders.First();
+        }
+        else if (_drives.Any())
+        {
+            _currentPath = _drives.First().RootDirectory.FullName;
+        }
+        else
+        {
+            _currentPath = @"C:\";
+        }
+
+        LoadCurrentFolder();
+    }
+
+    private void LoadCurrentFolder()
+    {
+        if (Directory.Exists(_currentPath))
+        {
+            _subdirectories = FileService.GetSubdirectories(_currentPath);
+        }
+        else
+        {
+            _subdirectories = [];
+        }
+    }
+
+    private void NavigateTo(string path)
+    {
+        _currentPath = path;
+        LoadCurrentFolder();
+    }
+
+    private bool CanGoUp()
+    {
+        if (string.IsNullOrWhiteSpace(_currentPath)) return false;
+        var parent = Directory.GetParent(_currentPath);
+        return parent != null;
+    }
+
+    private void GoUp()
+    {
+        var parent = Directory.GetParent(_currentPath);
+        if (parent != null)
+        {
+            NavigateTo(parent.FullName);
+        }
+    }
+
+    private void SelectCurrent()
+    {
+        if (Directory.Exists(_currentPath))
+        {
+            MudDialog.Close(DialogResult.Ok(_currentPath));
+        }
+    }
+
+    private void Cancel()
+    {
+        MudDialog.Cancel();
+    }
+}

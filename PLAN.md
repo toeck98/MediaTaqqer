@@ -612,12 +612,12 @@ public record CompliancePreset
 
 ## 7. Implementierungsreihenfolge
 
-### Phase 1 — Grundgerüst *(~1 Tag)*
-- [ ] Blazor Server Projekt + MudBlazor Setup
-- [ ] MainLayout mit Sidebar-Navigation (Dark Mode)
-- [ ] `SettingsService` + Settings-Seite
-- [ ] `FileService` (Ordner scannen, Dateien auflisten)
-- [ ] Dashboard mit Schnellzugriff-Kacheln
+### Phase 1 — Grundgerüst *(~1 Tag)* ✅
+- [x] Blazor Server Projekt + MudBlazor Setup
+- [x] MainLayout mit Sidebar-Navigation (Dark Mode)
+- [x] `SettingsService` + Settings-Seite
+- [x] `FileService` (Ordner scannen, Dateien auflisten)
+- [x] Dashboard mit Schnellzugriff-Kacheln
 
 ### Phase 2 — Serien umbenennen *(~2-3 Tage)*
 - [ ] `EpisodeScraperService` (wunschliste.de)
