@@ -1,0 +1,52 @@
+# Changelog
+
+Alle nennenswerten Änderungen an diesem Projekt werden in dieser Datei dokumentiert.
+
+Das Format basiert auf [Keep a Changelog](https://keepachangelog.com/de/1.0.0/),
+und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/de/).
+
+---
+
+## [1.0.0] - 2026-10-19
+
+### Hinzugefügt
+- **Dashboard & App-Grundgerüst**: Blazor Server App (.NET 9) mit MudBlazor Theme (Dark Mode als Standard), Sidebar-Navigation und Schnellzugriff-Kacheln.
+- **Serien & Filme umbenennen (`SeriesRename`)**:
+  - Direktes Jellyfin-Namensformat (`Series S01E01 Title.ext` und `Movie (Year).ext`).
+  - Begleitdateien-Synchronisation (Sidecars wie `.srt`, `.ger.forced.srt`, `.nfo`).
+  - Smart Scene-Parser zur Bereinigung typischer Release-Tags (`1080p`, `x264`, `BluRay`...).
+  - Automatische Staffelordner-Generierung (`Season 01/`).
+  - Zwei-Panel-Layout mit flexibler Umsortierung, Fusion (Doppelfolgen) und Abschneide-Funktion.
+- **Episodenguides (`EpisodeList`)**:
+  - Scraping von wunschliste.de via `HtmlAgilityPack`.
+  - Manueller Textimport & Export.
+- **MKV-Track-Editor (`MkvEditor`)**:
+  - Parsing von MKV-Tracks via `mkvmerge -J`.
+  - Schnelle Header-Manipulation via `mkvpropedit` (Sprachen, Track-Namen, Default- und Forced-Flags, SDH & Kommentar-Flags).
+  - Befehlsvorschau vor der Ausführung.
+- **MKV Compliance-Check (`MkvCompliance`)**:
+  - Massenprüfung beliebig vieler MKV-Dateien auf korrekte Sprache und Flags (Standard-Audio German, German Forced Subtitles).
+  - 1-Klick Auto-Fix für alle behebbaren Track-Konfigurationsfehler.
+  - Vordefinierte und anpassbare Regel-Presets.
+- **Metadaten-Editor (`MetadataEditor`)**:
+  - Sequenzielle Datumsanpassung (+1 Minute pro Datei) für MP4 und MKV.
+  - Setzen des Titeltags über TagLibSharp und mkvpropedit.
+- **Ordner packen & Konsolidieren (`FolderPacker`)**:
+  - Disc-Konsolidierung (flaches Zusammenführen von Discs in Staffelordner mit Bereinigung von leeren Quellordnern).
+  - Jellyfin Movie Packer: Automatische Erstellung isolierter Film-Ordner (`Movie (Year)/Movie (Year).ext`) inklusive passender Sidecars.
+- **Schnellwerkzeuge (`QuickTools`)**:
+  - GoPro-Sequenzierung (`GH010001` → chronologische Benennung).
+  - MKVToolNix GUI Launcher.
+- **TMDb-Integration (`TMDbService`)**:
+  - Direkte Suche nach Serien und Filmen über die TMDb-API via `TMDbLib`.
+  - Abruf aller Staffeln und Episodennamen mit einem Klick.
+  - Reusable `TmdbSearchDialog` für schnelle Zuordnung.
+- **Undo/Redo-System (`UndoService`)**:
+  - Vollständige Historie aller Umbenennungen und Verschiebungen.
+  - Rückgängigmachen (Undo) und Wiederholen (Redo) direkt in der UI und der AppBar.
+- **Smart-Matching & Keyboard Shortcuts**:
+  - Automatische Zuordnung von Videodateien zu Episodenlisten anhand erkannter Nummern (`AutoMatchFilesToEpisodes`).
+  - Smart-Sortierung (`SmartSortFiles`).
+  - Tastatur-Shortcuts: `Strg+Z` (Undo), `Strg+Enter` (Umbenennen ausführen).
+- **Test-Suite**:
+  - 26 Unit-Tests für Scraping, Rename-Logik, Compliance-Regeln, FolderPacker, GoPro-Sequenzierung, TMDb-Mapping und Undo-System.
