@@ -18,6 +18,8 @@ builder.Services.AddSingleton<MkvComplianceService>();
 builder.Services.AddSingleton<MetadataService>();
 builder.Services.AddSingleton<FolderPackerService>();
 builder.Services.AddSingleton<GoProRenameService>();
+builder.Services.AddSingleton<TMDbService>();
+builder.Services.AddScoped<UndoService>();
 
 var app = builder.Build();
 

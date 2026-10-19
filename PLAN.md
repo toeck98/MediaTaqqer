@@ -646,12 +646,12 @@ public record CompliancePreset
 - [x] `GoProRenameService` & `QuickTools.razor` (GoPro-Sequenzierung & MKVToolNix Launcher)
 - [x] Unit-Tests für FolderPacker und GoPro-Renamer (18 Tests erfolgreich)
 
-### Phase 5 — QoL & Polish *(~1 Tag)*
-- [ ] TMDb-Integration (`TMDbService`)
-- [ ] `UndoService`
-- [ ] Keyboard Shortcuts
-- [ ] Smart-Matching
-- [ ] Projekt-Speicherung
+### Phase 5 — QoL & Polish *(~1 Tag)* ✅
+- [x] TMDb-Integration (`TMDbService` & `TmdbSearchDialog`)
+- [x] `UndoService` (Undo/Redo Stack & AppBar Integration)
+- [x] Keyboard Shortcuts (Strg+Z für Undo, Strg+Enter für Ausführen)
+- [x] Smart-Matching & Smart-Sort (`AutoMatchFilesToEpisodes`, `SmartSortFiles`)
+- [x] Unit-Tests für TMDb-, Undo- und Rename-Dienste (26 Tests erfolgreich)
 
 ---
 

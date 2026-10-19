@@ -3,11 +3,14 @@
 @inject RenameService RenameService
 @inject EpisodeScraperService ScraperService
 @inject SettingsService SettingsService
+@inject TMDbService TmdbService
+@inject UndoService UndoService
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
 
 <PageTitle>Serien & Filme umbenennen - MediaTaqqer</PageTitle>
 
+<div tabindex="0" @onkeydown="HandleKeyDown" style="outline: none;">
 <MudText Typo="Typo.h5" Class="mb-1">
     <MudIcon Icon="@Icons.Material.Filled.DriveFileRenameOutline" Class="mr-2" />
     Serien & Filme umbenennen (Jellyfin)
@@ -26,7 +29,12 @@
                               Label="Serienname / Filmtitel"
                               Variant="Variant.Outlined"
                               Margin="Margin.Dense"
-                              Placeholder="z.B. Breaking Bad" />
+                              Placeholder="z.B. Breaking Bad"
+                              Adornment="Adornment.End"
+                              AdornmentIcon="@Icons.Material.Filled.MovieCreation"
+                              AdornmentColor="Color.Primary"
+                              AdornmentAriaLabel="TMDb Suche"
+                              OnAdornmentClick="OpenTmdbSearch" />
             </MudItem>
             
             @if (_profile.Type != MediaType.Film)
@@ -112,8 +120,8 @@
                 </CardHeaderActions>
             </MudCardHeader>
             <MudCardContent>
-                <MudPaper Outlined="true" Class="pa-2 mb-2 d-flex justify-space-between align-center">
-                    <MudStack Row="true" Spacing="1">
+                <MudPaper Outlined="true" Class="pa-2 mb-2 d-flex justify-space-between align-center flex-wrap gap-1">
+                    <MudStack Row="true" Spacing="1" Class="align-center">
                         <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward"
                                        Size="Size.Small"
                                        Disabled="_selectedFileIndex <= 0"
@@ -126,9 +134,26 @@
                                        Size="Size.Small"
                                        Disabled="_selectedFileIndex < 0 || _selectedFileIndex == _files.Count - 1"
                                        OnClick="MoveFileToBottom" />
+                        <MudTooltip Text="Dateien nach erkannter Staffel & Episode sortieren">
+                            <MudIconButton Icon="@Icons.Material.Filled.Sort"
+                                           Size="Size.Small"
+                                           Color="Color.Secondary"
+                                           Disabled="!_files.Any()"
+                                           OnClick="SmartSortFiles" />
+                        </MudTooltip>
+                        <MudTooltip Text="Dateien automatisch an Episodennummern ausrichten">
+                            <MudButton Size="Size.Small"
+                                       Variant="Variant.Outlined"
+                                       Color="Color.Secondary"
+                                       StartIcon="@Icons.Material.Filled.AutoFixHigh"
+                                       Disabled="!_files.Any() || !_episodes.Any()"
+                                       OnClick="SmartMatchFiles">
+                                Match
+                            </MudButton>
+                        </MudTooltip>
                     </MudStack>
                     <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="AutoDetectFromFirstFile" Disabled="!_files.Any()">
-                        Smart Name-Parser
+                        Erkennen
                     </MudButton>
                 </MudPaper>
 
@@ -293,7 +318,18 @@
         }
     </MudCardContent>
     <MudCardActions Class="justify-space-between pa-4">
-        <div>
+        <div class="d-flex align-center gap-2">
+            @if (UndoService.CanUndo)
+            {
+                <MudTooltip Text="@UndoService.NextUndoDescription">
+                    <MudButton Variant="Variant.Outlined"
+                               Color="Color.Warning"
+                               StartIcon="@Icons.Material.Filled.Undo"
+                               OnClick="UndoLastAction">
+                        Rückgängig (Undo)
+                    </MudButton>
+                </MudTooltip>
+            }
             @if (_lastExecutionResult != null)
             {
                 <MudText Typo="Typo.body2" Color="Color.Success">
@@ -307,7 +343,7 @@
                    StartIcon="@Icons.Material.Filled.CheckCircle"
                    Disabled="_isRenaming || !_previewJobs.Any(j => j.Status == RenameStatus.Ok) || _previewJobs.Any(j => j.Status == RenameStatus.Conflict)"
                    OnClick="ExecuteRenaming">
-            @(_isRenaming ? "Wird umbenannt..." : "Umbenennung ausführen")
+            @(_isRenaming ? "Wird umbenannt..." : "Umbenennung ausführen (Strg+Enter)")
         </MudButton>
     </MudCardActions>
 </MudCard>
@@ -322,6 +358,18 @@
     </TitleContent>
     <DialogContent>
         <MudTabs Elevation="0" Rounded="true" ApplyEffectsToContainer="true">
+            <MudTabPanel Text="TMDb Suche" Icon="@Icons.Material.Filled.Movie">
+                <MudText Typo="Typo.body2" Class="my-3">
+                    Suche auf The Movie Database nach Serien oder Filmen und übernehme Episoden automatisch.
+                </MudText>
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.Search"
+                           FullWidth="true"
+                           OnClick="@(async () => { _scraperDialogOpen = false; await OpenTmdbSearch(); })">
+                    TMDb Suche öffnen
+                </MudButton>
+            </MudTabPanel>
             <MudTabPanel Text="wunschliste.de" Icon="@Icons.Material.Filled.CloudDownload">
                 <MudTextField @bind-Value="_dialogScrapeUrl"
                               Label="Episodenguide URL"
@@ -358,6 +406,7 @@
         <MudButton OnClick="@(() => _scraperDialogOpen = false)">Schließen</MudButton>
     </DialogActions>
 </MudDialog>
+</div>
 
 @code {
     private SeriesProfile _profile = new();
@@ -573,6 +622,11 @@
             _lastExecutionResult = await RenameService.ExecuteRenamesAsync(_previewJobs, progress);
             Snackbar.Add($"Erfolgreich {_lastExecutionResult.SuccessCount} Dateien umbenannt!", Severity.Success);
 
+            if (_lastExecutionResult.SuccessfulRenames.Any())
+            {
+                UndoService.RecordOperation($"Umbenennung von {_lastExecutionResult.SuccessfulRenames.Count} Datei(en)", _lastExecutionResult.SuccessfulRenames);
+            }
+
             // Nach Umbenennung Ordner neu scannen
             await LoadFolderFiles();
         }
@@ -583,6 +637,87 @@
         finally
         {
             _isRenaming = false;
+        }
+    }
+
+    private async Task UndoLastAction()
+    {
+        if (!UndoService.CanUndo) return;
+
+        var result = await UndoService.UndoAsync();
+        if (result.Success)
+        {
+            Snackbar.Add(result.Message, Severity.Success);
+            await LoadFolderFiles();
+        }
+        else
+        {
+            Snackbar.Add(result.Message, Severity.Error);
+        }
+    }
+
+    private void SmartSortFiles()
+    {
+        if (!_files.Any()) return;
+        _files = RenameService.SmartSortFiles(_files);
+        _selectedFileIndex = -1;
+        UpdatePreview();
+        Snackbar.Add("Dateien nach erkannter Staffel & Episode sortiert.", Severity.Info);
+    }
+
+    private void SmartMatchFiles()
+    {
+        if (!_files.Any() || !_episodes.Any()) return;
+        _files = RenameService.AutoMatchFilesToEpisodes(_files, _episodes);
+        _selectedFileIndex = -1;
+        UpdatePreview();
+        Snackbar.Add("Dateien automatisch an Episodennummern ausgerichtet.", Severity.Success);
+    }
+
+    private async Task OpenTmdbSearch()
+    {
+        var parameters = new DialogParameters<TmdbSearchDialog>
+        {
+            { x => x.InitialQuery, _profile.SeriesName },
+            { x => x.IsFilm, _profile.Type == MediaType.Film }
+        };
+
+        var options = new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true };
+        var dialog = await DialogService.ShowAsync<TmdbSearchDialog>("TMDb Suche", parameters, options);
+        var result = await dialog.Result;
+
+        if (result != null && !result.Canceled && result.Data is TmdbSelectionResult selection)
+        {
+            _profile.SeriesName = selection.Title;
+            if (selection.SeasonNumber.HasValue)
+            {
+                _profile.SeasonNumber = selection.SeasonNumber.Value;
+            }
+            if (selection.Year.HasValue)
+            {
+                _profile.Year = selection.Year.Value;
+            }
+            if (selection.Episodes.Any())
+            {
+                _episodes = selection.Episodes;
+            }
+            UpdatePreview();
+            Snackbar.Add($"TMDb-Daten für '{selection.Title}' erfolgreich geladen!", Severity.Success);
+        }
+    }
+
+    private async Task HandleKeyDown(KeyboardEventArgs e)
+    {
+        if (e.CtrlKey && e.Key.Equals("z", StringComparison.OrdinalIgnoreCase))
+        {
+            await UndoLastAction();
+        }
+        else if (e.CtrlKey && e.Key.Equals("Enter", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!_isRenaming && _previewJobs.Any(j => j.Status == RenameStatus.Ok) && !_previewJobs.Any(j => j.Status == RenameStatus.Conflict))
+            {
+                await ExecuteRenaming();
+            }
         }
     }
 }

@@ -243,6 +243,40 @@ public partial class RenameService
 
         return info;
     }
+
+    public static List<MediaFile> SmartSortFiles(IEnumerable<MediaFile> files)
+    {
+        return files.OrderBy(f =>
+        {
+            var info = ParseSceneFileName(f.FileName);
+            return (info.Season ?? 1, info.Episode ?? int.MaxValue, f.FileName);
+        }).ToList();
+    }
+
+    public static List<MediaFile> AutoMatchFilesToEpisodes(List<MediaFile> files, List<Episode> episodes)
+    {
+        var matched = new List<MediaFile>();
+        var remainingFiles = new List<MediaFile>(files);
+
+        var parsedFiles = files.Select(f => new
+        {
+            File = f,
+            Info = ParseSceneFileName(f.FileName)
+        }).ToList();
+
+        foreach (var ep in episodes)
+        {
+            var match = parsedFiles.FirstOrDefault(p => remainingFiles.Contains(p.File) && p.Info.Episode == ep.EpisodeNumber);
+            if (match != null)
+            {
+                matched.Add(match.File);
+                remainingFiles.Remove(match.File);
+            }
+        }
+
+        matched.AddRange(remainingFiles);
+        return matched;
+    }
 }
 
 public class ParsedSceneInfo

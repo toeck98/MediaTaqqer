@@ -1,5 +1,8 @@
 @inherits LayoutComponentBase
+@implements IDisposable
 @inject SettingsService SettingsService
+@inject UndoService UndoService
+@inject ISnackbar Snackbar
 
 <MudThemeProvider Theme="_theme" @bind-IsDarkMode="_isDarkMode" />
 <MudPopoverProvider />
@@ -14,6 +17,13 @@
         <MudChip T="string" Size="Size.Small" Color="Color.Secondary" Variant="Variant.Filled" Class="ml-3">Jellyfin Prep</MudChip>
         
         <MudSpacer />
+
+        @if (UndoService.CanUndo)
+        {
+            <MudTooltip Text="@($"Rückgängig: {UndoService.NextUndoDescription}")">
+                <MudIconButton Icon="@Icons.Material.Filled.Undo" Color="Color.Inherit" OnClick="UndoAsync" />
+            </MudTooltip>
+        }
 
         <MudTooltip Text="@(_isDarkMode ? "Zum hellen Modus wechseln" : "Zum dunklen Modus wechseln")">
             <MudIconButton Icon="@(_isDarkMode ? Icons.Material.Filled.LightMode : Icons.Material.Filled.DarkMode)"
@@ -72,8 +82,32 @@
 
     protected override async Task OnInitializedAsync()
     {
+        UndoService.OnHistoryChanged += OnHistoryChanged;
         var settings = await SettingsService.GetSettingsAsync();
         _isDarkMode = settings.IsDarkMode;
+    }
+
+    private void OnHistoryChanged()
+    {
+        InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        UndoService.OnHistoryChanged -= OnHistoryChanged;
+    }
+
+    private async Task UndoAsync()
+    {
+        var res = await UndoService.UndoAsync();
+        if (res.Success)
+        {
+            Snackbar.Add(res.Message, Severity.Success);
+        }
+        else
+        {
+            Snackbar.Add(res.Message, Severity.Error);
+        }
     }
 
     private void ToggleDrawer()
