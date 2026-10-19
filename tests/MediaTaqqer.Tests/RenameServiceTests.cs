@@ -130,4 +130,42 @@ public class RenameServiceTests
 
         Assert.Equal("Ueber grosse Fluesse", replaced);
     }
+
+    [Fact]
+    public void SmartSortFiles_SortsByDetectedSeasonAndEpisode()
+    {
+        var files = new List<MediaFile>
+        {
+            new() { FileName = "Show.S01E03.mkv", FullPath = @"C:\Show.S01E03.mkv" },
+            new() { FileName = "Show.S01E01.mkv", FullPath = @"C:\Show.S01E01.mkv" },
+            new() { FileName = "Show.S01E02.mkv", FullPath = @"C:\Show.S01E02.mkv" }
+        };
+
+        var sorted = RenameService.SmartSortFiles(files);
+
+        Assert.Equal("Show.S01E01.mkv", sorted[0].FileName);
+        Assert.Equal("Show.S01E02.mkv", sorted[1].FileName);
+        Assert.Equal("Show.S01E03.mkv", sorted[2].FileName);
+    }
+
+    [Fact]
+    public void AutoMatchFilesToEpisodes_MatchesFilesToMatchingEpisodeNumbers()
+    {
+        var files = new List<MediaFile>
+        {
+            new() { FileName = "Episode_02.mkv", FullPath = @"C:\Episode_02.mkv" },
+            new() { FileName = "Show.S01E01.mkv", FullPath = @"C:\Show.S01E01.mkv" }
+        };
+
+        var episodes = new List<Episode>
+        {
+            new() { EpisodeNumber = 1, Title = "Pilot" },
+            new() { EpisodeNumber = 2, Title = "Two" }
+        };
+
+        var matched = RenameService.AutoMatchFilesToEpisodes(files, episodes);
+
+        Assert.Equal("Show.S01E01.mkv", matched[0].FileName);
+        Assert.Equal("Episode_02.mkv", matched[1].FileName);
+    }
 }
