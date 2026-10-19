@@ -1,0 +1,90 @@
+<MudTable Items="Jobs" Dense="true" Hover="true" Elevation="1" Outlined="true" FixedHeader="true" Height="360px">
+    <HeaderContent>
+        <MudTh Style="width: 40px;">#</MudTh>
+        <MudTh Style="width: 70px;">Status</MudTh>
+        <MudTh>Aktueller Dateiname</MudTh>
+        <MudTh Style="width: 30px; text-align: center;"></MudTh>
+        <MudTh>Neuer Name (Jellyfin)</MudTh>
+        <MudTh>Zielordner</MudTh>
+        <MudTh Style="width: 120px;">Sidecars</MudTh>
+    </HeaderContent>
+    <RowTemplate>
+        <MudTd DataLabel="#">@(Jobs.IndexOf(context) + 1)</MudTd>
+        <MudTd DataLabel="Status">
+            @switch (context.Status)
+            {
+                case RenameStatus.Ok:
+                    <MudTooltip Text="Bereit zur Umbenennung">
+                        <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Filled">OK</MudChip>
+                    </MudTooltip>
+                    break;
+                case RenameStatus.Conflict:
+                    <MudTooltip Text="@context.Message">
+                        <MudChip T="string" Size="Size.Small" Color="Color.Error" Variant="Variant.Filled">Konflikt</MudChip>
+                    </MudTooltip>
+                    break;
+                case RenameStatus.Warning:
+                    <MudTooltip Text="@context.Message">
+                        <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Filled">Hinweis</MudChip>
+                    </MudTooltip>
+                    break;
+                case RenameStatus.Done:
+                    <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Filled">Fertig</MudChip>
+                    break;
+                case RenameStatus.Error:
+                    <MudTooltip Text="@context.Message">
+                        <MudChip T="string" Size="Size.Small" Color="Color.Error" Variant="Variant.Outlined">Fehler</MudChip>
+                    </MudTooltip>
+                    break;
+                default:
+                    <MudChip T="string" Size="Size.Small" Color="Color.Default">Offen</MudChip>
+                    break;
+            }
+        </MudTd>
+        <MudTd DataLabel="Aktueller Name">
+            <MudText Typo="Typo.body2" Class="text-truncate" Style="max-width: 320px;" title="@context.OriginalFileName">
+                <MudIcon Icon="@Icons.Material.Filled.Movie" Size="Size.Small" Class="mr-1" />
+                @context.OriginalFileName
+            </MudText>
+        </MudTd>
+        <MudTd Style="text-align: center;">
+            <MudIcon Icon="@Icons.Material.Filled.ArrowForward" Size="Size.Small" Color="Color.Secondary" />
+        </MudTd>
+        <MudTd DataLabel="Neuer Name">
+            <MudText Typo="Typo.body2" Class="font-weight-bold text-truncate" Style="max-width: 380px;" Color="@(context.Status == RenameStatus.Conflict ? Color.Error : Color.Primary)" title="@context.NewFileName">
+                @context.NewFileName
+            </MudText>
+        </MudTd>
+        <MudTd DataLabel="Zielordner">
+            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="text-truncate" Style="max-width: 200px;" title="@context.TargetDirectory">
+                @Path.GetFileName(context.TargetDirectory)
+            </MudText>
+        </MudTd>
+        <MudTd DataLabel="Sidecars">
+            @if (context.CompanionRenames.Any())
+            {
+                <MudTooltip Text="@string.Join(", ", context.CompanionRenames.Select(c => Path.GetFileName(c.NewPath)))">
+                    <MudBadge Content="@context.CompanionRenames.Count" Color="Color.Info" Overlap="true" Class="mr-2">
+                        <MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="Color.Info">
+                            Sidecars
+                        </MudChip>
+                    </MudBadge>
+                </MudTooltip>
+            }
+            else
+            {
+                <MudText Typo="Typo.caption" Color="Color.Secondary">-</MudText>
+            }
+        </MudTd>
+    </RowTemplate>
+    <NoRecordsContent>
+        <MudText Typo="Typo.body2" Align="Align.Center" Class="py-4" Color="Color.Secondary">
+            Keine Vorschau verfügbar. Bitte Ordner scannen und Episodennamen laden.
+        </MudText>
+    </NoRecordsContent>
+</MudTable>
+
+@code {
+    [Parameter]
+    public List<RenameJob> Jobs { get; set; } = [];
+}

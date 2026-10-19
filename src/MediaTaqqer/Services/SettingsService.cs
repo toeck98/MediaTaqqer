@@ -118,3 +118,4 @@ public class SettingsService
         await File.WriteAllTextAsync(_settingsFilePath, json);
     }
 }
+

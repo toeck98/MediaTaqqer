@@ -11,6 +11,8 @@ builder.Services.AddRazorComponents()
 builder.Services.AddMudServices();
 builder.Services.AddSingleton<SettingsService>();
 builder.Services.AddSingleton<FileService>();
+builder.Services.AddSingleton<EpisodeScraperService>();
+builder.Services.AddSingleton<RenameService>();
 
 var app = builder.Build();
 

@@ -619,13 +619,15 @@ public record CompliancePreset
 - [x] `FileService` (Ordner scannen, Dateien auflisten)
 - [x] Dashboard mit Schnellzugriff-Kacheln
 
-### Phase 2 — Serien umbenennen *(~2-3 Tage)*
-- [ ] `EpisodeScraperService` (wunschliste.de)
-- [ ] `RenameService` (Jellyfin-Namenslogik)
-- [ ] `SeriesRename.razor` mit Zwei-Panel-Layout
-- [ ] Live-Vorschau (`RenamePreview`)
-- [ ] `EpisodeList.razor` Standalone-Seite
-- [ ] Drag & Drop Sortierung
+### Phase 2 — Serien umbenennen *(~2-3 Tage)* ✅
+- [x] `EpisodeScraperService` (wunschliste.de)
+- [x] `RenameService` (Jellyfin-Namenslogik)
+- [x] `SeriesRename.razor` mit Zwei-Panel-Layout
+- [x] Live-Vorschau (`RenamePreviewTable`)
+- [x] `EpisodeList.razor` Standalone-Seite
+- [x] Sidecar-Sync & Smart Scene-Parser
+- [x] Listen-Neuordnung (Hoch/Runter/Ans Ende/Fusion)
+- [x] Unit-Tests (11 Tests erfolgreich)
 
 ### Phase 3 — MKV-Editor & Compliance *(~2-3 Tage)*
 - [ ] `MkvToolService` (mkvmerge -J, mkvpropedit Wrapper)

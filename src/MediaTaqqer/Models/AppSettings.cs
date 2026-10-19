@@ -13,3 +13,4 @@ public class AppSettings
     public bool CreateSeasonFolders { get; set; } = true;
     public List<string> RecentFolders { get; set; } = [];
 }
+

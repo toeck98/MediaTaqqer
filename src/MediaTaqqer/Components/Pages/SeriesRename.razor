@@ -1,15 +1,588 @@
 @page "/series-rename"
+@inject FileService FileService
+@inject RenameService RenameService
+@inject EpisodeScraperService ScraperService
+@inject SettingsService SettingsService
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
 
-<PageTitle>Serien & Filme - MediaTaqqer</PageTitle>
+<PageTitle>Serien & Filme umbenennen - MediaTaqqer</PageTitle>
 
-<MudText Typo="Typo.h5" Class="mb-2">
+<MudText Typo="Typo.h5" Class="mb-1">
     <MudIcon Icon="@Icons.Material.Filled.DriveFileRenameOutline" Class="mr-2" />
-    Serien & Filme umbenennen
+    Serien & Filme umbenennen (Jellyfin)
 </MudText>
 <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">
-    Episodenlisten abgleichen, Drag & Drop Zuordnung, Sidecar-Sync und direktes Jellyfin-Format.
+    Dateien und Episodennamen abgleichen, Sidecars synchronisieren und direkt ins Jellyfin-Format überführen.
 </MudText>
 
-<MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
-    Dieses Feature wird in <strong>Phase 2</strong> implementiert.
-</MudAlert>
+<!-- Obere Konfigurations-Leiste -->
+<MudCard Elevation="2" Class="mb-4 pa-2">
+    <MudCardContent>
+        <MudGrid Class="align-center">
+            <MudItem xs="12" sm="5">
+                <MudTextField @bind-Value="_profile.SeriesName"
+                              @bind-Value:after="OnConfigChanged"
+                              Label="Serienname / Filmtitel"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense"
+                              Placeholder="z.B. Breaking Bad" />
+            </MudItem>
+            
+            @if (_profile.Type != MediaType.Film)
+            {
+                <MudItem xs="6" sm="2">
+                    <MudNumericField @bind-Value="_profile.SeasonNumber"
+                                     @bind-Value:after="OnConfigChanged"
+                                     Label="Staffel"
+                                     Variant="Variant.Outlined"
+                                     Margin="Margin.Dense"
+                                     Min="0"
+                                     Max="99" />
+                </MudItem>
+            }
+            else
+            {
+                <MudItem xs="6" sm="2">
+                    <MudNumericField @bind-Value="_profile.Year"
+                                     @bind-Value:after="OnConfigChanged"
+                                     Label="Erscheinungsjahr"
+                                     Variant="Variant.Outlined"
+                                     Margin="Margin.Dense"
+                                     Min="1900"
+                                     Max="2100" />
+                </MudItem>
+            }
+
+            <MudItem xs="6" sm="2">
+                <MudSelect @bind-Value="_profile.Type"
+                           @bind-Value:after="OnConfigChanged"
+                           Label="Typ"
+                           Variant="Variant.Outlined"
+                           Margin="Margin.Dense">
+                    <MudSelectItem Value="@MediaType.Series">Serie</MudSelectItem>
+                    <MudSelectItem Value="@MediaType.Film">Film</MudSelectItem>
+                    <MudSelectItem Value="@MediaType.Documentary">Dokumentation</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+
+            <MudItem xs="12" sm="3" Class="d-flex align-center gap-2">
+                <MudCheckBox @bind-Value="_profile.CreateSeasonFolders"
+                             @bind-Value:after="OnConfigChanged"
+                             Label="Staffelordner"
+                             Color="Color.Primary"
+                             Dense="true" />
+                <MudCheckBox @bind-Value="_profile.SyncCompanionFiles"
+                             @bind-Value:after="OnConfigChanged"
+                             Label="Sidecars"
+                             Color="Color.Secondary"
+                             Dense="true" />
+            </MudItem>
+        </MudGrid>
+    </MudCardContent>
+</MudCard>
+
+<!-- Zwei-Panel Layout: Dateien (Links) & Episodennamen (Rechts) -->
+<MudGrid Class="mb-4">
+    <!-- Linkes Panel: Videodateien -->
+    <MudItem xs="12" md="6">
+        <MudCard Elevation="2" Style="height: 100%;">
+            <MudCardHeader>
+                <CardHeaderAvatar>
+                    <MudAvatar Color="Color.Primary" Size="Size.Small">
+                        <MudIcon Icon="@Icons.Material.Filled.Folder" />
+                    </MudAvatar>
+                </CardHeaderAvatar>
+                <CardHeaderContent>
+                    <MudText Typo="Typo.subtitle1" Class="font-weight-bold">
+                        1. Dateien auswählen (@_files.Count)
+                    </MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="text-truncate d-block" Style="max-width: 280px;" title="@_selectedFolder">
+                        @(string.IsNullOrEmpty(_selectedFolder) ? "Kein Ordner gewählt" : _selectedFolder)
+                    </MudText>
+                </CardHeaderContent>
+                <CardHeaderActions>
+                    <MudButton Variant="Variant.Filled"
+                               Color="Color.Primary"
+                               Size="Size.Small"
+                               StartIcon="@Icons.Material.Filled.FolderOpen"
+                               OnClick="BrowseFolder">
+                        Ordner...
+                    </MudButton>
+                </CardHeaderActions>
+            </MudCardHeader>
+            <MudCardContent>
+                <MudPaper Outlined="true" Class="pa-2 mb-2 d-flex justify-space-between align-center">
+                    <MudStack Row="true" Spacing="1">
+                        <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward"
+                                       Size="Size.Small"
+                                       Disabled="_selectedFileIndex <= 0"
+                                       OnClick="@(() => MoveFile(-1))" />
+                        <MudIconButton Icon="@Icons.Material.Filled.ArrowDownward"
+                                       Size="Size.Small"
+                                       Disabled="_selectedFileIndex < 0 || _selectedFileIndex >= _files.Count - 1"
+                                       OnClick="@(() => MoveFile(1))" />
+                        <MudIconButton Icon="@Icons.Material.Filled.VerticalAlignBottom"
+                                       Size="Size.Small"
+                                       Disabled="_selectedFileIndex < 0 || _selectedFileIndex == _files.Count - 1"
+                                       OnClick="MoveFileToBottom" />
+                    </MudStack>
+                    <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="AutoDetectFromFirstFile" Disabled="!_files.Any()">
+                        Smart Name-Parser
+                    </MudButton>
+                </MudPaper>
+
+                <MudPaper Outlined="true" Style="height: 300px; overflow-y: auto;">
+                    <MudList T="MediaFile" Dense="true" SelectedValueChanged="OnFileSelected">
+                        @for (int i = 0; i < _files.Count; i++)
+                        {
+                            var index = i;
+                            var file = _files[i];
+                            var isSelected = _selectedFileIndex == index;
+                            <MudListItem T="MediaFile"
+                                         Value="@file"
+                                         Class="@(isSelected ? "mud-theme-primary" : "")"
+                                         OnClick="@(() => _selectedFileIndex = index)">
+                                <div class="d-flex justify-space-between align-center">
+                                    <MudText Typo="Typo.body2" Class="text-truncate" Style="max-width: 320px;" title="@file.FileName">
+                                        <strong>@(index + 1).</strong> @file.FileName
+                                    </MudText>
+                                    <div>
+                                        @if (file.CompanionFiles.Any())
+                                        {
+                                            <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Text">+@file.CompanionFiles.Count Subs</MudChip>
+                                        }
+                                        <MudText Typo="Typo.caption" Color="Color.Secondary">@file.FormattedSize</MudText>
+                                    </div>
+                                </div>
+                            </MudListItem>
+                        }
+                        @if (!_files.Any())
+                        {
+                            <MudText Typo="Typo.body2" Align="Align.Center" Color="Color.Secondary" Class="py-6">
+                                Bitte wähle einen Ordner mit Videodateien.
+                            </MudText>
+                        }
+                    </MudList>
+                </MudPaper>
+            </MudCardContent>
+        </MudCard>
+    </MudItem>
+
+    <!-- Rechtes Panel: Episodennamen -->
+    <MudItem xs="12" md="6">
+        <MudCard Elevation="2" Style="height: 100%;">
+            <MudCardHeader>
+                <CardHeaderAvatar>
+                    <MudAvatar Color="Color.Secondary" Size="Size.Small">
+                        <MudIcon Icon="@Icons.Material.Filled.FormatListNumbered" />
+                    </MudAvatar>
+                </CardHeaderAvatar>
+                <CardHeaderContent>
+                    <MudText Typo="Typo.subtitle1" Class="font-weight-bold">
+                        2. Episodennamen (@_episodes.Count)
+                    </MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">
+                        Scrapen oder Text einfügen
+                    </MudText>
+                </CardHeaderContent>
+                <CardHeaderActions>
+                    <MudButton Variant="Variant.Outlined"
+                               Color="Color.Secondary"
+                               Size="Size.Small"
+                               StartIcon="@Icons.Material.Filled.Language"
+                               OnClick="OpenScraperDialog">
+                        Scrapen / Import
+                    </MudButton>
+                </CardHeaderActions>
+            </MudCardHeader>
+            <MudCardContent>
+                <MudPaper Outlined="true" Class="pa-2 mb-2 d-flex justify-space-between align-center">
+                    <MudStack Row="true" Spacing="1">
+                        <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward"
+                                       Size="Size.Small"
+                                       Disabled="_selectedEpisodeIndex <= 0"
+                                       OnClick="@(() => MoveEpisode(-1))" />
+                        <MudIconButton Icon="@Icons.Material.Filled.ArrowDownward"
+                                       Size="Size.Small"
+                                       Disabled="_selectedEpisodeIndex < 0 || _selectedEpisodeIndex >= _episodes.Count - 1"
+                                       OnClick="@(() => MoveEpisode(1))" />
+                        <MudButton Size="Size.Small"
+                                   Variant="Variant.Outlined"
+                                   Color="Color.Primary"
+                                   Disabled="_selectedEpisodeIndex < 0 || _selectedEpisodeIndex >= _episodes.Count - 1"
+                                   OnClick="MergeSelectedEpisode">
+                            Fusion
+                        </MudButton>
+                    </MudStack>
+                    <MudButton Size="Size.Small" Color="Color.Warning" Variant="Variant.Text" Disabled="_selectedEpisodeIndex < 0" OnClick="CutAfterSelectedEpisode">
+                        Nach hier abschneiden
+                    </MudButton>
+                </MudPaper>
+
+                <MudPaper Outlined="true" Style="height: 300px; overflow-y: auto;">
+                    <MudList T="Episode" Dense="true" SelectedValueChanged="OnEpisodeSelected">
+                        @for (int i = 0; i < _episodes.Count; i++)
+                        {
+                            var index = i;
+                            var ep = _episodes[i];
+                            var isSelected = _selectedEpisodeIndex == index;
+                            <MudListItem T="Episode"
+                                         Value="@ep"
+                                         Class="@(isSelected ? "mud-theme-secondary" : "")"
+                                         OnClick="@(() => _selectedEpisodeIndex = index)">
+                                <div class="d-flex justify-space-between align-center">
+                                    <MudText Typo="Typo.body2" Class="text-truncate" Style="max-width: 380px;">
+                                        <strong>@ep.FormattedEpisodeNumber().</strong> @ep.Title
+                                    </MudText>
+                                    @if (ep.IsDoubleEpisode)
+                                    {
+                                        <MudChip T="string" Size="Size.Small" Color="Color.Secondary" Variant="Variant.Filled">Doppelfolge</MudChip>
+                                    }
+                                </div>
+                            </MudListItem>
+                        }
+                        @if (!_episodes.Any())
+                        {
+                            <MudText Typo="Typo.body2" Align="Align.Center" Color="Color.Secondary" Class="py-6">
+                                Noch keine Episodennamen geladen.
+                            </MudText>
+                        }
+                    </MudList>
+                </MudPaper>
+            </MudCardContent>
+        </MudCard>
+    </MudItem>
+</MudGrid>
+
+<!-- Unteres Panel: Live-Vorschau Tabelle & Ausführung -->
+<MudCard Elevation="3" Class="mb-4">
+    <MudCardHeader>
+        <CardHeaderAvatar>
+            <MudAvatar Color="Color.Tertiary">
+                <MudIcon Icon="@Icons.Material.Filled.Preview" />
+            </MudAvatar>
+        </CardHeaderAvatar>
+        <CardHeaderContent>
+            <MudText Typo="Typo.h6">Vorschau der Umbenennung</MudText>
+            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                Prüfe die Zuordnung vor der Ausführung
+            </MudText>
+        </CardHeaderContent>
+        <CardHeaderActions>
+            @if (_previewJobs.Any(j => j.Status == RenameStatus.Conflict))
+            {
+                <MudChip T="string" Color="Color.Error" Variant="Variant.Filled" Size="Size.Small">
+                    ⚠️ Konflikte vorhanden
+                </MudChip>
+            }
+            else if (_previewJobs.Any(j => j.Status == RenameStatus.Ok))
+            {
+                <MudChip T="string" Color="Color.Success" Variant="Variant.Filled" Size="Size.Small">
+                    ✅ @_previewJobs.Count(j => j.Status == RenameStatus.Ok) Dateien bereit
+                </MudChip>
+            }
+        </CardHeaderActions>
+    </MudCardHeader>
+    <MudCardContent>
+        <RenamePreviewTable Jobs="_previewJobs" />
+
+        @if (_isRenaming)
+        {
+            <MudProgressLinear Color="Color.Primary" Value="_renameProgress" Class="my-4" />
+        }
+    </MudCardContent>
+    <MudCardActions Class="justify-space-between pa-4">
+        <div>
+            @if (_lastExecutionResult != null)
+            {
+                <MudText Typo="Typo.body2" Color="Color.Success">
+                    Erfolgreich ausgeführt: @_lastExecutionResult.SuccessCount Dateien umbenannt.
+                </MudText>
+            }
+        </div>
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Primary"
+                   Size="Size.Large"
+                   StartIcon="@Icons.Material.Filled.CheckCircle"
+                   Disabled="_isRenaming || !_previewJobs.Any(j => j.Status == RenameStatus.Ok) || _previewJobs.Any(j => j.Status == RenameStatus.Conflict)"
+                   OnClick="ExecuteRenaming">
+            @(_isRenaming ? "Wird umbenannt..." : "Umbenennung ausführen")
+        </MudButton>
+    </MudCardActions>
+</MudCard>
+
+<!-- Einfacher In-Page Dialog zum schnellen URL-Scrapen oder Text einfügen -->
+<MudDialog @bind-Visible="_scraperDialogOpen" Options="@(new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true })">
+    <TitleContent>
+        <MudText Typo="Typo.h6">
+            <MudIcon Icon="@Icons.Material.Filled.Language" Class="mr-2" />
+            Episodennamen importieren
+        </MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudTabs Elevation="0" Rounded="true" ApplyEffectsToContainer="true">
+            <MudTabPanel Text="wunschliste.de" Icon="@Icons.Material.Filled.CloudDownload">
+                <MudTextField @bind-Value="_dialogScrapeUrl"
+                              Label="Episodenguide URL"
+                              Placeholder="https://www.wunschliste.de/serie/.../episoden"
+                              Variant="Variant.Outlined"
+                              Class="mt-3" />
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.Download"
+                           Class="mt-3"
+                           FullWidth="true"
+                           OnClick="ScrapeFromDialog">
+                    Laden
+                </MudButton>
+            </MudTabPanel>
+            <MudTabPanel Text="Text einfügen" Icon="@Icons.Material.Filled.TextFields">
+                <MudTextField @bind-Value="_dialogText"
+                              Label="Episodennamen (eine pro Zeile)"
+                              Lines="6"
+                              Variant="Variant.Outlined"
+                              Class="mt-3" />
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Secondary"
+                           StartIcon="@Icons.Material.Filled.Done"
+                           Class="mt-3"
+                           FullWidth="true"
+                           OnClick="ImportTextFromDialog">
+                    Übernehmen
+                </MudButton>
+            </MudTabPanel>
+        </MudTabs>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => _scraperDialogOpen = false)">Schließen</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private SeriesProfile _profile = new();
+    private string _selectedFolder = string.Empty;
+    private List<MediaFile> _files = [];
+    private List<Episode> _episodes = [];
+    private List<RenameJob> _previewJobs = [];
+
+    private int _selectedFileIndex = -1;
+    private int _selectedEpisodeIndex = -1;
+
+    private bool _isRenaming = false;
+    private int _renameProgress = 0;
+    private RenameExecutionResult? _lastExecutionResult;
+
+    // Scraper Dialog State
+    private bool _scraperDialogOpen = false;
+    private string _dialogScrapeUrl = string.Empty;
+    private string _dialogText = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var settings = await SettingsService.GetSettingsAsync();
+        _profile.CreateSeasonFolders = settings.CreateSeasonFolders;
+        _profile.ReplaceUmlauts = settings.ReplaceUmlauts;
+
+        if (settings.RecentFolders.Any())
+        {
+            _selectedFolder = settings.RecentFolders.First();
+            await LoadFolderFiles();
+        }
+    }
+
+    private async Task BrowseFolder()
+    {
+        var parameters = new DialogParameters<FolderPickerDialog>
+        {
+            { x => x.InitialPath, _selectedFolder }
+        };
+
+        var dialog = await DialogService.ShowAsync<FolderPickerDialog>("Ordner auswählen", parameters);
+        var result = await dialog.Result;
+
+        if (result != null && !result.Canceled && result.Data is string folder)
+        {
+            _selectedFolder = folder;
+            await SettingsService.AddRecentFolderAsync(folder);
+            await LoadFolderFiles();
+        }
+    }
+
+    private async Task LoadFolderFiles()
+    {
+        if (Directory.Exists(_selectedFolder))
+        {
+            _files = await FileService.ScanDirectoryAsync(_selectedFolder, recursive: false);
+            _selectedFileIndex = -1;
+            AutoDetectFromFirstFile();
+            UpdatePreview();
+        }
+    }
+
+    private void AutoDetectFromFirstFile()
+    {
+        if (!_files.Any()) return;
+
+        var first = _files.First();
+        var parsed = RenameService.ParseSceneFileName(first.FileName);
+
+        if (!string.IsNullOrWhiteSpace(parsed.CleanTitle) && string.IsNullOrWhiteSpace(_profile.SeriesName))
+        {
+            _profile.SeriesName = parsed.CleanTitle;
+        }
+
+        if (parsed.Season.HasValue)
+        {
+            _profile.SeasonNumber = parsed.Season.Value;
+        }
+
+        OnConfigChanged();
+    }
+
+    private void OnConfigChanged()
+    {
+        UpdatePreview();
+    }
+
+    private void OnFileSelected(MediaFile? file)
+    {
+        _selectedFileIndex = file != null ? _files.IndexOf(file) : -1;
+    }
+
+    private void OnEpisodeSelected(Episode? ep)
+    {
+        _selectedEpisodeIndex = ep != null ? _episodes.IndexOf(ep) : -1;
+    }
+
+    private void MoveFile(int offset)
+    {
+        int newIdx = _selectedFileIndex + offset;
+        if (newIdx < 0 || newIdx >= _files.Count) return;
+
+        var item = _files[_selectedFileIndex];
+        _files.RemoveAt(_selectedFileIndex);
+        _files.Insert(newIdx, item);
+        _selectedFileIndex = newIdx;
+        UpdatePreview();
+    }
+
+    private void MoveFileToBottom()
+    {
+        if (_selectedFileIndex < 0 || _selectedFileIndex >= _files.Count - 1) return;
+
+        var item = _files[_selectedFileIndex];
+        _files.RemoveAt(_selectedFileIndex);
+        _files.Add(item);
+        _selectedFileIndex = _files.Count - 1;
+        UpdatePreview();
+    }
+
+    private void MoveEpisode(int offset)
+    {
+        int newIdx = _selectedEpisodeIndex + offset;
+        if (newIdx < 0 || newIdx >= _episodes.Count) return;
+
+        var item = _episodes[_selectedEpisodeIndex];
+        _episodes.RemoveAt(_selectedEpisodeIndex);
+        _episodes.Insert(newIdx, item);
+        _selectedEpisodeIndex = newIdx;
+        UpdatePreview();
+    }
+
+    private void MergeSelectedEpisode()
+    {
+        if (_selectedEpisodeIndex >= 0 && _selectedEpisodeIndex < _episodes.Count - 1)
+        {
+            _episodes = ScraperService.MergeEpisodes(_episodes, _selectedEpisodeIndex, _selectedEpisodeIndex + 1);
+            UpdatePreview();
+            Snackbar.Add("Episoden zusammengefasst (Doppelfolge).", Severity.Info);
+        }
+    }
+
+    private void CutAfterSelectedEpisode()
+    {
+        if (_selectedEpisodeIndex >= 0)
+        {
+            _episodes = ScraperService.CutAfter(_episodes, _selectedEpisodeIndex);
+            UpdatePreview();
+            Snackbar.Add("Folgende Episoden abgeschnitten.", Severity.Info);
+        }
+    }
+
+    private void OpenScraperDialog()
+    {
+        _scraperDialogOpen = true;
+    }
+
+    private async Task ScrapeFromDialog()
+    {
+        if (string.IsNullOrWhiteSpace(_dialogScrapeUrl)) return;
+        try
+        {
+            var scraped = await ScraperService.ScrapeWunschlisteAsync(_dialogScrapeUrl);
+            if (scraped.Any())
+            {
+                _episodes = scraped;
+                _scraperDialogOpen = false;
+                UpdatePreview();
+                Snackbar.Add($"{scraped.Count} Episoden geladen!", Severity.Success);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Fehler: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private void ImportTextFromDialog()
+    {
+        if (string.IsNullOrWhiteSpace(_dialogText)) return;
+        var parsed = ScraperService.ParseTextList(_dialogText);
+        if (parsed.Any())
+        {
+            _episodes = parsed;
+            _scraperDialogOpen = false;
+            UpdatePreview();
+            Snackbar.Add($"{parsed.Count} Episoden übernommen!", Severity.Success);
+        }
+    }
+
+    private void UpdatePreview()
+    {
+        _previewJobs = RenameService.GeneratePreview(_files, _episodes, _profile);
+        StateHasChanged();
+    }
+
+    private async Task ExecuteRenaming()
+    {
+        if (!_previewJobs.Any(j => j.Status == RenameStatus.Ok)) return;
+
+        _isRenaming = true;
+        _renameProgress = 0;
+        StateHasChanged();
+
+        var progress = new Progress<int>(p =>
+        {
+            _renameProgress = p;
+            StateHasChanged();
+        });
+
+        try
+        {
+            _lastExecutionResult = await RenameService.ExecuteRenamesAsync(_previewJobs, progress);
+            Snackbar.Add($"Erfolgreich {_lastExecutionResult.SuccessCount} Dateien umbenannt!", Severity.Success);
+
+            // Nach Umbenennung Ordner neu scannen
+            await LoadFolderFiles();
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Fehler bei der Umbenennung: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _isRenaming = false;
+        }
+    }
+}

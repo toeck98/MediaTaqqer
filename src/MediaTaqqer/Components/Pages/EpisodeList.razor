@@ -1,15 +1,318 @@
 @page "/episode-list"
+@inject EpisodeScraperService ScraperService
+@inject ISnackbar Snackbar
+@inject IJSRuntime JS
 
 <PageTitle>Episodenlisten - MediaTaqqer</PageTitle>
 
-<MudText Typo="Typo.h5" Class="mb-2">
+<MudText Typo="Typo.h5" Class="mb-1">
     <MudIcon Icon="@Icons.Material.Filled.FormatListNumbered" Class="mr-2" />
     Episodenlisten verwalten
 </MudText>
 <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">
-    Episodenguides von wunschliste.de oder TMDb scrapen, manuell bearbeiten und exportieren.
+    Episodenguides von wunschliste.de scrapen, manuelle Listen importieren, bearbeiten und exportieren.
 </MudText>
 
-<MudAlert Severity="Severity.Info" Variant="Variant.Outlined">
-    Dieses Feature wird in <strong>Phase 2</strong> implementiert.
-</MudAlert>
+<MudGrid>
+    <!-- Linke Spalte: Quellen / Import -->
+    <MudItem xs="12" md="5">
+        <MudCard Elevation="2" Class="mb-4">
+            <MudCardHeader>
+                <CardHeaderAvatar>
+                    <MudAvatar Color="Color.Primary">
+                        <MudIcon Icon="@Icons.Material.Filled.Language" />
+                    </MudAvatar>
+                </CardHeaderAvatar>
+                <CardHeaderContent>
+                    <MudText Typo="Typo.h6">wunschliste.de Scraper</MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Episodenguide-URL der Serie einfügen</MudText>
+                </CardHeaderContent>
+            </MudCardHeader>
+            <MudCardContent>
+                <MudTextField @bind-Value="_scrapeUrl"
+                              Label="wunschliste.de Episodenguide URL"
+                              Placeholder="https://www.wunschliste.de/serie/.../episoden"
+                              Variant="Variant.Outlined"
+                              Disabled="_isScraping" />
+                
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.CloudDownload"
+                           Class="mt-3"
+                           FullWidth="true"
+                           OnClick="ScrapeUrl"
+                           Disabled="_isScraping">
+                    @(_isScraping ? "Lade Episoden..." : "Episoden abrufen")
+                </MudButton>
+            </MudCardContent>
+        </MudCard>
+
+        <MudCard Elevation="2">
+            <MudCardHeader>
+                <CardHeaderAvatar>
+                    <MudAvatar Color="Color.Secondary">
+                        <MudIcon Icon="@Icons.Material.Filled.EditNote" />
+                    </MudAvatar>
+                </CardHeaderAvatar>
+                <CardHeaderContent>
+                    <MudText Typo="Typo.h6">Manueller Import / Textliste</MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Eine Episode pro Zeile (z.B. "01. Pilot" oder "Pilot")</MudText>
+                </CardHeaderContent>
+            </MudCardHeader>
+            <MudCardContent>
+                <MudTextField @bind-Value="_manualText"
+                              Label="Textliste einfügen"
+                              Lines="7"
+                              Variant="Variant.Outlined"
+                              Placeholder="01. Pilot&#10;02. Die zweite Folge&#10;03-04. Doppelfolge" />
+
+                <MudButton Variant="Variant.Outlined"
+                           Color="Color.Secondary"
+                           StartIcon="@Icons.Material.Filled.FormatListBulleted"
+                           Class="mt-3"
+                           FullWidth="true"
+                           OnClick="ImportManualText">
+                    In Liste übernehmen
+                </MudButton>
+            </MudCardContent>
+        </MudCard>
+    </MudItem>
+
+    <!-- Rechte Spalte: Episoden-Tabelle & Aktionen -->
+    <MudItem xs="12" md="7">
+        <MudCard Elevation="2">
+            <MudCardHeader>
+                <CardHeaderAvatar>
+                    <MudAvatar Color="Color.Tertiary">
+                        <MudIcon Icon="@Icons.Material.Filled.ViewList" />
+                    </MudAvatar>
+                </CardHeaderAvatar>
+                <CardHeaderContent>
+                    <MudText Typo="Typo.h6">Aktuelle Episodenliste (@_episodes.Count Einträge)</MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Sortieren, Doppelfolgen fusionieren oder bearbeiten</MudText>
+                </CardHeaderContent>
+                <CardHeaderActions>
+                    <MudTooltip Text="Als Textdatei exportieren">
+                        <MudIconButton Icon="@Icons.Material.Filled.FileDownload" Color="Color.Primary" OnClick="ExportText" Disabled="!_episodes.Any()" />
+                    </MudTooltip>
+                    <MudTooltip Text="Liste leeren">
+                        <MudIconButton Icon="@Icons.Material.Filled.DeleteSweep" Color="Color.Error" OnClick="ClearList" Disabled="!_episodes.Any()" />
+                    </MudTooltip>
+                </CardHeaderActions>
+            </MudCardHeader>
+            <MudCardContent>
+                <!-- Aktions-Toolbar für markierte Elemente -->
+                <MudPaper Class="pa-2 mb-3 d-flex align-center gap-2" Outlined="true">
+                    <MudText Typo="Typo.body2" Class="mr-2">Werkzeuge:</MudText>
+                    <MudButton Size="Size.Small"
+                               Variant="Variant.Outlined"
+                               Color="Color.Primary"
+                               StartIcon="@Icons.Material.Filled.CallMerge"
+                               Disabled="_selectedEpisodeIndex < 0 || _selectedEpisodeIndex >= _episodes.Count - 1"
+                               OnClick="MergeSelectedWithNext">
+                        Zusammenfassen (Fusion)
+                    </MudButton>
+                    <MudButton Size="Size.Small"
+                               Variant="Variant.Outlined"
+                               Color="Color.Warning"
+                               StartIcon="@Icons.Material.Filled.ContentCut"
+                               Disabled="_selectedEpisodeIndex < 0"
+                               OnClick="CutAfterSelected">
+                        Nach hier abschneiden
+                    </MudButton>
+                    <MudButton Size="Size.Small"
+                               Variant="Variant.Outlined"
+                               Color="Color.Error"
+                               StartIcon="@Icons.Material.Filled.Delete"
+                               Disabled="_selectedEpisodeIndex < 0"
+                               OnClick="DeleteSelected">
+                        Löschen
+                    </MudButton>
+                </MudPaper>
+
+                <!-- Tabelle -->
+                <MudTable T="Episode"
+                          Items="_episodes"
+                          Dense="true"
+                          Hover="true"
+                          Outlined="true"
+                          FixedHeader="true"
+                          Height="420px"
+                          SelectedItemChanged="@((Episode ep) => OnItemSelected(ep))">
+                    <HeaderContent>
+                        <MudTh Style="width: 50px;">Nr.</MudTh>
+                        <MudTh>Titel</MudTh>
+                        <MudTh Style="width: 80px;">Quelle</MudTh>
+                        <MudTh Style="width: 100px; text-align: center;">Verschieben</MudTh>
+                    </HeaderContent>
+                    <RowTemplate>
+                        <MudTd>
+                            <MudChip T="string" Size="Size.Small" Color="@(context.IsDoubleEpisode ? Color.Secondary : Color.Default)" Variant="Variant.Filled">
+                                @context.FormattedEpisodeNumber()
+                            </MudChip>
+                        </MudTd>
+                        <MudTd>
+                            <MudTextField @bind-Value="context.Title"
+                                          Variant="Variant.Text"
+                                          Margin="Margin.Dense"
+                                          FullWidth="true" />
+                        </MudTd>
+                        <MudTd>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                @context.Source
+                            </MudText>
+                        </MudTd>
+                        <MudTd Style="text-align: center;">
+                            @{
+                                var idx = _episodes.IndexOf(context);
+                            }
+                            <MudIconButton Icon="@Icons.Material.Filled.KeyboardArrowUp"
+                                           Size="Size.Small"
+                                           Disabled="@(idx == 0)"
+                                           OnClick="@(() => MoveItem(idx, -1))" />
+                            <MudIconButton Icon="@Icons.Material.Filled.KeyboardArrowDown"
+                                           Size="Size.Small"
+                                           Disabled="@(idx == _episodes.Count - 1)"
+                                           OnClick="@(() => MoveItem(idx, 1))" />
+                        </MudTd>
+                    </RowTemplate>
+                    <NoRecordsContent>
+                        <MudText Typo="Typo.body2" Align="Align.Center" Class="py-6" Color="Color.Secondary">
+                            Noch keine Episoden geladen. Nutze den Scraper oder füge eine Textliste ein.
+                        </MudText>
+                    </NoRecordsContent>
+                </MudTable>
+            </MudCardContent>
+            <MudCardActions Class="justify-end pa-3">
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Primary"
+                           StartIcon="@Icons.Material.Filled.DriveFileRenameOutline"
+                           Href="/series-rename"
+                           Disabled="!_episodes.Any()">
+                    Mit diesen Episoden zu "Serien umbenennen" →
+                </MudButton>
+            </MudCardActions>
+        </MudCard>
+    </MudItem>
+</MudGrid>
+
+@code {
+    private string _scrapeUrl = string.Empty;
+    private string _manualText = string.Empty;
+    private bool _isScraping = false;
+    private List<Episode> _episodes = [];
+    private int _selectedEpisodeIndex = -1;
+
+    private async Task ScrapeUrl()
+    {
+        if (string.IsNullOrWhiteSpace(_scrapeUrl))
+        {
+            Snackbar.Add("Bitte eine gültige wunschliste.de URL eingeben.", Severity.Warning);
+            return;
+        }
+
+        _isScraping = true;
+        StateHasChanged();
+
+        try
+        {
+            var scraped = await ScraperService.ScrapeWunschlisteAsync(_scrapeUrl);
+            if (scraped.Any())
+            {
+                _episodes = scraped;
+                Snackbar.Add($"{scraped.Count} Episoden von wunschliste.de erfolgreich abgerufen!", Severity.Success);
+            }
+            else
+            {
+                Snackbar.Add("Keine Episoden auf dieser Seite gefunden. Prüfe das URL-Format.", Severity.Warning);
+            }
+        }
+        catch (Exception ex)
+        {
+            Snackbar.Add($"Fehler beim Abrufen: {ex.Message}", Severity.Error);
+        }
+        finally
+        {
+            _isScraping = false;
+        }
+    }
+
+    private void ImportManualText()
+    {
+        if (string.IsNullOrWhiteSpace(_manualText))
+        {
+            Snackbar.Add("Bitte Text in das Feld eingeben.", Severity.Warning);
+            return;
+        }
+
+        var parsed = ScraperService.ParseTextList(_manualText);
+        if (parsed.Any())
+        {
+            _episodes = parsed;
+            Snackbar.Add($"{parsed.Count} Episoden erfolgreich importiert.", Severity.Success);
+        }
+        else
+        {
+            Snackbar.Add("Konnte keine Episoden aus dem Text parsen.", Severity.Warning);
+        }
+    }
+
+    private void OnItemSelected(Episode? episode)
+    {
+        _selectedEpisodeIndex = episode != null ? _episodes.IndexOf(episode) : -1;
+    }
+
+    private void MoveItem(int index, int offset)
+    {
+        int newIndex = index + offset;
+        if (newIndex < 0 || newIndex >= _episodes.Count) return;
+
+        var item = _episodes[index];
+        _episodes.RemoveAt(index);
+        _episodes.Insert(newIndex, item);
+        _selectedEpisodeIndex = newIndex;
+    }
+
+    private void MergeSelectedWithNext()
+    {
+        if (_selectedEpisodeIndex >= 0 && _selectedEpisodeIndex < _episodes.Count - 1)
+        {
+            _episodes = ScraperService.MergeEpisodes(_episodes, _selectedEpisodeIndex, _selectedEpisodeIndex + 1);
+            Snackbar.Add("Episoden zusammengefasst (Doppelfolge).", Severity.Info);
+        }
+    }
+
+    private void CutAfterSelected()
+    {
+        if (_selectedEpisodeIndex >= 0)
+        {
+            _episodes = ScraperService.CutAfter(_episodes, _selectedEpisodeIndex);
+            Snackbar.Add("Folgende Episoden abgeschnitten.", Severity.Info);
+        }
+    }
+
+    private void DeleteSelected()
+    {
+        if (_selectedEpisodeIndex >= 0 && _selectedEpisodeIndex < _episodes.Count)
+        {
+            _episodes.RemoveAt(_selectedEpisodeIndex);
+            _selectedEpisodeIndex = -1;
+            Snackbar.Add("Episode entfernt.", Severity.Info);
+        }
+    }
+
+    private void ClearList()
+    {
+        _episodes.Clear();
+        _selectedEpisodeIndex = -1;
+    }
+
+    private async Task ExportText()
+    {
+        if (!_episodes.Any()) return;
+        var text = ScraperService.ExportToText(_episodes);
+        // Copy to clipboard
+        await JS.InvokeVoidAsync("navigator.clipboard.writeText", text);
+        Snackbar.Add("Episodenliste in die Zwischenablage kopiert!", Severity.Success);
+    }
+}

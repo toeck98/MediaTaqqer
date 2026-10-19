@@ -2,4 +2,7 @@
   <Folder Name="/src/">
     <Project Path="src/MediaTaqqer/MediaTaqqer.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MediaTaqqer.Tests/MediaTaqqer.Tests.csproj" />
+  </Folder>
 </Solution>
