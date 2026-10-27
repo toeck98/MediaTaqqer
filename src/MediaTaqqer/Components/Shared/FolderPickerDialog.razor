@@ -59,7 +59,7 @@
             {
                 <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
                     <MudText Typo="Typo.caption" Color="Color.Secondary">
-                        @(_selectedSubdirs.Count == 0 ? "Unterordner anhaken oder aktuellen Ordner wählen" : $"{_selectedSubdirs.Count} Ordner ausgewählt")
+                        @(_selectedSubdirs.Count == 0 ? "Tipp: Umschalt (Shift) + Klick für Bereichsauswahl" : $"{_selectedSubdirs.Count} Ordner ausgewählt (Shift+Klick für Bereich)")
                     </MudText>
                     <MudButtonGroup Size="Size.Small" Variant="Variant.Outlined">
                         <MudButton OnClick="SelectAllSubdirs" Size="Size.Small" StartIcon="@Icons.Material.Filled.SelectAll" Disabled="!_subdirectories.Any()">Alle</MudButton>
@@ -85,21 +85,32 @@
                     }
                     else
                     {
-                        @foreach (var subDir in _subdirectories)
+                        @for (int i = 0; i < _subdirectories.Count; i++)
                         {
+                            var index = i;
+                            var subDir = _subdirectories[index];
                             var dirName = Path.GetFileName(subDir);
                             @if (AllowMultiSelect)
                             {
                                 var isChecked = _selectedSubdirs.Contains(subDir);
-                                <MudListItem Dense="true">
+                                <MudListItem Dense="true"
+                                             Class="py-1 px-2"
+                                             Style="@(isChecked ? "background-color: var(--mud-palette-action-default-hover); user-select: none;" : "user-select: none;")">
                                     <div class="d-flex align-center justify-space-between w-100">
-                                        <MudCheckBox T="bool"
-                                                     Value="@isChecked"
-                                                     ValueChanged="@((bool val) => ToggleSubdir(subDir, val))"
-                                                     Label="@dirName"
-                                                     Dense="true"
-                                                     Color="Color.Primary"
-                                                     StopClickPropagation="true" />
+                                        <div class="d-flex align-center flex-grow-1 mr-2"
+                                             style="cursor: pointer;"
+                                             @onclick="@((MouseEventArgs e) => HandleItemClick(index, e))"
+                                             @ondblclick="@(() => NavigateTo(subDir))">
+                                            <MudIcon Icon="@(isChecked ? Icons.Material.Filled.CheckBox : Icons.Material.Filled.CheckBoxOutlineBlank)"
+                                                     Color="@(isChecked ? Color.Primary : Color.Default)"
+                                                     Class="mr-2"
+                                                     Size="Size.Medium" />
+                                            <MudIcon Icon="@Icons.Material.Filled.Folder"
+                                                     Color="Color.Warning"
+                                                     Class="mr-2"
+                                                     Size="Size.Small" />
+                                            <MudText Typo="Typo.body2" Class="text-truncate" Style="max-width: 320px;" title="@dirName">@dirName</MudText>
+                                        </div>
                                         <MudTooltip Text="In diesen Ordner wechseln">
                                             <MudIconButton Icon="@Icons.Material.Filled.ArrowForwardIos"
                                                            Size="Size.Small"
@@ -171,6 +182,9 @@
     private List<string> _subdirectories = [];
     private readonly HashSet<string> _selectedSubdirs = new(StringComparer.OrdinalIgnoreCase);
 
+    private int? _anchorIndex;
+    private bool _anchorSelectedState = true;
+
     protected override async Task OnInitializedAsync()
     {
         _drives = FileService.GetLocalDrives();
@@ -199,6 +213,7 @@
 
     private void LoadCurrentFolder()
     {
+        _anchorIndex = null;
         if (Directory.Exists(_currentPath))
         {
             _subdirectories = FileService.GetSubdirectories(_currentPath);
@@ -231,12 +246,15 @@
         }
     }
 
-    private void ToggleSubdir(string path, bool isChecked)
+    private void HandleItemClick(int index, MouseEventArgs e)
     {
-        if (isChecked)
-            _selectedSubdirs.Add(path);
-        else
-            _selectedSubdirs.Remove(path);
+        RangeSelectionHelper.ApplyRangeSelection(
+            _subdirectories,
+            _selectedSubdirs,
+            index,
+            e.ShiftKey,
+            ref _anchorIndex,
+            ref _anchorSelectedState);
     }
 
     private void SelectAllSubdirs()
@@ -245,11 +263,13 @@
         {
             _selectedSubdirs.Add(dir);
         }
+        _anchorIndex = null;
     }
 
     private void ClearSubdirSelection()
     {
         _selectedSubdirs.Clear();
+        _anchorIndex = null;
     }
 
     private void InvertSubdirSelection()
@@ -261,6 +281,7 @@
             else
                 _selectedSubdirs.Add(dir);
         }
+        _anchorIndex = null;
     }
 
     private void SelectCurrent()
