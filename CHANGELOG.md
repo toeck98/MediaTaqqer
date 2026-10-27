@@ -7,6 +7,22 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 
 ---
 
+## [1.1.0] - 2026-10-27
+
+### Hinzugefügt
+- **FolderPickerDialog Mehrfachauswahl**:
+  - `AllowMultiSelect`-Parameter für Dialoge zur gleichzeitigen Auswahl beliebig vieler Verzeichnisse.
+  - Checkboxen, Schnellauswahl-Aktionen ("Alle", "Keine", "Invertieren") und Auswahl-Zähler.
+  - Behält ausgewählte Ordner über Ordner-Navigationen hinweg bei und zeigt sie als abwählbare Chips an.
+- **Staffelordner packen (`FolderPacker`)**:
+  - **Mehrfachauswahl für Quellordner**: Mehrere Episoden- bzw. Release-Ordner können nun auf einmal per Dialog gewählt werden.
+  - **Serienordner-Scan mit 1-Klick**: Auswahl eines übergeordneten Serien-/Staffelordners liest automatisch alle Unterordner ein, setzt den Zielordner und erstellt sofort die Verschiebe-Vorschau.
+  - **Pfade per Text einfügen**: Mehrere Ordnerpfade können direkt aus der Zwischenablage zeilenweise eingefügt werden.
+  - Erweiterte Videoformat-Unterstützung (`.mkv`, `.mp4`, `.avi`, `.mov`, `.m4v`, `.wmv`, `.ts`, `.m2ts`, `.webm`, `.flv`).
+  - Bereinigung von irreführenden Begriffen: Alle Bezüge zu "Discs" wurden entfernt; der Modus ist nun explizit als Serien- und Staffelordner-Packer deklariert.
+- **Unit-Tests**:
+  - Neue Tests für `PlanConsolidation` (Flaches Zusammenführen in Zielordner, Auslagerung von Non-Videos nach `trash/` und leere Zielverzeichnisse).
+
 ## [1.0.0] - 2026-10-19
 
 ### Hinzugefügt
