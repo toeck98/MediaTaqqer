@@ -7,6 +7,17 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 
 ---
 
+## [1.2.0] - 2026-10-27
+
+### Hinzugefügt
+- **Shift+Klick Bereichsauswahl im Ordner-Dialog**:
+  - Bereichsauswahl per Umschalt-Taste (Shift): Klick auf Ordner 1 und Shift-Klick auf Ordner 5 wählt alle Ordner von 1 bis 5 automatisch aus.
+  - Funktioniert sowohl vorwärts (oben nach unten) als auch rückwärts (unten nach oben).
+  - Unterstützt auch das Abwählen von Bereichen per Shift+Klick.
+  - Doppelklick auf einen Ordner öffnet diesen direkt; einfacher Klick wählt ihn an/ab.
+  - Textselektion beim Shift-Klick im Browser per `user-select: none` unterbunden.
+  - `RangeSelectionHelper` mit 7 neuen Unit-Tests abgesichert.
+
 ## [1.1.0] - 2026-10-27
 
 ### Hinzugefügt
