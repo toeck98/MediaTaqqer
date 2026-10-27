@@ -5,7 +5,7 @@
     <TitleContent>
         <MudText Typo="Typo.h6">
             <MudIcon Icon="@Icons.Material.Filled.FolderOpen" Class="mr-2" />
-            Ordner auswählen
+            @(AllowMultiSelect ? "Ordner auswählen (Mehrfachauswahl)" : "Ordner auswählen")
         </MudText>
     </TitleContent>
     <DialogContent>
@@ -55,6 +55,20 @@
 
             <MudDivider />
 
+            @if (AllowMultiSelect)
+            {
+                <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">
+                        @(_selectedSubdirs.Count == 0 ? "Unterordner anhaken oder aktuellen Ordner wählen" : $"{_selectedSubdirs.Count} Ordner ausgewählt")
+                    </MudText>
+                    <MudButtonGroup Size="Size.Small" Variant="Variant.Outlined">
+                        <MudButton OnClick="SelectAllSubdirs" Size="Size.Small" StartIcon="@Icons.Material.Filled.SelectAll" Disabled="!_subdirectories.Any()">Alle</MudButton>
+                        <MudButton OnClick="ClearSubdirSelection" Size="Size.Small" StartIcon="@Icons.Material.Filled.Deselect" Disabled="!_selectedSubdirs.Any()">Keine</MudButton>
+                        <MudButton OnClick="InvertSubdirSelection" Size="Size.Small" Disabled="!_subdirectories.Any()">Invertieren</MudButton>
+                    </MudButtonGroup>
+                </MudStack>
+            }
+
             <!-- Unterordner-Liste -->
             <MudPaper Elevation="0" Outlined="true" Style="max-height: 280px; overflow-y: auto;">
                 <MudList T="string" Dense="true">
@@ -74,18 +88,70 @@
                         @foreach (var subDir in _subdirectories)
                         {
                             var dirName = Path.GetFileName(subDir);
-                            <MudListItem Icon="@Icons.Material.Filled.Folder"
-                                         Text="@dirName"
-                                         OnClick="@(() => NavigateTo(subDir))" />
+                            @if (AllowMultiSelect)
+                            {
+                                var isChecked = _selectedSubdirs.Contains(subDir);
+                                <MudListItem Dense="true">
+                                    <div class="d-flex align-center justify-space-between w-100">
+                                        <MudCheckBox T="bool"
+                                                     Value="@isChecked"
+                                                     ValueChanged="@((bool val) => ToggleSubdir(subDir, val))"
+                                                     Label="@dirName"
+                                                     Dense="true"
+                                                     Color="Color.Primary"
+                                                     StopClickPropagation="true" />
+                                        <MudTooltip Text="In diesen Ordner wechseln">
+                                            <MudIconButton Icon="@Icons.Material.Filled.ArrowForwardIos"
+                                                           Size="Size.Small"
+                                                           Color="Color.Secondary"
+                                                           OnClick="@(() => NavigateTo(subDir))" />
+                                        </MudTooltip>
+                                    </div>
+                                </MudListItem>
+                            }
+                            else
+                            {
+                                <MudListItem Icon="@Icons.Material.Filled.Folder"
+                                             Text="@dirName"
+                                             OnClick="@(() => NavigateTo(subDir))" />
+                            }
                         }
                     }
                 </MudList>
             </MudPaper>
+
+            @if (AllowMultiSelect && _selectedSubdirs.Any())
+            {
+                <MudPaper Class="pa-2" Outlined="true" Style="max-height: 80px; overflow-y: auto;">
+                    <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="1">
+                        @foreach (var selected in _selectedSubdirs.ToList())
+                        {
+                            var name = Path.GetFileName(selected);
+                            <MudChip T="string"
+                                     Size="Size.Small"
+                                     Color="Color.Primary"
+                                     Variant="Variant.Filled"
+                                     OnClose="@(() => _selectedSubdirs.Remove(selected))">
+                                @name
+                            </MudChip>
+                        }
+                    </MudStack>
+                </MudPaper>
+            }
         </MudStack>
     </DialogContent>
     <DialogActions>
         <MudButton OnClick="Cancel">Abbrechen</MudButton>
-        <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SelectCurrent">Auswählen</MudButton>
+        @if (AllowMultiSelect)
+        {
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SelectCurrent">
+                @(_selectedSubdirs.Count > 0 ? $"Auswählen ({_selectedSubdirs.Count} Ordner)" : "Aktuellen Ordner wählen")
+            </MudButton>
+        }
+        else
+        {
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SelectCurrent">Auswählen</MudButton>
+        }
     </DialogActions>
 </MudDialog>
 
@@ -96,10 +162,14 @@
     [Parameter]
     public string? InitialPath { get; set; }
 
+    [Parameter]
+    public bool AllowMultiSelect { get; set; } = false;
+
     private string _currentPath = string.Empty;
     private List<DriveInfo> _drives = [];
     private List<string> _recentFolders = [];
     private List<string> _subdirectories = [];
+    private readonly HashSet<string> _selectedSubdirs = new(StringComparer.OrdinalIgnoreCase);
 
     protected override async Task OnInitializedAsync()
     {
@@ -161,11 +231,55 @@
         }
     }
 
+    private void ToggleSubdir(string path, bool isChecked)
+    {
+        if (isChecked)
+            _selectedSubdirs.Add(path);
+        else
+            _selectedSubdirs.Remove(path);
+    }
+
+    private void SelectAllSubdirs()
+    {
+        foreach (var dir in _subdirectories)
+        {
+            _selectedSubdirs.Add(dir);
+        }
+    }
+
+    private void ClearSubdirSelection()
+    {
+        _selectedSubdirs.Clear();
+    }
+
+    private void InvertSubdirSelection()
+    {
+        foreach (var dir in _subdirectories)
+        {
+            if (_selectedSubdirs.Contains(dir))
+                _selectedSubdirs.Remove(dir);
+            else
+                _selectedSubdirs.Add(dir);
+        }
+    }
+
     private void SelectCurrent()
     {
-        if (Directory.Exists(_currentPath))
+        if (AllowMultiSelect)
         {
-            MudDialog.Close(DialogResult.Ok(_currentPath));
+            var result = _selectedSubdirs.ToList();
+            if (result.Count == 0 && Directory.Exists(_currentPath))
+            {
+                result.Add(_currentPath);
+            }
+            MudDialog.Close(DialogResult.Ok(result));
+        }
+        else
+        {
+            if (Directory.Exists(_currentPath))
+            {
+                MudDialog.Close(DialogResult.Ok(_currentPath));
+            }
         }
     }
 
@@ -174,4 +288,3 @@
         MudDialog.Cancel();
     }
 }
-

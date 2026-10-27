@@ -379,8 +379,8 @@ Beispiel-Preset "Mein Standard":
 ### 4.7 📦 Ordner packen (`FolderPacker.razor`)
 
 Zwei Betriebsmodi:
-1. **Staffelordner konsolidieren** (wie altes `SeriesFolderPacker`):
-   - Multi-Select Quellordner (z.B. Disc 1, Disc 2 Ordner)
+1. **Staffelordner packen** (wie altes `SeriesFolderPacker`):
+   - Multi-Select Quellordner (Episoden- / Release-Unterordner, Übergeordneter Staffelordner)
    - Alle Videodateien flach in Zielordner zusammenführen
    - Nicht-Video-Dateien optional in Unterordner `trash/` auslagern oder mitkopieren
    - Automatisches Löschen leerer Quellordner nach Erfolg
@@ -642,7 +642,7 @@ public record CompliancePreset
 ### Phase 4 — Metadaten & Tools *(~1-2 Tage)* ✅
 - [x] `MetadataService` (TagLibSharp + ExifTool + mkvpropedit Zeitstempel)
 - [x] `MetadataEditor.razor` (Sequenzielle Datumsanpassung + Titel-Tags)
-- [x] `FolderPackerService` & `FolderPacker.razor` (Discs konsolidieren & Jellyfin Movie Packer)
+- [x] `FolderPackerService` & `FolderPacker.razor` (Staffelordner packen mit Multi-Select & Jellyfin Movie Packer)
 - [x] `GoProRenameService` & `QuickTools.razor` (GoPro-Sequenzierung & MKVToolNix Launcher)
 - [x] Unit-Tests für FolderPacker und GoPro-Renamer (18 Tests erfolgreich)
 

@@ -19,9 +19,11 @@ public class FolderPackerService
         var plan = new List<PackerPlanItem>();
         if (string.IsNullOrWhiteSpace(destinationFolder)) return plan;
 
-        var videoExtensions = new HashSet<string>([".mkv", ".mp4", ".avi", ".mov", ".m4v", ".wmv"], StringComparer.OrdinalIgnoreCase);
+        var videoExtensions = new HashSet<string>(
+            [".mkv", ".mp4", ".avi", ".mov", ".m4v", ".wmv", ".ts", ".m2ts", ".webm", ".flv"],
+            StringComparer.OrdinalIgnoreCase);
 
-        foreach (var folder in sourceFolders.Where(Directory.Exists))
+        foreach (var folder in sourceFolders.Distinct(StringComparer.OrdinalIgnoreCase).Where(Directory.Exists))
         {
             try
             {

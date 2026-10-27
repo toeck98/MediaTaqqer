@@ -5,57 +5,115 @@
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
 
-<PageTitle>Ordner packen - MediaTaqqer</PageTitle>
+<PageTitle>Staffelordner packen - MediaTaqqer</PageTitle>
 
 <MudText Typo="Typo.h5" Class="mb-1">
     <MudIcon Icon="@Icons.Material.Filled.FolderZip" Class="mr-2" />
-    Ordner packen & organisieren
+    Staffel- & Filmordner packen
 </MudText>
 <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">
-    Staffeldiscs zusammenführen oder Filme automatisch in Jellyfin-Einzelordner einsortieren.
+    Episoden aus Unterordnern in einen gemeinsamen Staffelordner packen oder Filme automatisch in Jellyfin-Einzelordner einsortieren.
 </MudText>
 
 <MudTabs Elevation="2" Rounded="true" ApplyEffectsToContainer="true" Class="mb-4">
-    <!-- MODUS 1: STAFFEL- & DISC-ORDNER KONSOLIDIEREN -->
-    <MudTabPanel Text="Staffel / Discs konsolidieren" Icon="@Icons.Material.Filled.FolderCopy">
+    <!-- MODUS 1: STAFFELORDNER PACKEN (EPISODEN KONSOLIDIEREN) -->
+    <MudTabPanel Text="Staffelordner packen" Icon="@Icons.Material.Filled.FolderZip">
         <MudCard Elevation="0" Class="pa-4">
             <MudGrid>
                 <!-- Quellordner -->
                 <MudItem xs="12" md="6">
-                    <MudText Typo="Typo.subtitle2" Class="font-weight-bold mb-2">1. Quellordner (z.B. Disc 1, Disc 2):</MudText>
-                    <MudPaper Outlined="true" Class="pa-2 mb-2" Style="height: 180px; overflow-y: auto;">
+                    <div class="d-flex justify-space-between align-center mb-2">
+                        <MudText Typo="Typo.subtitle2" Class="font-weight-bold">
+                            1. Quellordner (Episoden- oder Release-Ordner):
+                        </MudText>
+                        <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Outlined">
+                            @_sourceFolders.Count Ordner
+                        </MudChip>
+                    </div>
+
+                    <MudPaper Outlined="true" Class="pa-2 mb-2" Style="height: 200px; overflow-y: auto;">
                         <MudList T="string" Dense="true">
                             @foreach (var src in _sourceFolders)
                             {
+                                var folderName = Path.GetFileName(src);
+                                if (string.IsNullOrEmpty(folderName)) folderName = src;
                                 <MudListItem Icon="@Icons.Material.Filled.Folder">
                                     <div class="d-flex justify-space-between align-center">
-                                        <MudText Typo="Typo.body2" Class="text-truncate" Style="max-width: 320px;" title="@src">@src</MudText>
-                                        <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" OnClick="@(() => _sourceFolders.Remove(src))" />
+                                        <div class="d-flex flex-column text-truncate" style="max-width: 340px;">
+                                            <MudText Typo="Typo.body2" Class="font-weight-bold text-truncate" title="@src">@folderName</MudText>
+                                            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="text-truncate" title="@src">@src</MudText>
+                                        </div>
+                                        <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" OnClick="@(() => RemoveSourceFolder(src))" />
                                     </div>
                                 </MudListItem>
                             }
                             @if (!_sourceFolders.Any())
                             {
-                                <MudText Typo="Typo.caption" Color="Color.Secondary" Align="Align.Center" Class="py-6 d-block">
-                                    Noch keine Quellordner hinzugefügt.
+                                <MudText Typo="Typo.caption" Color="Color.Secondary" Align="Align.Center" Class="py-8 d-block">
+                                    Noch keine Quellordner hinzugefügt. Nutze die Buttons unten zur Auswahl.
                                 </MudText>
                             }
                         </MudList>
                     </MudPaper>
-                    <MudButton Variant="Variant.Outlined"
-                               Color="Color.Primary"
-                               Size="Size.Small"
-                               StartIcon="@Icons.Material.Filled.CreateNewFolder"
-                               OnClick="AddSourceFolder">
-                        Quellordner hinzufügen...
-                    </MudButton>
+
+                    <MudStack Row="true" Wrap="Wrap.Wrap" Spacing="2" Class="mb-2">
+                        <MudButton Variant="Variant.Filled"
+                                   Color="Color.Primary"
+                                   Size="Size.Small"
+                                   StartIcon="@Icons.Material.Filled.FolderOpen"
+                                   OnClick="AddSourceFolders">
+                            Ordner auswählen...
+                        </MudButton>
+                        <MudButton Variant="Variant.Outlined"
+                                   Color="Color.Primary"
+                                   Size="Size.Small"
+                                   StartIcon="@Icons.Material.Filled.DriveFolderUpload"
+                                   OnClick="ScanParentFolder">
+                            Serienordner einlesen...
+                        </MudButton>
+                        <MudButton Variant="Variant.Outlined"
+                                   Color="Color.Secondary"
+                                   Size="Size.Small"
+                                   StartIcon="@Icons.Material.Filled.ContentPaste"
+                                   OnClick="@(() => _showPasteSection = !_showPasteSection)">
+                            Pfade einfügen
+                        </MudButton>
+                        @if (_sourceFolders.Any())
+                        {
+                            <MudButton Variant="Variant.Text"
+                                       Color="Color.Error"
+                                       Size="Size.Small"
+                                       StartIcon="@Icons.Material.Filled.ClearAll"
+                                       OnClick="ClearSourceFolders">
+                                Leeren
+                            </MudButton>
+                        }
+                    </MudStack>
+
+                    <MudCollapse Expanded="@_showPasteSection">
+                        <MudPaper Outlined="true" Class="pa-3 mb-2" Elevation="0">
+                            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mb-1 d-block">
+                                Ordnerpfade einfügen (ein Pfad pro Zeile):
+                            </MudText>
+                            <MudTextField @bind-Value="_pasteInput"
+                                          Lines="3"
+                                          Placeholder="D:\Downloads\Show.S01E01&#10;D:\Downloads\Show.S01E02"
+                                          Variant="Variant.Outlined"
+                                          Margin="Margin.Dense" />
+                            <div class="d-flex justify-end gap-2 mt-2">
+                                <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="@(() => _showPasteSection = false)">Abbrechen</MudButton>
+                                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Primary" OnClick="ImportPastedPaths">Pfade übernehmen</MudButton>
+                            </div>
+                        </MudPaper>
+                    </MudCollapse>
                 </MudItem>
 
                 <!-- Zielordner & Optionen -->
                 <MudItem xs="12" md="6">
                     <MudText Typo="Typo.subtitle2" Class="font-weight-bold mb-2">2. Zielordner & Optionen:</MudText>
                     <MudTextField @bind-Value="_destinationFolder"
-                                  Label="Gemeinsamer Zielordner"
+                                  Label="Gemeinsamer Zielordner (z. B. 'Staffel 01')"
+                                  HelperText="Hierhin werden alle Episoden-Videodateien verschoben"
                                   Variant="Variant.Outlined"
                                   Margin="Margin.Dense"
                                   Adornment="Adornment.End"
@@ -88,23 +146,28 @@
         @if (_consolidationPlan.Any())
         {
             <MudDivider Class="my-3" />
-            <MudText Typo="Typo.subtitle2" Class="px-4 font-weight-bold">
-                Vorschau: @_consolidationPlan.Count Dateien werden verschoben (@_consolidationPlan.Count(p => p.IsVideo) Videos)
-            </MudText>
+            <div class="d-flex justify-space-between align-center px-4">
+                <MudText Typo="Typo.subtitle2" Class="font-weight-bold">
+                    Vorschau: @_consolidationPlan.Count(p => p.IsVideo) Episoden/Videos und @_consolidationPlan.Count(p => !p.IsVideo) Begleitdateien
+                </MudText>
+                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                    Zielordner: @_destinationFolder
+                </MudText>
+            </div>
 
             <MudTable Items="_consolidationPlan" Dense="true" Hover="true" Elevation="0" Height="280px" FixedHeader="true" Class="mt-2">
                 <HeaderContent>
-                    <MudTh Style="width: 40px;">Typ</MudTh>
+                    <MudTh Style="width: 50px;">Typ</MudTh>
                     <MudTh>Quelldatei</MudTh>
                     <MudTh Style="width: 30px; text-align: center;"></MudTh>
-                    <MudTh>Zielpfad</MudTh>
+                    <MudTh>Neuer Zielpfad</MudTh>
                     <MudTh Style="width: 90px;">Größe</MudTh>
                 </HeaderContent>
                 <RowTemplate>
                     <MudTd>
                         @if (context.IsVideo)
                         {
-                            <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Filled">Video</MudChip>
+                            <MudChip T="string" Size="Size.Small" Color="Color.Primary" Variant="Variant.Filled">Episode</MudChip>
                         }
                         else
                         {
@@ -125,7 +188,7 @@
                            StartIcon="@Icons.Material.Filled.DriveFileMove"
                            OnClick="ExecuteConsolidation"
                            Disabled="_isProcessing">
-                    @(_isProcessing ? "Verschiebe Dateien..." : $"Jetzt {_consolidationPlan.Count} Dateien konsolidieren")
+                    @(_isProcessing ? "Packe Episoden..." : $"Jetzt {_consolidationPlan.Count} Dateien in Staffelordner packen")
                 </MudButton>
             </MudPaper>
         }
@@ -211,12 +274,15 @@
 }
 
 @code {
-    // Modus 1: Konsolidierung
+    // Modus 1: Staffelordner packen
     private List<string> _sourceFolders = [];
     private string _destinationFolder = string.Empty;
     private bool _moveNonVideosToTrash = true;
     private bool _deleteEmptySourceFolders = true;
     private List<PackerPlanItem> _consolidationPlan = [];
+
+    private bool _showPasteSection = false;
+    private string _pasteInput = string.Empty;
 
     // Modus 2: Movie Packer
     private string _moviesFolder = string.Empty;
@@ -225,18 +291,141 @@
     private bool _isProcessing = false;
     private int _processProgress = 0;
 
-    private async Task AddSourceFolder()
+    private async Task AddSourceFolders()
     {
-        var dialog = await DialogService.ShowAsync<FolderPickerDialog>("Quellordner hinzufügen");
+        var parameters = new DialogParameters<FolderPickerDialog>
+        {
+            { x => x.AllowMultiSelect, true },
+            { x => x.InitialPath, _sourceFolders.LastOrDefault() }
+        };
+
+        var dialog = await DialogService.ShowAsync<FolderPickerDialog>("Quellordner auswählen (Mehrfachauswahl)", parameters);
         var result = await dialog.Result;
 
-        if (result != null && !result.Canceled && result.Data is string folder)
+        if (result != null && !result.Canceled)
         {
-            if (!_sourceFolders.Contains(folder, StringComparer.OrdinalIgnoreCase))
+            int addedCount = 0;
+            if (result.Data is List<string> folders)
             {
-                _sourceFolders.Add(folder);
+                foreach (var folder in folders)
+                {
+                    if (!_sourceFolders.Contains(folder, StringComparer.OrdinalIgnoreCase))
+                    {
+                        _sourceFolders.Add(folder);
+                        addedCount++;
+                    }
+                }
+            }
+            else if (result.Data is string singleFolder && !string.IsNullOrWhiteSpace(singleFolder))
+            {
+                if (!_sourceFolders.Contains(singleFolder, StringComparer.OrdinalIgnoreCase))
+                {
+                    _sourceFolders.Add(singleFolder);
+                    addedCount++;
+                }
+            }
+
+            if (addedCount > 0)
+            {
+                Snackbar.Add($"{addedCount} Quellordner hinzugefügt.", Severity.Success);
+                if (string.IsNullOrEmpty(_destinationFolder) && _sourceFolders.Any())
+                {
+                    var parent = Directory.GetParent(_sourceFolders.First())?.FullName;
+                    if (!string.IsNullOrEmpty(parent))
+                    {
+                        _destinationFolder = parent;
+                    }
+                }
             }
         }
+    }
+
+    private async Task ScanParentFolder()
+    {
+        var parameters = new DialogParameters<FolderPickerDialog>
+        {
+            { x => x.AllowMultiSelect, false },
+            { x => x.InitialPath, string.IsNullOrEmpty(_destinationFolder) ? _sourceFolders.FirstOrDefault() : _destinationFolder }
+        };
+
+        var dialog = await DialogService.ShowAsync<FolderPickerDialog>("Serien- / Staffelordner wählen", parameters);
+        var result = await dialog.Result;
+
+        if (result != null && !result.Canceled && result.Data is string parentFolder && Directory.Exists(parentFolder))
+        {
+            var subdirs = FileService.GetSubdirectories(parentFolder);
+            if (!subdirs.Any())
+            {
+                Snackbar.Add($"Keine Unterordner in '{parentFolder}' gefunden.", Severity.Warning);
+                return;
+            }
+
+            int addedCount = 0;
+            foreach (var sub in subdirs)
+            {
+                if (!_sourceFolders.Contains(sub, StringComparer.OrdinalIgnoreCase))
+                {
+                    _sourceFolders.Add(sub);
+                    addedCount++;
+                }
+            }
+
+            _destinationFolder = parentFolder;
+            Snackbar.Add($"{addedCount} Unterordner als Quellordner hinzugefügt. Zielordner auf '{Path.GetFileName(parentFolder)}' gesetzt.", Severity.Success);
+
+            PlanConsolidation();
+        }
+    }
+
+    private void ImportPastedPaths()
+    {
+        if (string.IsNullOrWhiteSpace(_pasteInput)) return;
+
+        var lines = _pasteInput.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        int addedCount = 0;
+
+        foreach (var line in lines)
+        {
+            var clean = line.Trim().Trim('"').Trim('\'');
+            if (Directory.Exists(clean) && !_sourceFolders.Contains(clean, StringComparer.OrdinalIgnoreCase))
+            {
+                _sourceFolders.Add(clean);
+                addedCount++;
+            }
+        }
+
+        if (addedCount > 0)
+        {
+            Snackbar.Add($"{addedCount} Ordner importiert.", Severity.Success);
+            _pasteInput = string.Empty;
+            _showPasteSection = false;
+
+            if (string.IsNullOrEmpty(_destinationFolder) && _sourceFolders.Any())
+            {
+                var parent = Directory.GetParent(_sourceFolders.First())?.FullName;
+                if (!string.IsNullOrEmpty(parent))
+                {
+                    _destinationFolder = parent;
+                }
+            }
+        }
+        else
+        {
+            Snackbar.Add("Keine neuen gültigen Ordnerpfade gefunden.", Severity.Warning);
+        }
+    }
+
+    private void RemoveSourceFolder(string folder)
+    {
+        _sourceFolders.Remove(folder);
+        _consolidationPlan.Clear();
+    }
+
+    private void ClearSourceFolders()
+    {
+        _sourceFolders.Clear();
+        _consolidationPlan.Clear();
+        Snackbar.Add("Quellordner geleert.", Severity.Info);
     }
 
     private async Task BrowseDestinationFolder()
@@ -281,7 +470,7 @@
         try
         {
             var res = await PackerService.ExecutePackingAsync(_consolidationPlan, _deleteEmptySourceFolders, progress);
-            Snackbar.Add($"{res.SuccessCount} Dateien erfolgreich konsolidiert!", Severity.Success);
+            Snackbar.Add($"{res.SuccessCount} Dateien erfolgreich in den Staffelordner gepackt!", Severity.Success);
             _consolidationPlan.Clear();
             _sourceFolders.Clear();
         }
