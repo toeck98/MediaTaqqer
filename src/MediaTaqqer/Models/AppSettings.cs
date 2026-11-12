@@ -12,5 +12,16 @@ public class AppSettings
     public bool ReplaceUmlauts { get; set; } = false;
     public bool CreateSeasonFolders { get; set; } = true;
     public List<string> RecentFolders { get; set; } = [];
+
+    /// <summary>
+    /// Erzeugt eine unabhängige Kopie (inkl. eigener <see cref="RecentFolders"/>-Liste), damit Änderungen an der
+    /// Kopie - z. B. in einem noch nicht gespeicherten Einstellungsformular - die globalen Einstellungen nicht berühren.
+    /// </summary>
+    public AppSettings Clone()
+    {
+        var copy = (AppSettings)MemberwiseClone();
+        copy.RecentFolders = [.. RecentFolders];
+        return copy;
+    }
 }
 

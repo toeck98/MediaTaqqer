@@ -226,8 +226,15 @@ else
     {
         if (_settings != null)
         {
-            await SettingsService.SaveSettingsAsync(_settings);
-            Snackbar.Add("Einstellungen erfolgreich gespeichert!", Severity.Success);
+            try
+            {
+                await SettingsService.SaveSettingsAsync(_settings);
+                Snackbar.Add("Einstellungen erfolgreich gespeichert!", Severity.Success);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Snackbar.Add($"Einstellungen konnten nicht gespeichert werden (gelten nur bis zum Neustart): {ex.Message}", Severity.Error);
+            }
         }
     }
 
@@ -235,8 +242,9 @@ else
     {
         if (_settings != null)
         {
+            // _settings ist eine Kopie: erst "Einstellungen speichern" übernimmt die Änderung
             _settings.RecentFolders.Clear();
-            Snackbar.Add("Verlauf geleert.", Severity.Info);
+            Snackbar.Add("Verlauf geleert. Mit 'Einstellungen speichern' übernehmen.", Severity.Info);
         }
     }
 }

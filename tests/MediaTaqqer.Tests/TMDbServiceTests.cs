@@ -9,7 +9,9 @@ public class TMDbServiceTests
     [Fact]
     public void HasApiKey_ReturnsFalse_WhenKeyIsEmpty()
     {
-        var settingsService = new SettingsService();
+        // Eigene, leere settings.json: unabhängig von den echten Einstellungen des Entwicklers (%APPDATA%)
+        using var temp = new TempDirectory();
+        var settingsService = new SettingsService(temp.Combine("settings.json"));
         var tmdbService = new TMDbService(settingsService);
 
         // Standardmäßig ist kein API Key hinterlegt
