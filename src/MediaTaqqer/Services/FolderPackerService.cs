@@ -195,7 +195,14 @@ public class FolderPackerService
 
             for (int i = 0; i < total; i++)
             {
-                if (ct.IsCancellationRequested) break;
+                if (ct.IsCancellationRequested)
+                {
+                    // Kooperativer Abbruch zwischen zwei Dateien: Teilergebnis statt Exception,
+                    // damit die UI weiß, was bereits verschoben wurde.
+                    result.WasCancelled = true;
+                    break;
+                }
+
                 var item = items[i];
 
                 try
@@ -243,7 +250,7 @@ public class FolderPackerService
             }
 
             return result;
-        }, ct);
+        }, CancellationToken.None); // Abbruch wird in der Schleife ausgewertet (Teilergebnis statt Exception)
     }
 
     private void TryDeleteEmptyDirectories(string path)
@@ -308,6 +315,9 @@ public class PackerPlanItem
 public class PackerExecutionResult
 {
     public int SuccessCount { get; set; }
+
+    /// <summary>True, wenn der Vorgang über das CancellationToken vorzeitig beendet wurde (Teilergebnis).</summary>
+    public bool WasCancelled { get; set; }
     public List<(string Source, string Destination)> MovedFiles { get; set; } = [];
     public List<(string Source, string Error)> Errors { get; set; } = [];
 }

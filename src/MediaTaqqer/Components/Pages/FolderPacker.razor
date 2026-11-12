@@ -1,4 +1,5 @@
 @page "/folder-packer"
+@implements IDisposable
 @inject FolderPackerService PackerService
 @inject FileService FileService
 @inject SettingsService SettingsService
@@ -270,7 +271,15 @@
 
 @if (_isProcessing)
 {
-    <MudProgressLinear Color="Color.Primary" Value="_processProgress" Class="my-4" />
+    <div class="d-flex align-center gap-4 my-4">
+        <MudProgressLinear Color="Color.Primary" Value="_processProgress" Class="flex-grow-1" />
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Error"
+                   StartIcon="@Icons.Material.Filled.Cancel"
+                   OnClick="CancelOperation">
+            Abbrechen
+        </MudButton>
+    </div>
 }
 
 @code {
@@ -290,6 +299,7 @@
 
     private bool _isProcessing = false;
     private int _processProgress = 0;
+    private CancellationTokenSource? _processCts;
 
     private async Task AddSourceFolders()
     {
@@ -465,6 +475,7 @@
 
         _isProcessing = true;
         _processProgress = 0;
+        _processCts = new CancellationTokenSource();
         StateHasChanged();
 
         var progress = new Progress<int>(p =>
@@ -475,18 +486,23 @@
 
         try
         {
-            var res = await PackerService.ExecutePackingAsync(_consolidationPlan, _deleteEmptySourceFolders, progress);
-            if (res.Errors.Any())
+            var res = await PackerService.ExecutePackingAsync(_consolidationPlan, _deleteEmptySourceFolders, progress, _processCts.Token);
+            ShowPackingResult(res, $"{res.SuccessCount} Dateien erfolgreich in den Staffelordner gepackt!");
+
+            if (res.WasCancelled)
             {
-                Snackbar.Add($"{res.SuccessCount} Dateien gepackt, {res.Errors.Count} Fehler: {string.Join(" | ", res.Errors.Take(3).Select(e => $"{Path.GetFileName(e.Source)}: {e.Error}"))}", Severity.Warning);
+                // Teilweise ausgeführt: Plan neu berechnen, damit er den tatsächlichen Stand zeigt
+                PlanConsolidation();
             }
             else
             {
-                Snackbar.Add($"{res.SuccessCount} Dateien erfolgreich in den Staffelordner gepackt!", Severity.Success);
+                _consolidationPlan.Clear();
+                _sourceFolders.Clear();
             }
-
-            _consolidationPlan.Clear();
-            _sourceFolders.Clear();
+        }
+        catch (OperationCanceledException)
+        {
+            Snackbar.Add("Vorgang abgebrochen.", Severity.Warning);
         }
         catch (Exception ex)
         {
@@ -494,8 +510,43 @@
         }
         finally
         {
+            _processCts?.Dispose();
+            _processCts = null;
             _isProcessing = false;
         }
+    }
+
+    private void CancelOperation()
+    {
+        _processCts?.Cancel();
+    }
+
+    private void ShowPackingResult(PackerExecutionResult res, string successMessage)
+    {
+        if (res.WasCancelled)
+        {
+            Snackbar.Add("Vorgang abgebrochen.", Severity.Warning);
+            if (res.SuccessCount > 0)
+            {
+                Snackbar.Add($"{res.SuccessCount} Datei(en) wurden bereits verschoben.", Severity.Info);
+            }
+        }
+
+        if (res.Errors.Any())
+        {
+            var details = string.Join(" | ", res.Errors.Take(3).Select(e => $"{Path.GetFileName(e.Source)}: {e.Error}"));
+            Snackbar.Add($"{res.SuccessCount} Dateien verarbeitet, {res.Errors.Count} Fehler: {details}", Severity.Warning);
+        }
+        else if (!res.WasCancelled)
+        {
+            Snackbar.Add(successMessage, Severity.Success);
+        }
+    }
+
+    public void Dispose()
+    {
+        // Seite wird verlassen: laufenden Vorgang kooperativ stoppen
+        _processCts?.Cancel();
     }
 
     private async Task BrowseMoviesFolder()
@@ -538,6 +589,7 @@
 
         _isProcessing = true;
         _processProgress = 0;
+        _processCts = new CancellationTokenSource();
         StateHasChanged();
 
         var progress = new Progress<int>(p =>
@@ -548,17 +600,22 @@
 
         try
         {
-            var res = await PackerService.ExecutePackingAsync(_moviePackingPlan, deleteEmptySourceFolders: false, progress);
-            if (res.Errors.Any())
+            var res = await PackerService.ExecutePackingAsync(_moviePackingPlan, deleteEmptySourceFolders: false, progress, _processCts.Token);
+            ShowPackingResult(res, $"{res.SuccessCount} Dateien in Jellyfin-Einzelordner einsortiert!");
+
+            if (res.WasCancelled)
             {
-                Snackbar.Add($"{res.SuccessCount} Dateien einsortiert, {res.Errors.Count} Fehler: {string.Join(" | ", res.Errors.Take(3).Select(e => $"{Path.GetFileName(e.Source)}: {e.Error}"))}", Severity.Warning);
+                // Teilweise ausgeführt: Ordner neu einlesen, damit die Vorschau den tatsächlichen Stand zeigt
+                await ScanMoviesFolder();
             }
             else
             {
-                Snackbar.Add($"{res.SuccessCount} Dateien in Jellyfin-Einzelordner einsortiert!", Severity.Success);
+                _moviePackingPlan.Clear();
             }
-
-            _moviePackingPlan.Clear();
+        }
+        catch (OperationCanceledException)
+        {
+            Snackbar.Add("Vorgang abgebrochen.", Severity.Warning);
         }
         catch (Exception ex)
         {
@@ -566,6 +623,8 @@
         }
         finally
         {
+            _processCts?.Dispose();
+            _processCts = null;
             _isProcessing = false;
         }
     }

@@ -163,6 +163,17 @@ public partial class RenameService
         return jobs;
     }
 
+    /// <summary>
+    /// Führt alle Jobs mit Status <see cref="RenameStatus.Ok"/> aus.
+    /// <para>
+    /// Jeder Job läuft auf einem Thread-Pool-Thread und wird awaited, damit der UI-Thread (Blazor-Circuit) zwischen den
+    /// Dateien frei bleibt und Fortschritt/Abbrechen-Klicks verarbeitet werden. Abgebrochen wird kooperativ
+    /// ZWISCHEN zwei Jobs, ein laufender Job (Video + Sidecars) wird immer vollständig beendet, damit keine Datei
+    /// halb umbenannt zurückbleibt. Bei Abbruch wird kein Fehler geworfen, sondern das Teilergebnis mit
+    /// <see cref="RenameExecutionResult.WasCancelled"/> geliefert - so lassen sich die bereits erfolgten Umbenennungen
+    /// weiterhin im Undo-Verlauf festhalten.
+    /// </para>
+    /// </summary>
     public async Task<RenameExecutionResult> ExecuteRenamesAsync(
         IEnumerable<RenameJob> jobs,
         IProgress<int>? progress = null,
@@ -175,50 +186,61 @@ public partial class RenameService
 
         foreach (var job in executableJobs)
         {
-            if (ct.IsCancellationRequested) break;
-
-            try
+            if (ct.IsCancellationRequested)
             {
-                // Zielverzeichnis anlegen falls noch nicht existent
-                if (!Directory.Exists(job.TargetDirectory))
-                {
-                    Directory.CreateDirectory(job.TargetDirectory);
-                }
-
-                // Hauptvideodatei umbenennen / verschieben. Exakt identische Pfade sind nichts zu tun;
-                // reine Groß-/Kleinschreibungs-Änderungen übernimmt FileMoveHelper zweistufig.
-                if (!job.OriginalFullPath.Equals(job.NewFullPath, StringComparison.Ordinal))
-                {
-                    FileMoveHelper.MoveFile(job.OriginalFullPath, job.NewFullPath);
-                    result.SuccessfulRenames.Add((job.OriginalFullPath, job.NewFullPath));
-                }
-
-                // Sidecar-Dateien umbenennen
-                foreach (var sidecar in job.CompanionRenames)
-                {
-                    if (File.Exists(sidecar.OriginalPath) && !sidecar.OriginalPath.Equals(sidecar.NewPath, StringComparison.Ordinal))
-                    {
-                        FileMoveHelper.MoveFile(sidecar.OriginalPath, sidecar.NewPath);
-                        result.SuccessfulRenames.Add((sidecar.OriginalPath, sidecar.NewPath));
-                    }
-                }
-
-                job.Status = RenameStatus.Done;
-                job.Message = "Erfolgreich umbenannt";
-                result.SuccessCount++;
+                result.WasCancelled = true;
+                break;
             }
-            catch (Exception ex)
-            {
-                job.Status = RenameStatus.Error;
-                job.Message = $"Fehler: {ex.Message}";
-                result.Errors.Add((job.OriginalFullPath, ex.Message));
-            }
+
+            // Bewusst CancellationToken.None: einmal gestartet, wird der Job vollständig abgeschlossen.
+            // Die Jobs laufen nacheinander, 'result' wird daher nie gleichzeitig verändert.
+            await Task.Run(() => ExecuteJob(job, result), CancellationToken.None);
 
             current++;
             progress?.Report((int)((double)current / total * 100));
         }
 
         return result;
+    }
+
+    private static void ExecuteJob(RenameJob job, RenameExecutionResult result)
+    {
+        try
+        {
+            // Zielverzeichnis anlegen falls noch nicht existent
+            if (!Directory.Exists(job.TargetDirectory))
+            {
+                Directory.CreateDirectory(job.TargetDirectory);
+            }
+
+            // Hauptvideodatei umbenennen / verschieben. Exakt identische Pfade sind nichts zu tun;
+            // reine Groß-/Kleinschreibungs-Änderungen übernimmt FileMoveHelper zweistufig.
+            if (!job.OriginalFullPath.Equals(job.NewFullPath, StringComparison.Ordinal))
+            {
+                FileMoveHelper.MoveFile(job.OriginalFullPath, job.NewFullPath);
+                result.SuccessfulRenames.Add((job.OriginalFullPath, job.NewFullPath));
+            }
+
+            // Sidecar-Dateien umbenennen
+            foreach (var sidecar in job.CompanionRenames)
+            {
+                if (File.Exists(sidecar.OriginalPath) && !sidecar.OriginalPath.Equals(sidecar.NewPath, StringComparison.Ordinal))
+                {
+                    FileMoveHelper.MoveFile(sidecar.OriginalPath, sidecar.NewPath);
+                    result.SuccessfulRenames.Add((sidecar.OriginalPath, sidecar.NewPath));
+                }
+            }
+
+            job.Status = RenameStatus.Done;
+            job.Message = "Erfolgreich umbenannt";
+            result.SuccessCount++;
+        }
+        catch (Exception ex)
+        {
+            job.Status = RenameStatus.Error;
+            job.Message = $"Fehler: {ex.Message}";
+            result.Errors.Add((job.OriginalFullPath, ex.Message));
+        }
     }
 
     public static string ReplaceGermanUmlauts(string text)
@@ -336,6 +358,9 @@ public class ParsedSceneInfo
 public class RenameExecutionResult
 {
     public int SuccessCount { get; set; }
+
+    /// <summary>True, wenn der Vorgang über das CancellationToken vorzeitig beendet wurde (Teilergebnis).</summary>
+    public bool WasCancelled { get; set; }
     public List<(string OldPath, string NewPath)> SuccessfulRenames { get; set; } = [];
     public List<(string File, string Error)> Errors { get; set; } = [];
 }
