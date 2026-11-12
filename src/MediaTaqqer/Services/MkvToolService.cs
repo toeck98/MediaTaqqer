@@ -220,8 +220,9 @@ public class MkvToolService
         if (upper.Contains("AV1")) return "AV1";
         if (upper.Contains("VP9")) return "VP9";
         if (upper.Contains("AAC")) return "AAC";
-        if (upper.Contains("AC-3") || upper.Contains("AC3")) return "AC3 / Dolby Digital";
+        // E-AC-3 MUSS vor AC-3 geprüft werden: 'E-AC-3' enthält 'AC-3' (und 'EAC3' enthält 'AC3')
         if (upper.Contains("E-AC-3") || upper.Contains("EAC3")) return "E-AC3 / DD+";
+        if (upper.Contains("AC-3") || upper.Contains("AC3")) return "AC3 / Dolby Digital";
         if (upper.Contains("DTS-HD")) return "DTS-HD";
         if (upper.Contains("DTS")) return "DTS";
         if (upper.Contains("TRUEHD")) return "Dolby TrueHD";

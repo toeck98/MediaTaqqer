@@ -5,8 +5,12 @@ namespace MediaTaqqer.Services;
 
 public partial class GoProRenameService
 {
-    // Erkennt GoPro Standard-Dateien (z.B. GOPR1234.mp4) und Fortsetzungs-Kapitel (GP011234.mp4, GP021234.mp4)
-    [GeneratedRegex(@"^(?:GOPR|GP\d{2})(\d{4})\.mp4$", RegexOptions.IgnoreCase)]
+    // Erkennt GoPro-Dateinamen aller Generationen:
+    //   GOPR1234.mp4              - Hero 3 bis Hero 5: erstes Kapitel (Kapitel 0)
+    //   GP011234.mp4, GP021234    - Hero 3 bis Hero 5: Fortsetzungs-Kapitel (Kapitel 01, 02, ...)
+    //   GH011234.mp4, GH021234    - ab Hero 6 (HEVC): GH + Kapitel (2 Stellen) + Clipnummer (4 Stellen)
+    //   GX011234.mp4, GX021234    - ab Hero 6 (AVC / Hero 11+ Standard): GX + Kapitel + Clipnummer
+    [GeneratedRegex(@"^(?:GOPR|(?:GP|GH|GX)(?<chapter>\d{2}))(?<clip>\d{4})\.mp4$", RegexOptions.IgnoreCase)]
     private static partial Regex GoProFileRegex();
 
     public List<GoProRenameItem> PlanGoProRename(string folderPath, string baseName)
@@ -15,7 +19,10 @@ public partial class GoProRenameService
         if (!Directory.Exists(folderPath) || string.IsNullOrWhiteSpace(baseName))
             return result;
 
-        var files = Directory.GetFiles(folderPath, "*.mp4");
+        // "*" + Endungsfilter statt "*.mp4": GoPro schreibt '.MP4' in Großbuchstaben,
+        // der Suchmuster-Vergleich ist auf case-sensitiven Dateisystemen (Linux) sonst unvollständig.
+        var files = Directory.GetFiles(folderPath)
+            .Where(f => Path.GetExtension(f).Equals(".mp4", StringComparison.OrdinalIgnoreCase));
         var goproFiles = new List<(string FullPath, string FileName, string ClipNumber, int Chapter)>();
 
         foreach (var file in files)
@@ -24,21 +31,20 @@ public partial class GoProRenameService
             var match = GoProFileRegex().Match(fileName);
             if (match.Success)
             {
-                var clipNum = match.Groups[1].Value;
-                int chapter = 0;
-                if (fileName.StartsWith("GP", StringComparison.OrdinalIgnoreCase))
-                {
-                    int.TryParse(fileName.Substring(2, 2), out chapter);
-                }
+                var clipNum = match.Groups["clip"].Value;
+                var chapter = match.Groups["chapter"].Success
+                    ? int.Parse(match.Groups["chapter"].Value)
+                    : 0; // GOPR hat keine Kapitelnummer = erstes Kapitel
 
                 goproFiles.Add((file, fileName, clipNum, chapter));
             }
         }
 
-        // Sortiere erst nach Clip-Nummer, dann nach Kapitel (GOPR = 0, GP01 = 1, GP02 = 2...)
+        // Sortiere erst nach Clip-Nummer, dann nach Kapitel (GOPR = 0, GP01/GH01/GX01 = 1, 02 = 2 ...)
         var ordered = goproFiles
-            .OrderBy(f => f.ClipNumber)
+            .OrderBy(f => f.ClipNumber, StringComparer.Ordinal)
             .ThenBy(f => f.Chapter)
+            .ThenBy(f => f.FileName, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
         int counter = 1;
