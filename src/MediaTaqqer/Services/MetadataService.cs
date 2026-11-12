@@ -1,6 +1,7 @@
-using System.Diagnostics;
-using System.Text;
+using System.Globalization;
 using MediaTaqqer.Models;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MediaTaqqer.Services;
 
@@ -8,13 +9,33 @@ public class MetadataService
 {
     private readonly SettingsService _settingsService;
     private readonly MkvToolService _mkvToolService;
+    private readonly IProcessRunner _processRunner;
+    private readonly ILogger<MetadataService> _logger;
 
-    public MetadataService(SettingsService settingsService, MkvToolService mkvToolService)
+    public MetadataService(
+        SettingsService settingsService,
+        MkvToolService mkvToolService,
+        IProcessRunner processRunner,
+        ILogger<MetadataService>? logger = null)
     {
         _settingsService = settingsService;
         _mkvToolService = mkvToolService;
+        _processRunner = processRunner;
+        _logger = logger ?? NullLogger<MetadataService>.Instance;
     }
 
+    /// <summary>
+    /// Setzt Zeitstempel in Dateiheadern (MKV/MP4) und im Dateisystem.
+    /// <para>
+    /// Reihenfolge je Datei: ZUERST die Header (mkvpropedit/exiftool schreiben die Datei neu und würden
+    /// LastWriteTime überschreiben), DANACH die Dateisystem-Zeitstempel. Schlägt das Schreiben des Headers fehl,
+    /// wird die Datei als Fehler gemeldet und das Dateisystem nicht mehr angefasst.
+    /// </para>
+    /// <para>
+    /// <paramref name="startDateTime"/> wird als lokale Zeit interpretiert (Kind <see cref="DateTimeKind.Unspecified"/> gilt als lokal)
+    /// und intern einheitlich als UTC weiterverarbeitet.
+    /// </para>
+    /// </summary>
     public async Task<DateModificationResult> ApplyDatesAsync(
         IEnumerable<MediaFile> files,
         DateTime startDateTime,
@@ -27,7 +48,7 @@ public class MetadataService
         var fileList = files.ToList();
         var result = new DateModificationResult();
         int total = fileList.Count;
-        var currentDateTime = startDateTime;
+        var currentUtc = ToUtc(startDateTime);
 
         for (int i = 0; i < total; i++)
         {
@@ -36,38 +57,48 @@ public class MetadataService
 
             try
             {
-                // 1. Dateisystem-Zeitstempel
-                if (updateFilesystem && File.Exists(file.FullPath))
+                if (!File.Exists(file.FullPath))
                 {
-                    File.SetCreationTime(file.FullPath, currentDateTime);
-                    File.SetLastWriteTime(file.FullPath, currentDateTime);
+                    throw new FileNotFoundException("Die Datei wurde nicht gefunden.", file.FullPath);
                 }
 
-                // 2. Interne Header-Zeitstempel
-                if (updateHeaders && File.Exists(file.FullPath))
+                // 1. Interne Header-Zeitstempel (schreibt die Datei -> muss vor dem Dateisystem passieren)
+                if (updateHeaders)
                 {
                     var ext = file.Extension.ToLowerInvariant();
                     if (ext == ".mkv")
                     {
-                        await UpdateMkvDateHeaderAsync(file.FullPath, currentDateTime, ct);
+                        await UpdateMkvDateHeaderAsync(file.FullPath, currentUtc, ct);
                     }
                     else if (ext == ".mp4")
                     {
-                        await UpdateMp4DateHeaderAsync(file.FullPath, currentDateTime, ct);
+                        await UpdateMp4DateHeaderAsync(file.FullPath, currentUtc, ct);
                     }
                 }
 
-                result.ProcessedFiles.Add((file.FullPath, currentDateTime));
+                // 2. Dateisystem-Zeitstempel zuletzt, damit sie nicht wieder überschrieben werden
+                if (updateFilesystem)
+                {
+                    File.SetCreationTimeUtc(file.FullPath, currentUtc);
+                    File.SetLastWriteTimeUtc(file.FullPath, currentUtc);
+                }
+
+                result.ProcessedFiles.Add((file.FullPath, currentUtc));
                 result.SuccessCount++;
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                break;
             }
             catch (Exception ex)
             {
+                _logger.LogWarning(ex, "Zeitstempel für {File} konnten nicht gesetzt werden", file.FullPath);
                 result.Errors.Add((file.FullPath, ex.Message));
             }
 
             if (sequential)
             {
-                currentDateTime = currentDateTime.AddMinutes(1);
+                currentUtc = currentUtc.AddMinutes(1);
             }
 
             progress?.Report((int)((double)(i + 1) / total * 100));
@@ -76,7 +107,7 @@ public class MetadataService
         return result;
     }
 
-    public async Task<int> SetTitlesFromFileNameAsync(
+    public async Task<BatchResult> SetTitlesFromFileNameAsync(
         IEnumerable<MediaFile> files,
         bool replaceUmlauts = false,
         IProgress<int>? progress = null,
@@ -85,7 +116,7 @@ public class MetadataService
         return await Task.Run(() =>
         {
             var fileList = files.ToList();
-            int successCount = 0;
+            var result = new BatchResult();
 
             for (int i = 0; i < fileList.Count; i++)
             {
@@ -104,21 +135,22 @@ public class MetadataService
                     tagFile.Tag.Title = baseName;
                     tagFile.Save();
                     file.MetadataTitle = baseName;
-                    successCount++;
+                    result.SuccessCount++;
                 }
-                catch
+                catch (Exception ex)
                 {
-                    // Fehler beim Schreiben der Tags abfangen
+                    _logger.LogWarning(ex, "Titel-Tag für {File} konnte nicht geschrieben werden", file.FullPath);
+                    result.Errors.Add((file.FullPath, ex.Message));
                 }
 
                 progress?.Report((int)((double)(i + 1) / fileList.Count * 100));
             }
 
-            return successCount;
+            return result;
         }, ct);
     }
 
-    public async Task<int> ClearTitlesAsync(
+    public async Task<BatchResult> ClearTitlesAsync(
         IEnumerable<MediaFile> files,
         IProgress<int>? progress = null,
         CancellationToken ct = default)
@@ -126,7 +158,7 @@ public class MetadataService
         return await Task.Run(() =>
         {
             var fileList = files.ToList();
-            int successCount = 0;
+            var result = new BatchResult();
 
             for (int i = 0; i < fileList.Count; i++)
             {
@@ -139,17 +171,18 @@ public class MetadataService
                     tagFile.Tag.Title = null;
                     tagFile.Save();
                     file.MetadataTitle = null;
-                    successCount++;
+                    result.SuccessCount++;
                 }
-                catch
+                catch (Exception ex)
                 {
-                    // Fehler abfangen
+                    _logger.LogWarning(ex, "Titel-Tag von {File} konnte nicht entfernt werden", file.FullPath);
+                    result.Errors.Add((file.FullPath, ex.Message));
                 }
 
                 progress?.Report((int)((double)(i + 1) / fileList.Count * 100));
             }
 
-            return successCount;
+            return result;
         }, ct);
     }
 
@@ -173,74 +206,92 @@ public class MetadataService
                     AudioSampleRate = tagFile.Properties.AudioSampleRate
                 };
             }
-            catch
+            catch (Exception ex)
             {
+                // Nur Anzeige-Metadaten: nicht lesbare Dateien erscheinen ohne Titel, werden aber protokolliert.
+                _logger.LogWarning(ex, "Metadaten von {File} konnten nicht gelesen werden", filePath);
                 return null;
             }
         });
     }
 
+    /// <summary>Interpretiert Unspecified/Local als lokale Zeit und liefert UTC.</summary>
+    private static DateTime ToUtc(DateTime value)
+    {
+        return value.Kind == DateTimeKind.Utc ? value : value.ToUniversalTime();
+    }
+
     private async Task UpdateMkvDateHeaderAsync(string filePath, DateTime dateTimeUtc, CancellationToken ct)
     {
         var mkvpropeditPath = await _mkvToolService.GetMkvPropEditPathAsync();
-        // mkvpropedit --edit info --set date="2026-10-19T13:30:00Z"
-        var isoDate = dateTimeUtc.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ");
-        var args = $"\"{filePath}\" --edit info --set date=\"{isoDate}\"";
+        // mkvpropedit <datei> --edit info --set date=2026-10-19T13:30:00Z
+        var isoDate = dateTimeUtc.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
 
-        var psi = new ProcessStartInfo
+        var result = await _processRunner.RunAsync(
+            mkvpropeditPath,
+            [filePath, "--edit", "info", "--set", $"date={isoDate}"],
+            ct: ct);
+
+        if (!MkvToolService.IsSuccessExitCode(result.ExitCode))
         {
-            FileName = mkvpropeditPath,
-            Arguments = args,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8
-        };
-
-        using var process = new Process { StartInfo = psi };
-        process.Start();
-        await process.WaitForExitAsync(ct);
+            throw new InvalidOperationException($"mkvpropedit Fehler (ExitCode {result.ExitCode}): {result.ErrorText}");
+        }
     }
 
-    private async Task UpdateMp4DateHeaderAsync(string filePath, DateTime dateTime, CancellationToken ct)
+    private async Task UpdateMp4DateHeaderAsync(string filePath, DateTime dateTimeUtc, CancellationToken ct)
+    {
+        var exifToolPath = await ResolveExifToolPathAsync();
+
+        // MP4/QuickTime speichert Zeitstempel als UTC. ExifTool schreibt den übergebenen Wert ohne
+        // Zeitzonen-Umrechnung (QuickTimeUTC-Option nicht gesetzt), daher wird hier bewusst UTC übergeben.
+        var formattedDate = dateTimeUtc.ToString("yyyy:MM:dd HH:mm:ss", CultureInfo.InvariantCulture);
+
+        var result = await _processRunner.RunAsync(
+            exifToolPath,
+            [
+                "-overwrite_original",
+                $"-CreateDate={formattedDate}",
+                $"-ModifyDate={formattedDate}",
+                $"-TrackCreateDate={formattedDate}",
+                $"-MediaCreateDate={formattedDate}",
+                filePath
+            ],
+            ct: ct);
+
+        // ExifTool meldet manche Schreibfehler nur über "Error:" auf stderr.
+        if (result.ExitCode != 0 || result.StdErr.Contains("Error:", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException($"ExifTool Fehler (ExitCode {result.ExitCode}): {result.ErrorText}");
+        }
+    }
+
+    private async Task<string> ResolveExifToolPathAsync()
     {
         var settings = await _settingsService.GetSettingsAsync();
-        var exifToolPath = settings.ExifToolPath;
+        var configured = settings.ExifToolPath;
 
-        if (!File.Exists(exifToolPath))
+        if (!string.IsNullOrWhiteSpace(configured))
         {
-            var localPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, exifToolPath);
-            if (File.Exists(localPath)) exifToolPath = localPath;
-            else return; // ExifTool nicht vorhanden -> überspringen
+            if (File.Exists(configured)) return configured;
+
+            if (!Path.IsPathRooted(configured))
+            {
+                var localPath = Path.Combine(AppContext.BaseDirectory, configured);
+                if (File.Exists(localPath)) return localPath;
+            }
         }
 
-        // ExifTool Format: "YYYY:MM:DD HH:MM:SS"
-        var formattedDate = dateTime.ToString("yyyy:MM:dd HH:mm:ss");
-        var args = $"-overwrite_original -CreateDate=\"{formattedDate}\" -ModifyDate=\"{formattedDate}\" -TrackCreateDate=\"{formattedDate}\" -MediaCreateDate=\"{formattedDate}\" \"{filePath}\"";
-
-        var psi = new ProcessStartInfo
-        {
-            FileName = exifToolPath,
-            Arguments = args,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8
-        };
-
-        using var process = new Process { StartInfo = psi };
-        process.Start();
-        await process.WaitForExitAsync(ct);
+        // Fallback: PATH-Umgebungsvariable. Ist ExifTool dort nicht vorhanden, meldet der ProcessRunner
+        // einen verständlichen Fehler - die Datei wird dann als fehlgeschlagen gemeldet statt still übersprungen.
+        return "exiftool";
     }
 }
 
 public class DateModificationResult
 {
     public int SuccessCount { get; set; }
+
+    /// <summary>Verarbeitete Dateien mit dem gesetzten Zeitpunkt (UTC).</summary>
     public List<(string File, DateTime Date)> ProcessedFiles { get; set; } = [];
     public List<(string File, string Error)> Errors { get; set; } = [];
 }
