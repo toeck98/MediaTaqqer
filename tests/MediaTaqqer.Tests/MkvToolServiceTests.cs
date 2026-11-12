@@ -6,7 +6,13 @@ namespace MediaTaqqer.Tests;
 
 public class MkvToolServiceTests
 {
-    private readonly MkvToolService _service = new(new SettingsService());
+    private readonly FakeProcessRunner _runner = new();
+    private readonly MkvToolService _service;
+
+    public MkvToolServiceTests()
+    {
+        _service = new MkvToolService(new SettingsService(), _runner);
+    }
 
     [Fact]
     public void ParseMkvMergeJson_ExtractsTracksAndProperties()
@@ -99,9 +105,104 @@ public class MkvToolServiceTests
 
         var args = _service.BuildPropEditArguments(@"C:\test.mkv", edits);
 
-        Assert.Contains("\"C:\\test.mkv\"", args);
-        Assert.Contains("--edit track:@1002 --set language=\"ger\" --set flag-default=\"1\"", args);
-        Assert.Contains("--edit track:@1003 --set flag-forced=\"1\"", args);
+        // Jedes Element ist genau ein Argument (ArgumentList) - kein manuelles Quoting
+        Assert.Equal(
+            new[]
+            {
+                @"C:\test.mkv",
+                "--edit", "track:@1002", "--set", "language=ger", "--set", "flag-default=1",
+                "--edit", "track:@1003", "--set", "flag-forced=1"
+            },
+            args.ToArray());
+    }
+
+    [Fact]
+    public void BuildPropEditArguments_TrackNameWithQuotesAndSpaces_StaysSingleUnescapedArgument()
+    {
+        var edits = new List<TrackEdit>
+        {
+            new() { TrackId = 1, TrackUid = 1002, Property = "name", Value = "Director's \"Cut\" --edit evil" }
+        };
+
+        var args = _service.BuildPropEditArguments(@"C:\My Movies\test file.mkv", edits);
+
+        Assert.Equal(@"C:\My Movies\test file.mkv", args[0]);
+        Assert.Contains("name=Director's \"Cut\" --edit evil", args);
+        // Der Wert darf keine zusätzlichen Optionen einschleusen
+        Assert.Single(args, a => a == "--edit");
+    }
+
+    [Fact]
+    public void GenerateCommandPreview_QuotesArgumentsWithSpacesForDisplay()
+    {
+        var edits = new List<TrackEdit>
+        {
+            new() { TrackId = 1, TrackUid = 1002, Property = "name", Value = "Deutsch Forced" }
+        };
+
+        var preview = _service.GenerateCommandPreview(@"C:\My Movies\test.mkv", edits);
+
+        Assert.Equal("mkvpropedit \"C:\\My Movies\\test.mkv\" --edit track:@1002 --set \"name=Deutsch Forced\"", preview);
+    }
+
+    [Fact]
+    public async Task ApplyBatchEditsAsync_PassesArgumentsToRunner_AndAcceptsWarningExitCode()
+    {
+        _runner.Handler = (_, _) => new ProcessResult(1, "Warning: irgendwas", string.Empty);
+        var edits = new List<TrackEdit> { new() { TrackId = 1, TrackUid = 5, Property = "flag-default", Value = "1" } };
+
+        await _service.ApplyBatchEditsAsync(@"C:\test.mkv", edits);
+
+        var call = Assert.Single(_runner.Calls);
+        Assert.Contains("mkvpropedit", call.FileName);
+        Assert.Equal(@"C:\test.mkv", call.Arguments[0]);
+    }
+
+    [Fact]
+    public async Task ApplyBatchEditsAsync_ExitCodeTwo_ThrowsWithToolOutput()
+    {
+        _runner.Handler = (_, _) => new ProcessResult(2, "Error: Die Datei ist gesperrt.", string.Empty);
+        var edits = new List<TrackEdit> { new() { TrackId = 1, Property = "flag-default", Value = "1" } };
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => _service.ApplyBatchEditsAsync(@"C:\test.mkv", edits));
+
+        Assert.Contains("ExitCode 2", ex.Message);
+        Assert.Contains("gesperrt", ex.Message);
+    }
+
+    [Fact]
+    public async Task GetFileInfoAsync_ParsesJsonAndAcceptsWarningExitCode()
+    {
+        using var temp = new TempDirectory();
+        var mkv = temp.CreateFile("test.mkv");
+        _runner.Handler = (_, _) => new ProcessResult(1, """{"container":{"properties":{"title":"T"}},"tracks":[]}""", string.Empty);
+
+        var info = await _service.GetFileInfoAsync(mkv);
+
+        Assert.Equal("T", info.Title);
+        var call = Assert.Single(_runner.Calls);
+        Assert.Equal(new[] { "-J", mkv }, call.Arguments.ToArray());
+    }
+
+    [Fact]
+    public async Task GetFileInfoAsync_ExitCodeTwo_Throws()
+    {
+        using var temp = new TempDirectory();
+        var mkv = temp.CreateFile("broken.mkv");
+        _runner.Handler = (_, _) => new ProcessResult(2, string.Empty, "Error: kein gültiges Matroska-Format");
+
+        var ex = await Assert.ThrowsAsync<InvalidOperationException>(() => _service.GetFileInfoAsync(mkv));
+
+        Assert.Contains("Matroska", ex.Message);
+    }
+
+    [Fact]
+    public void IsSuccessExitCode_TreatsWarningsAsSuccessAndErrorsAsFailure()
+    {
+        Assert.True(MkvToolService.IsSuccessExitCode(0));
+        Assert.True(MkvToolService.IsSuccessExitCode(1));
+        Assert.False(MkvToolService.IsSuccessExitCode(2));
     }
 }
 

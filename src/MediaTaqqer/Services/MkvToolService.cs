@@ -1,5 +1,3 @@
-using System.Diagnostics;
-using System.Text;
 using System.Text.Json;
 using MediaTaqqer.Models;
 
@@ -7,12 +5,21 @@ namespace MediaTaqqer.Services;
 
 public class MkvToolService
 {
-    private readonly SettingsService _settingsService;
+    private static readonly TimeSpan InfoTimeout = TimeSpan.FromMinutes(2);
 
-    public MkvToolService(SettingsService settingsService)
+    private readonly SettingsService _settingsService;
+    private readonly IProcessRunner _processRunner;
+
+    public MkvToolService(SettingsService settingsService, IProcessRunner processRunner)
     {
         _settingsService = settingsService;
+        _processRunner = processRunner;
     }
+
+    /// <summary>
+    /// MKVToolNix-Exitcodes: 0 = Erfolg, 1 = Warnungen (Operation wurde trotzdem ausgeführt), 2 = Fehler.
+    /// </summary>
+    public static bool IsSuccessExitCode(int exitCode) => exitCode is 0 or 1;
 
     public async Task<string> GetMkvMergePathAsync()
     {
@@ -42,14 +49,14 @@ public class MkvToolService
             throw new FileNotFoundException("Die MKV-Datei wurde nicht gefunden.", filePath);
 
         var mkvmergePath = await GetMkvMergePathAsync();
-        var (stdout, stderr, exitCode) = await RunProcessAsync(mkvmergePath, $"-J \"{filePath}\"", ct);
+        var result = await _processRunner.RunAsync(mkvmergePath, ["-J", filePath], InfoTimeout, ct);
 
-        if (exitCode != 0)
+        if (!IsSuccessExitCode(result.ExitCode))
         {
-            throw new InvalidOperationException($"mkvmerge Fehler (ExitCode {exitCode}): {stderr}");
+            throw new InvalidOperationException($"mkvmerge Fehler (ExitCode {result.ExitCode}): {result.ErrorText}");
         }
 
-        return ParseMkvMergeJson(filePath, stdout);
+        return ParseMkvMergeJson(filePath, result.StdOut);
     }
 
     public MkvFileInfo ParseMkvMergeJson(string filePath, string json)
@@ -153,24 +160,29 @@ public class MkvToolService
         var mkvpropeditPath = await GetMkvPropEditPathAsync();
         var arguments = BuildPropEditArguments(filePath, editList);
 
-        var (_, stderr, exitCode) = await RunProcessAsync(mkvpropeditPath, arguments, ct);
-        if (exitCode != 0)
+        var result = await _processRunner.RunAsync(mkvpropeditPath, arguments, ct: ct);
+        if (!IsSuccessExitCode(result.ExitCode))
         {
-            throw new InvalidOperationException($"mkvpropedit Fehler (ExitCode {exitCode}): {stderr}");
+            throw new InvalidOperationException($"mkvpropedit Fehler (ExitCode {result.ExitCode}): {result.ErrorText}");
         }
     }
 
+    /// <summary>
+    /// Zeigt den Aufruf zur Kontrolle an (nur Anzeige - ausgeführt wird immer mit <see cref="BuildPropEditArguments"/>).
+    /// </summary>
     public string GenerateCommandPreview(string filePath, IEnumerable<TrackEdit> edits)
     {
-        var editList = edits.ToList();
-        var args = BuildPropEditArguments(filePath, editList);
-        return $"mkvpropedit {args}";
+        var args = BuildPropEditArguments(filePath, edits.ToList());
+        return $"mkvpropedit {string.Join(' ', args.Select(QuoteForDisplay))}";
     }
 
-    public string BuildPropEditArguments(string filePath, List<TrackEdit> edits)
+    /// <summary>
+    /// Baut die mkvpropedit-Argumente als einzelne Elemente (für <c>ProcessStartInfo.ArgumentList</c>).
+    /// Werte wie Track-Namen mit Anführungszeichen bleiben dadurch ein einziges, unverändertes Argument.
+    /// </summary>
+    public List<string> BuildPropEditArguments(string filePath, List<TrackEdit> edits)
     {
-        var sb = new StringBuilder();
-        sb.Append($"\"{filePath}\"");
+        var args = new List<string> { filePath };
 
         // Gruppiere Edits nach Track (entweder nach UID oder nach TrackId)
         var grouped = edits.GroupBy(e => (e.TrackUid, e.TrackId));
@@ -179,15 +191,25 @@ public class MkvToolService
         {
             var (trackUid, trackId) = group.Key;
             var selector = trackUid.HasValue ? $"track:@{trackUid.Value}" : $"track:{trackId + 1}";
-            sb.Append($" --edit {selector}");
+            args.Add("--edit");
+            args.Add(selector);
 
             foreach (var edit in group)
             {
-                sb.Append($" --set {edit.Property}=\"{edit.Value}\"");
+                args.Add("--set");
+                args.Add($"{edit.Property}={edit.Value}");
             }
         }
 
-        return sb.ToString();
+        return args;
+    }
+
+    private static string QuoteForDisplay(string argument)
+    {
+        if (argument.Length > 0 && argument.All(c => !char.IsWhiteSpace(c) && c != '"'))
+            return argument;
+
+        return $"\"{argument.Replace("\"", "\\\"")}\"";
     }
 
     public static string MapFriendlyCodec(string rawCodec, TrackType type)
@@ -210,39 +232,6 @@ public class MkvToolService
         if (upper.Contains("ASS") || upper.Contains("SSA")) return "ASS / SSA";
 
         return rawCodec;
-    }
-
-    private static async Task<(string StdOut, string StdErr, int ExitCode)> RunProcessAsync(
-        string fileName,
-        string arguments,
-        CancellationToken ct)
-    {
-        var psi = new ProcessStartInfo
-        {
-            FileName = fileName,
-            Arguments = arguments,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-            StandardOutputEncoding = Encoding.UTF8,
-            StandardErrorEncoding = Encoding.UTF8
-        };
-
-        using var process = new Process { StartInfo = psi };
-        var outputBuilder = new StringBuilder();
-        var errorBuilder = new StringBuilder();
-
-        process.OutputDataReceived += (_, e) => { if (e.Data != null) outputBuilder.AppendLine(e.Data); };
-        process.ErrorDataReceived += (_, e) => { if (e.Data != null) errorBuilder.AppendLine(e.Data); };
-
-        process.Start();
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
-
-        await process.WaitForExitAsync(ct);
-
-        return (outputBuilder.ToString(), errorBuilder.ToString(), process.ExitCode);
     }
 }
 
