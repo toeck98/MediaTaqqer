@@ -6,14 +6,60 @@ namespace MediaTaqqer.Tests;
 
 public class MkvComplianceServiceTests
 {
+    private readonly FakeProcessRunner _runner = new();
     private readonly MkvComplianceService _compliance;
 
     public MkvComplianceServiceTests()
     {
         var settings = new SettingsService();
-        var mkvTool = new MkvToolService(settings);
+        var mkvTool = new MkvToolService(settings, _runner);
         var fileService = new FileService();
         _compliance = new MkvComplianceService(mkvTool, fileService);
+    }
+
+    private static FileComplianceResult FixableResult(string path) => new()
+    {
+        FilePath = path,
+        Violations =
+        [
+            new ComplianceViolation
+            {
+                FilePath = path,
+                IsAutoFixable = true,
+                FixEdits = [new TrackEdit { TrackId = 1, TrackUid = 11, Property = "flag-default", Value = "1" }]
+            }
+        ]
+    };
+
+    [Fact]
+    public async Task AutoFixAsync_FailureOfOneFile_IsReportedAndOtherFilesAreStillFixed()
+    {
+        _runner.Handler = (_, args) => args[0].EndsWith("bad.mkv", StringComparison.Ordinal)
+            ? new ProcessResult(2, "Error: Datei gesperrt", string.Empty)
+            : new ProcessResult(0, string.Empty, string.Empty);
+
+        var bad = FixableResult(@"C:\media\bad.mkv");
+        var good = FixableResult(@"C:\media\good.mkv");
+
+        var result = await _compliance.AutoFixAsync([bad, good]);
+
+        Assert.Equal(1, result.SuccessCount);
+        var error = Assert.Single(result.Errors);
+        Assert.Equal(@"C:\media\bad.mkv", error.File);
+        Assert.Contains("Datei gesperrt", error.Error);
+
+        // Fehlgeschlagene Datei behält ihre Verstöße, erfolgreiche nicht
+        Assert.NotEmpty(bad.Violations);
+        Assert.Empty(good.Violations);
+    }
+
+    [Fact]
+    public async Task AutoFixAsync_AllSucceed_ReturnsNoErrors()
+    {
+        var result = await _compliance.AutoFixAsync([FixableResult(@"C:\media\a.mkv"), FixableResult(@"C:\media\b.mkv")]);
+
+        Assert.Equal(2, result.SuccessCount);
+        Assert.False(result.HasErrors);
     }
 
     [Fact]

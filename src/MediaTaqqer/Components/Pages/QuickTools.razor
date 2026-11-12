@@ -179,8 +179,15 @@
 
         try
         {
-            int count = await GoProService.ExecuteGoProRenameAsync(_goproPlan);
-            Snackbar.Add($"Erfolgreich {count} GoPro-Dateien umbenannt!", Severity.Success);
+            var goproResult = await GoProService.ExecuteGoProRenameAsync(_goproPlan);
+            if (goproResult.HasErrors)
+            {
+                Snackbar.Add($"{goproResult.SuccessCount} GoPro-Dateien umbenannt, {goproResult.Errors.Count} Fehler: {goproResult.FormatErrorSummary()}", Severity.Warning);
+            }
+            else
+            {
+                Snackbar.Add($"Erfolgreich {goproResult.SuccessCount} GoPro-Dateien umbenannt!", Severity.Success);
+            }
             _goproPlan.Clear();
         }
         catch (Exception ex)

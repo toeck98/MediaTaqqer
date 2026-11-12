@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using MediaTaqqer.Models;
 
 namespace MediaTaqqer.Services;
 
@@ -56,7 +57,7 @@ public partial class GoProRenameService
         return result;
     }
 
-    public async Task<int> ExecuteGoProRenameAsync(
+    public async Task<BatchResult> ExecuteGoProRenameAsync(
         IEnumerable<GoProRenameItem> items,
         IProgress<int>? progress = null,
         CancellationToken ct = default)
@@ -64,7 +65,7 @@ public partial class GoProRenameService
         return await Task.Run(() =>
         {
             var list = items.ToList();
-            int count = 0;
+            var result = new BatchResult();
             for (int i = 0; i < list.Count; i++)
             {
                 if (ct.IsCancellationRequested) break;
@@ -72,20 +73,25 @@ public partial class GoProRenameService
 
                 try
                 {
-                    if (File.Exists(item.OriginalPath) && !item.OriginalPath.Equals(item.NewPath, StringComparison.OrdinalIgnoreCase))
+                    if (!File.Exists(item.OriginalPath))
                     {
+                        result.Errors.Add((item.OriginalPath, "Quelldatei existiert nicht mehr."));
+                    }
+                    else if (!item.OriginalPath.Equals(item.NewPath, StringComparison.OrdinalIgnoreCase))
+                    {
+                        // File.Move überschreibt nie: existiert das Ziel bereits, wird eine IOException gemeldet.
                         File.Move(item.OriginalPath, item.NewPath);
-                        count++;
+                        result.SuccessCount++;
                     }
                 }
-                catch
+                catch (Exception ex)
                 {
-                    // Fehler abfangen
+                    result.Errors.Add((item.OriginalPath, ex.Message));
                 }
 
                 progress?.Report((int)((double)(i + 1) / list.Count * 100));
             }
-            return count;
+            return result;
         }, ct);
     }
 }
