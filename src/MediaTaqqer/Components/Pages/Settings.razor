@@ -122,8 +122,11 @@ else
                 <MudCardContent>
                     <MudStack Spacing="3">
                         <MudTextField @bind-Value="_settings.JellyfinNamingPattern"
-                                      Label="Namensmuster für Serien"
-                                      HelperText="{Series} S{Season}E{Episode} {Title}"
+                                      Label="Namensmuster für Serien und Dokus"
+                                      HelperText="@($"{NamingPatternFormatter.PlaceholderHelp} Standard: {SeriesProfile.DefaultNamingPattern}")"
+                                      Error="@(!IsNamingPatternValid)"
+                                      ErrorText="@NamingPatternError"
+                                      Immediate="true"
                                       Variant="Variant.Outlined" />
 
                         <MudSelect @bind-Value="_settings.DefaultFileExtension"
@@ -222,10 +225,27 @@ else
         }
     }
 
+    private bool IsNamingPatternValid => NamingPatternFormatter.TryValidate(_settings?.JellyfinNamingPattern, out _);
+
+    private string? NamingPatternError
+    {
+        get
+        {
+            NamingPatternFormatter.TryValidate(_settings?.JellyfinNamingPattern, out var error);
+            return error;
+        }
+    }
+
     private async Task SaveSettings()
     {
         if (_settings != null)
         {
+            if (!IsNamingPatternValid)
+            {
+                Snackbar.Add($"Namensmuster ungültig: {NamingPatternError}", Severity.Error);
+                return;
+            }
+
             try
             {
                 await SettingsService.SaveSettingsAsync(_settings);

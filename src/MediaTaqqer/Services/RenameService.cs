@@ -35,7 +35,15 @@ public partial class RenameService
         var jobs = new List<RenameJob>();
         var targetPathsSeen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        int count = Math.Max(files.Count, episodes.Count);
+        // Namensmuster für Serien/Dokus; leer = Jellyfin-Standard. Filme verwenden immer 'Titel (Jahr)'.
+        var pattern = string.IsNullOrWhiteSpace(profile.NamingPattern)
+            ? SeriesProfile.DefaultNamingPattern
+            : profile.NamingPattern;
+        string? patternError = null;
+        if (profile.Type != MediaType.Film)
+        {
+            NamingPatternFormatter.TryValidate(pattern, out patternError);
+        }
 
         for (int i = 0; i < files.Count; i++)
         {
@@ -72,17 +80,37 @@ public partial class RenameService
                 }
                 else
                 {
-                    // Serien & Dokus nach Jellyfin Konvention:
-                    // SeriesName S01E01 Title.ext
-                    var epPadding = profile.EpisodeNumberPadding;
-                    var epFormatted = episode.IsDoubleEpisode
-                        ? $"E{episode.EpisodeNumber.ToString(new string('0', epPadding))}-E{episode.SecondEpisodeNumber!.Value.ToString(new string('0', epPadding))}"
-                        : $"E{episode.EpisodeNumber.ToString(new string('0', epPadding))}";
+                    // Ein ungültiges Muster darf nie zu "irgendwelchen" Dateinamen führen: Job nicht ausführbar (Warning)
+                    if (patternError != null)
+                    {
+                        job.Status = RenameStatus.Warning;
+                        job.NewFileName = file.FileName;
+                        job.Message = $"Ungültiges Namensmuster: {patternError}";
+                        jobs.Add(job);
+                        continue;
+                    }
 
-                    var seasonFormatted = $"S{profile.SeasonNumber:D2}";
-                    var titlePart = string.IsNullOrWhiteSpace(episode.Title) ? string.Empty : $" {episode.Title}";
+                    // Serien & Dokus: konfigurierbares Muster, Standard = Jellyfin-Konvention
+                    // 'SeriesName S01E01 Title.ext' (siehe NamingPatternFormatter)
+                    var baseName = NamingPatternFormatter.Format(pattern, new NamingValues(
+                        SeriesName: profile.SeriesName,
+                        Season: profile.SeasonNumber,
+                        Episode: episode.EpisodeNumber,
+                        SecondEpisode: episode.IsDoubleEpisode ? episode.SecondEpisodeNumber : null,
+                        Title: episode.Title,
+                        Year: profile.Year,
+                        EpisodePadding: profile.EpisodeNumberPadding));
 
-                    newName = $"{profile.SeriesName} {seasonFormatted}{epFormatted}{titlePart}{file.Extension}";
+                    if (string.IsNullOrWhiteSpace(baseName))
+                    {
+                        job.Status = RenameStatus.Warning;
+                        job.NewFileName = file.FileName;
+                        job.Message = "Das Namensmuster ergibt für diese Datei einen leeren Dateinamen.";
+                        jobs.Add(job);
+                        continue;
+                    }
+
+                    newName = baseName + file.Extension;
                 }
 
                 if (profile.ReplaceUmlauts)
@@ -210,7 +238,8 @@ public partial class RenameService
             // Zielverzeichnis anlegen falls noch nicht existent
             if (!Directory.Exists(job.TargetDirectory))
             {
-                Directory.CreateDirectory(job.TargetDirectory);
+                // Neu angelegte Ordner merken: ein späteres Undo räumt genau diese wieder auf
+                FileMoveHelper.CreateDirectoryTracked(job.TargetDirectory, result.CreatedDirectories);
             }
 
             // Hauptvideodatei umbenennen / verschieben. Exakt identische Pfade sind nichts zu tun;
@@ -361,6 +390,9 @@ public class RenameExecutionResult
 
     /// <summary>True, wenn der Vorgang über das CancellationToken vorzeitig beendet wurde (Teilergebnis).</summary>
     public bool WasCancelled { get; set; }
+
+    /// <summary>Verzeichnisse (z. B. 'Season 01'), die der Vorgang neu angelegt hat - für das Undo.</summary>
+    public List<string> CreatedDirectories { get; set; } = [];
     public List<(string OldPath, string NewPath)> SuccessfulRenames { get; set; } = [];
     public List<(string File, string Error)> Errors { get; set; } = [];
 }
