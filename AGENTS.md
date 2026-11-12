@@ -132,7 +132,7 @@ Dieser Abschnitt definiert die projektspezifischen Vorgaben für **MediaTaqqer**
 
 | Komponente | Technologie | Vorgabe |
 |---|---|---|
-| **Laufzeitumgebung** | .NET 9 | C# 13 Sprachfeatures |
+| **Laufzeitumgebung** | .NET 10 | C# 13/14 Sprachfeatures |
 | **App-Typ** | Blazor Server | Interactive Server Rendering |
 | **UI-Framework** | MudBlazor | Dark Mode als Standard |
 | **Zielsystem** | Windows | Robuste Pfadbehandlung (Backslashes, Leerzeichen, Sonderzeichen) |
