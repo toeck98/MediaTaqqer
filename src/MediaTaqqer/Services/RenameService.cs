@@ -90,9 +90,9 @@ public partial class RenameService
                 foreach (var companion in file.CompanionFiles)
                 {
                     var compFileName = Path.GetFileName(companion.Replace('\\', '/'));
-                    var compSuffix = compFileName.StartsWith(oldBaseName, StringComparison.OrdinalIgnoreCase)
-                        ? compFileName[oldBaseName.Length..]
-                        : Path.GetExtension(compFileName);
+                    // Nur bei exakter Zugehörigkeit (Trennzeichen/Ende nach dem Basisnamen) den Suffix übernehmen,
+                    // sonst nur die Endung - verhindert z. B. 'NeuerName0.srt' aus 'Episode 10.srt'.
+                    var compSuffix = SidecarMatcher.GetSuffix(oldBaseName, compFileName);
 
                     var newCompName = $"{newBaseName}{compSuffix}";
                     job.CompanionRenames.Add(new CompanionRenameItem
