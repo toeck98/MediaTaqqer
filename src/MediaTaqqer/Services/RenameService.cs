@@ -5,16 +5,26 @@ namespace MediaTaqqer.Services;
 
 public partial class RenameService
 {
+    // Wortgrenzen per Lookaround statt \b: '_' zählt bei \b als Wortzeichen, sodass Tags in
+    // 'Show_1080p_x264' nicht erkannt würden. Hier begrenzen nur Buchstaben/Ziffern ein Tag,
+    // dadurch bleiben Titel wie 'Warehouse 13' oder '1923' unangetastet ('x264' trifft nicht 'Box2640').
     private static readonly Regex SceneTagsRegex = new(
-        @"\b(1080p|720p|2160p|4k|uhd|bluray|blu-ray|bdrip|web-dl|webrip|web|hdtv|x264|x265|hevc|avc|h264|h265|10bit|remux|aac|dts|ac3|eac3|ddp?5\.1|truehd|atmos|dl|german|dubbed|synced|proper|repack|rerip)\b",
+        @"(?<![A-Za-z0-9])(1080p|720p|480p|2160p|4k|uhd|bluray|blu-ray|bdrip|web-dl|webdl|webrip|web|hdtv|x264|x265|h\.264|h\.265|hevc|avc|h264|h265|10bit|remux|aac|dts|ac3|eac3|ddp?[257]\.[01]|truehd|atmos|dl|german|dubbed|synced|proper|repack|rerip)(?![A-Za-z0-9])",
         RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
     private static readonly Regex ReleaseGroupRegex = new(
         @"-[a-zA-Z0-9_]+$",
         RegexOptions.Compiled);
 
+    private static readonly Regex MultipleWhitespaceRegex = new(@"\s+", RegexOptions.Compiled);
+
+    // Unterstützte Muster (Doppelfolgen jeweils mit zweiter Episode):
+    //   S01E02, S01E02E03, S01E02-E03, S01E02-03  und  1x02, 1x02-03
+    // Lookarounds verhindern Fehltreffer: '1920x1080' (Auflösung) ist keine Episode 'x',
+    // 'S01E01-720p' / 'S01E01-1080p' machen 720/1080 nicht zur zweiten Episode.
     private static readonly Regex SeasonEpisodeRegex = new(
-        @"[sS](\d{1,2})[eE](\d{1,3})(?:-[eE]?(\d{1,3}))?|(\d{1,2})x(\d{1,3})",
+        @"(?<![A-Za-z0-9])[sS](?<s>\d{1,2})[eE](?<e>\d{1,3})(?:(?:-[eE]?|[eE])(?<e2>\d{1,3})(?![\dpPiI]))?" +
+        @"|(?<!\d)(?<s2>\d{1,2})x(?<e3>\d{1,3})(?:-(?<e4>\d{1,3})(?![\dpPiI]))?(?!\d)",
         RegexOptions.Compiled);
 
     public List<RenameJob> GeneratePreview(
@@ -104,20 +114,34 @@ public partial class RenameService
 
                 // Status prüfen
                 var fullNewPath = Path.Combine(targetDir, newName);
+
+                // Dieselbe Datei, wenn Verzeichnis und Name ohne Beachtung der Groß-/Kleinschreibung gleich sind.
+                // Ein reiner Case-Change ('show.mkv' -> 'Show.mkv') ist daher weder ein Konflikt
+                // (die "Zieldatei" ist die Quelldatei selbst) noch "unverändert".
+                var sameDirectory = targetDir.Equals(file.DirectoryPath, StringComparison.OrdinalIgnoreCase);
+                var sameNameIgnoringCase = newName.Equals(file.FileName, StringComparison.OrdinalIgnoreCase);
+                var sameNameExactly = newName.Equals(file.FileName, StringComparison.Ordinal);
+                var targetIsSourceFile = sameDirectory && sameNameIgnoringCase;
+
                 if (targetPathsSeen.Contains(fullNewPath))
                 {
                     job.Status = RenameStatus.Conflict;
                     job.Message = "Namenskonflikt: Mehrere Dateien erhalten denselben Namen!";
                 }
-                else if (File.Exists(fullNewPath) && !fullNewPath.Equals(file.FullPath, StringComparison.OrdinalIgnoreCase))
+                else if (!targetIsSourceFile && File.Exists(fullNewPath))
                 {
                     job.Status = RenameStatus.Conflict;
                     job.Message = "Zieldatei existiert bereits auf dem Datenträger!";
                 }
-                else if (newName.Equals(file.FileName, StringComparison.OrdinalIgnoreCase) && targetDir.Equals(file.DirectoryPath, StringComparison.OrdinalIgnoreCase))
+                else if (sameDirectory && sameNameExactly)
                 {
                     job.Status = RenameStatus.Warning;
                     job.Message = "Dateiname und Zielpfad sind unverändert.";
+                }
+                else if (targetIsSourceFile)
+                {
+                    job.Status = RenameStatus.Ok;
+                    job.Message = "Nur Groß-/Kleinschreibung ändert sich (zweistufige Umbenennung).";
                 }
                 else
                 {
@@ -161,19 +185,20 @@ public partial class RenameService
                     Directory.CreateDirectory(job.TargetDirectory);
                 }
 
-                // Hauptvideodatei umbenennen / verschieben
-                if (!job.OriginalFullPath.Equals(job.NewFullPath, StringComparison.OrdinalIgnoreCase))
+                // Hauptvideodatei umbenennen / verschieben. Exakt identische Pfade sind nichts zu tun;
+                // reine Groß-/Kleinschreibungs-Änderungen übernimmt FileMoveHelper zweistufig.
+                if (!job.OriginalFullPath.Equals(job.NewFullPath, StringComparison.Ordinal))
                 {
-                    File.Move(job.OriginalFullPath, job.NewFullPath);
+                    FileMoveHelper.MoveFile(job.OriginalFullPath, job.NewFullPath);
                     result.SuccessfulRenames.Add((job.OriginalFullPath, job.NewFullPath));
                 }
 
                 // Sidecar-Dateien umbenennen
                 foreach (var sidecar in job.CompanionRenames)
                 {
-                    if (File.Exists(sidecar.OriginalPath) && !sidecar.OriginalPath.Equals(sidecar.NewPath, StringComparison.OrdinalIgnoreCase))
+                    if (File.Exists(sidecar.OriginalPath) && !sidecar.OriginalPath.Equals(sidecar.NewPath, StringComparison.Ordinal))
                     {
-                        File.Move(sidecar.OriginalPath, sidecar.NewPath);
+                        FileMoveHelper.MoveFile(sidecar.OriginalPath, sidecar.NewPath);
                         result.SuccessfulRenames.Add((sidecar.OriginalPath, sidecar.NewPath));
                     }
                 }
@@ -217,29 +242,46 @@ public partial class RenameService
         var match = SeasonEpisodeRegex.Match(withoutExt);
         if (match.Success)
         {
-            if (match.Groups[1].Success)
+            string secondGroup;
+            if (match.Groups["s"].Success)
             {
-                info.Season = int.Parse(match.Groups[1].Value);
-                info.Episode = int.Parse(match.Groups[2].Value);
+                info.Season = int.Parse(match.Groups["s"].Value);
+                info.Episode = int.Parse(match.Groups["e"].Value);
+                secondGroup = "e2";
             }
-            else if (match.Groups[4].Success)
+            else
             {
-                info.Season = int.Parse(match.Groups[4].Value);
-                info.Episode = int.Parse(match.Groups[5].Value);
+                info.Season = int.Parse(match.Groups["s2"].Value);
+                info.Episode = int.Parse(match.Groups["e3"].Value);
+                secondGroup = "e4";
+            }
+
+            // Doppelfolge: nur wenn die zweite Nummer wirklich größer als die erste ist
+            if (match.Groups[secondGroup].Success
+                && int.Parse(match.Groups[secondGroup].Value) > info.Episode)
+            {
+                info.SecondEpisode = int.Parse(match.Groups[secondGroup].Value);
             }
 
             // Serienname ist üblicherweise der Teil VOR dem S01E01
             var titlePart = withoutExt[..match.Index].Trim('.', ' ', '_', '-');
             titlePart = titlePart.Replace('.', ' ').Replace('_', ' ');
-            info.CleanTitle = titlePart;
+            info.CleanTitle = MultipleWhitespaceRegex.Replace(titlePart, " ").Trim();
         }
         else
         {
             // Keine explizite S01E01 gefunden -> Tags säubern
             var cleaned = SceneTagsRegex.Replace(withoutExt, " ");
-            cleaned = ReleaseGroupRegex.Replace(cleaned, "");
-            cleaned = cleaned.Replace('.', ' ').Replace('_', ' ').Trim();
-            info.CleanTitle = cleaned;
+
+            // Release-Gruppe ('-GROUP') nur entfernen, wenn Scene-Tags gefunden wurden;
+            // sonst würde bei 'Spider-Man' oder 'Warehouse-13' ein Teil des Titels abgeschnitten.
+            if (SceneTagsRegex.IsMatch(withoutExt))
+            {
+                cleaned = ReleaseGroupRegex.Replace(cleaned.TrimEnd(), "");
+            }
+
+            cleaned = cleaned.Replace('.', ' ').Replace('_', ' ');
+            info.CleanTitle = MultipleWhitespaceRegex.Replace(cleaned, " ").Trim();
         }
 
         return info;
@@ -286,6 +328,9 @@ public class ParsedSceneInfo
     public string CleanTitle { get; set; } = string.Empty;
     public int? Season { get; set; }
     public int? Episode { get; set; }
+
+    /// <summary>Zweite Episodennummer bei Doppelfolgen (z. B. 2 bei S01E01E02), sonst null.</summary>
+    public int? SecondEpisode { get; set; }
 }
 
 public class RenameExecutionResult

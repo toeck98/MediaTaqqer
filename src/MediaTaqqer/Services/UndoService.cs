@@ -77,7 +77,7 @@ public class UndoService
                             Directory.CreateDirectory(targetDir);
                         }
 
-                        File.Move(originalTarget, originalSource);
+                        FileMoveHelper.MoveFile(originalTarget, originalSource);
                         result.RestoredCount++;
                     }
                     else if (Directory.Exists(originalTarget))
@@ -140,7 +140,7 @@ public class UndoService
                             Directory.CreateDirectory(targetDir);
                         }
 
-                        File.Move(originalSource, originalTarget);
+                        FileMoveHelper.MoveFile(originalSource, originalTarget);
                         result.RestoredCount++;
                     }
                     else if (Directory.Exists(originalSource))
