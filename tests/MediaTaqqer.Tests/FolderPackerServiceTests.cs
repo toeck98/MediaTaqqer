@@ -32,15 +32,15 @@ public class FolderPackerServiceTests
         Assert.Equal(3, plan.Count);
 
         // Hauptfilm
-        Assert.Equal(@"C:\Movies\Inception (2010)\Inception (2010).mkv", plan[0].DestinationPath);
+        Assert.Equal(Path.Combine(@"C:\Movies", "Inception (2010)", "Inception (2010).mkv"), plan[0].DestinationPath);
         Assert.True(plan[0].IsVideo);
 
         // Untertitel
-        Assert.Equal(@"C:\Movies\Inception (2010)\Inception (2010).ger.forced.srt", plan[1].DestinationPath);
+        Assert.Equal(Path.Combine(@"C:\Movies", "Inception (2010)", "Inception (2010).ger.forced.srt"), plan[1].DestinationPath);
         Assert.False(plan[1].IsVideo);
 
         // NFO
-        Assert.Equal(@"C:\Movies\Inception (2010)\Inception (2010).nfo", plan[2].DestinationPath);
+        Assert.Equal(Path.Combine(@"C:\Movies", "Inception (2010)", "Inception (2010).nfo"), plan[2].DestinationPath);
         Assert.False(plan[2].IsVideo);
     }
 

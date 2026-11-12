@@ -92,7 +92,7 @@ public class FolderPackerService
             // Sidecars ebenfalls in den neuen Film-Unterordner
             foreach (var sidecar in movie.CompanionFiles)
             {
-                var sidecarName = Path.GetFileName(sidecar);
+                var sidecarName = Path.GetFileName(sidecar.Replace('\\', '/'));
                 var sidecarInfo = new FileInfo(sidecar);
                 plan.Add(new PackerPlanItem
                 {
