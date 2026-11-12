@@ -216,7 +216,8 @@ public class FolderPackerService
                         var targetDir = Path.GetDirectoryName(item.DestinationPath);
                         if (!string.IsNullOrEmpty(targetDir) && !Directory.Exists(targetDir))
                         {
-                            Directory.CreateDirectory(targetDir);
+                            // Neu angelegte Ordner (z. B. trash, Film-Unterordner) merken: Undo räumt genau diese wieder auf
+                            FileMoveHelper.CreateDirectoryTracked(targetDir, result.CreatedDirectories);
                         }
 
                         if (!item.SourcePath.Equals(item.DestinationPath, StringComparison.OrdinalIgnoreCase))
@@ -319,5 +320,8 @@ public class PackerExecutionResult
     /// <summary>True, wenn der Vorgang über das CancellationToken vorzeitig beendet wurde (Teilergebnis).</summary>
     public bool WasCancelled { get; set; }
     public List<(string Source, string Destination)> MovedFiles { get; set; } = [];
+
+    /// <summary>Verzeichnisse, die der Vorgang neu angelegt hat - für das Undo.</summary>
+    public List<string> CreatedDirectories { get; set; } = [];
     public List<(string Source, string Error)> Errors { get; set; } = [];
 }

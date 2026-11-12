@@ -63,7 +63,7 @@ public partial class GoProRenameService
         return result;
     }
 
-    public async Task<BatchResult> ExecuteGoProRenameAsync(
+    public async Task<GoProRenameResult> ExecuteGoProRenameAsync(
         IEnumerable<GoProRenameItem> items,
         IProgress<int>? progress = null,
         CancellationToken ct = default)
@@ -71,7 +71,7 @@ public partial class GoProRenameService
         return await Task.Run(() =>
         {
             var list = items.ToList();
-            var result = new BatchResult();
+            var result = new GoProRenameResult();
             for (int i = 0; i < list.Count; i++)
             {
                 if (ct.IsCancellationRequested) break;
@@ -87,6 +87,7 @@ public partial class GoProRenameService
                     {
                         // File.Move überschreibt nie: existiert das Ziel bereits, wird eine IOException gemeldet.
                         File.Move(item.OriginalPath, item.NewPath);
+                        result.RenamedFiles.Add((item.OriginalPath, item.NewPath));
                         result.SuccessCount++;
                     }
                 }
@@ -100,6 +101,13 @@ public partial class GoProRenameService
             return result;
         }, ct);
     }
+}
+
+/// <summary>Ergebnis des GoPro-Renames inkl. der tatsächlich umbenannten Dateien (für das Undo).</summary>
+public class GoProRenameResult : BatchResult
+{
+    /// <summary>(ursprünglicher Pfad, neuer Pfad) je erfolgreich umbenannter Datei.</summary>
+    public List<(string OldPath, string NewPath)> RenamedFiles { get; set; } = [];
 }
 
 public class GoProRenameItem

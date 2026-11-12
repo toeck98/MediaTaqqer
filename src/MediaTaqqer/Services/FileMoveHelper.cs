@@ -20,6 +20,30 @@ public static class FileMoveHelper
     }
 
     /// <summary>
+    /// Legt <paramref name="path"/> samt fehlender Elternverzeichnisse an und meldet exakt die Verzeichnisse,
+    /// die dabei NEU entstanden sind (äußerstes zuerst) - bereits vorhandene Ordner werden nicht gemeldet.
+    /// Damit kann ein Undo gezielt nur das wieder entfernen, was die Operation selbst angelegt hat.
+    /// </summary>
+    public static void CreateDirectoryTracked(string path, ICollection<string> createdDirectories)
+    {
+        var missing = new Stack<string>();
+        var current = Path.TrimEndingDirectorySeparator(path);
+        while (!string.IsNullOrEmpty(current) && !Directory.Exists(current))
+        {
+            missing.Push(current);
+            current = Path.GetDirectoryName(current);
+        }
+
+        Directory.CreateDirectory(path);
+
+        // Stack liefert LIFO: zuletzt hinzugefügt (= äußerstes fehlendes Verzeichnis) zuerst
+        foreach (var directory in missing)
+        {
+            createdDirectories.Add(directory);
+        }
+    }
+
+    /// <summary>
     /// Verschiebt <paramref name="source"/> nach <paramref name="destination"/>.
     /// Bei einer reinen Groß-/Kleinschreibungs-Änderung erfolgt die Umbenennung zweistufig über einen
     /// temporären Zwischennamen; scheitert der zweite Schritt, wird der Originalname wiederhergestellt.

@@ -3,6 +3,7 @@
 @inject FolderPackerService PackerService
 @inject FileService FileService
 @inject SettingsService SettingsService
+@inject UndoService UndoService
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
 
@@ -487,6 +488,7 @@
         try
         {
             var res = await PackerService.ExecutePackingAsync(_consolidationPlan, _deleteEmptySourceFolders, progress, _processCts.Token);
+            RecordUndo(res, "Staffelordner packen");
             ShowPackingResult(res, $"{res.SuccessCount} Dateien erfolgreich in den Staffelordner gepackt!");
 
             if (res.WasCancelled)
@@ -519,6 +521,17 @@
     private void CancelOperation()
     {
         _processCts?.Cancel();
+    }
+
+    /// <summary>
+    /// Hält die tatsächlich verschobenen Dateien (auch bei Teilergebnis/Abbruch) im Undo-Verlauf fest.
+    /// Rückgängig machen geht über die Undo-Schaltfläche der AppBar.
+    /// </summary>
+    private void RecordUndo(PackerExecutionResult res, string description)
+    {
+        if (res.MovedFiles.Count == 0) return;
+
+        UndoService.RecordOperation($"{description} ({res.MovedFiles.Count} Dateien)", res.MovedFiles, res.CreatedDirectories);
     }
 
     private void ShowPackingResult(PackerExecutionResult res, string successMessage)
@@ -601,6 +614,7 @@
         try
         {
             var res = await PackerService.ExecutePackingAsync(_moviePackingPlan, deleteEmptySourceFolders: false, progress, _processCts.Token);
+            RecordUndo(res, "Filme in Einzelordner packen");
             ShowPackingResult(res, $"{res.SuccessCount} Dateien in Jellyfin-Einzelordner einsortiert!");
 
             if (res.WasCancelled)

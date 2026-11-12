@@ -2,6 +2,7 @@
 @inject GoProRenameService GoProService
 @inject SettingsService SettingsService
 @inject FileService FileService
+@inject UndoService UndoService
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
 @using System.Diagnostics
@@ -180,6 +181,13 @@
         try
         {
             var goproResult = await GoProService.ExecuteGoProRenameAsync(_goproPlan);
+
+            // Erfolgte Umbenennungen im Undo-Verlauf festhalten (Rückgängig über die AppBar)
+            if (goproResult.RenamedFiles.Count > 0)
+            {
+                UndoService.RecordOperation($"GoPro-Umbenennung ({goproResult.RenamedFiles.Count} Dateien)", goproResult.RenamedFiles);
+            }
+
             if (goproResult.HasErrors)
             {
                 Snackbar.Add($"{goproResult.SuccessCount} GoPro-Dateien umbenannt, {goproResult.Errors.Count} Fehler: {goproResult.FormatErrorSummary()}", Severity.Warning);
