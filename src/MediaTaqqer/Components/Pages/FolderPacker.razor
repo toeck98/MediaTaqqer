@@ -446,7 +446,13 @@
 
     private void PlanConsolidation()
     {
-        _consolidationPlan = PackerService.PlanConsolidation(_sourceFolders, _destinationFolder, _moveNonVideosToTrash);
+        var planErrors = new List<string>();
+        _consolidationPlan = PackerService.PlanConsolidation(_sourceFolders, _destinationFolder, _moveNonVideosToTrash, planErrors);
+        if (planErrors.Any())
+        {
+            Snackbar.Add($"{planErrors.Count} Ordner konnten nicht gelesen werden: {string.Join(" | ", planErrors.Take(3))}", Severity.Warning);
+        }
+
         if (!_consolidationPlan.Any())
         {
             Snackbar.Add("In den Quellordnern wurden keine Dateien gefunden.", Severity.Warning);
@@ -470,7 +476,15 @@
         try
         {
             var res = await PackerService.ExecutePackingAsync(_consolidationPlan, _deleteEmptySourceFolders, progress);
-            Snackbar.Add($"{res.SuccessCount} Dateien erfolgreich in den Staffelordner gepackt!", Severity.Success);
+            if (res.Errors.Any())
+            {
+                Snackbar.Add($"{res.SuccessCount} Dateien gepackt, {res.Errors.Count} Fehler: {string.Join(" | ", res.Errors.Take(3).Select(e => $"{Path.GetFileName(e.Source)}: {e.Error}"))}", Severity.Warning);
+            }
+            else
+            {
+                Snackbar.Add($"{res.SuccessCount} Dateien erfolgreich in den Staffelordner gepackt!", Severity.Success);
+            }
+
             _consolidationPlan.Clear();
             _sourceFolders.Clear();
         }
@@ -535,7 +549,15 @@
         try
         {
             var res = await PackerService.ExecutePackingAsync(_moviePackingPlan, deleteEmptySourceFolders: false, progress);
-            Snackbar.Add($"{res.SuccessCount} Dateien in Jellyfin-Einzelordner einsortiert!", Severity.Success);
+            if (res.Errors.Any())
+            {
+                Snackbar.Add($"{res.SuccessCount} Dateien einsortiert, {res.Errors.Count} Fehler: {string.Join(" | ", res.Errors.Take(3).Select(e => $"{Path.GetFileName(e.Source)}: {e.Error}"))}", Severity.Warning);
+            }
+            else
+            {
+                Snackbar.Add($"{res.SuccessCount} Dateien in Jellyfin-Einzelordner einsortiert!", Severity.Success);
+            }
+
             _moviePackingPlan.Clear();
         }
         catch (Exception ex)
