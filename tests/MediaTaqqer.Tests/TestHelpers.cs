@@ -25,6 +25,30 @@ public sealed class FakeProcessRunner : IProcessRunner
     }
 }
 
+/// <summary>
+/// Ersetzt <see cref="IHttpClientFactory"/> in Tests: liefert HttpClients, die nie ins Netz gehen,
+/// sondern über <see cref="Responder"/> beantwortet werden, und merkt sich die angeforderten Client-Namen.
+/// </summary>
+public sealed class StubHttpClientFactory : IHttpClientFactory
+{
+    public List<string> RequestedNames { get; } = [];
+
+    public Func<HttpRequestMessage, HttpResponseMessage> Responder { get; set; } =
+        _ => new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content = new StringContent(string.Empty) };
+
+    public HttpClient CreateClient(string name)
+    {
+        RequestedNames.Add(name);
+        return new HttpClient(new StubHandler(this), disposeHandler: true);
+    }
+
+    private sealed class StubHandler(StubHttpClientFactory owner) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => Task.FromResult(owner.Responder(request));
+    }
+}
+
 /// <summary>Legt ein eindeutiges temporäres Verzeichnis an und löscht es beim Dispose.</summary>
 public sealed class TempDirectory : IDisposable
 {

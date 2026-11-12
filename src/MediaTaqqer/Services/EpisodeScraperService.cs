@@ -7,10 +7,23 @@ namespace MediaTaqqer.Services;
 
 public partial class EpisodeScraperService
 {
+    /// <summary>
+    /// Name des benannten HttpClients für wunschliste.de. Primary-Handler (Dekomprimierung) und User-Agent
+    /// werden in <c>Program.cs</c> konfiguriert, damit der Scraper keine eigenen Clients/Handler anlegt.
+    /// </summary>
+    public const string HttpClientName = "wunschliste";
+
     private static readonly char[] InvalidFileNameChars = Path.GetInvalidFileNameChars()
         .Concat(['~', '#', '%', '&', '*', '{', '}', ':', '<', '>', '?', '/', '\\', '|', '"'])
         .Distinct()
         .ToArray();
+
+    private readonly IHttpClientFactory _httpClientFactory;
+
+    public EpisodeScraperService(IHttpClientFactory httpClientFactory)
+    {
+        _httpClientFactory = httpClientFactory;
+    }
 
     public async Task<List<Episode>> ScrapeWunschlisteAsync(string url, CancellationToken ct = default)
     {
@@ -18,13 +31,9 @@ public partial class EpisodeScraperService
             throw new ArgumentException("Die URL darf nicht leer sein.", nameof(url));
 
         var uri = new Uri(url);
-        var handler = new HttpClientHandler
-        {
-            AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
-        };
 
-        using var client = new HttpClient(handler);
-        client.DefaultRequestHeaders.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+        // Der Client gehört der Factory (gepoolte Handler, DNS-Refresh): nicht selbst disposen/neu erzeugen.
+        var client = _httpClientFactory.CreateClient(HttpClientName);
 
         var html = await client.GetStringAsync(uri, ct);
         return ParseWunschlisteHtml(html);

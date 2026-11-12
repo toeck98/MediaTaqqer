@@ -1,3 +1,4 @@
+using System.Net;
 using MediaTaqqer.Components;
 using MediaTaqqer.Services;
 using MudBlazor.Services;
@@ -9,6 +10,19 @@ builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
 builder.Services.AddMudServices();
+builder.Services.AddHttpClient();
+
+// Benannter Client für den wunschliste.de-Scraper (Dekomprimierung, Browser-User-Agent, Timeout)
+builder.Services.AddHttpClient(EpisodeScraperService.HttpClientName, client =>
+    {
+        client.DefaultRequestHeaders.UserAgent.ParseAdd(
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+        client.Timeout = TimeSpan.FromSeconds(30);
+    })
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+    {
+        AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
+    });
 builder.Services.AddSingleton<SettingsService>();
 builder.Services.AddSingleton<FileService>();
 builder.Services.AddSingleton<EpisodeScraperService>();
