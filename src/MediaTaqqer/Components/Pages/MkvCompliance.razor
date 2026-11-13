@@ -331,8 +331,15 @@ else if (_scanResult != null)
 
         try
         {
-            int fixedCount = await ComplianceService.AutoFixAsync(_scanResult.Results, progress);
-            Snackbar.Add($"{fixedCount} MKV-Dateien erfolgreich auf Jellyfin-Standard korrigiert!", Severity.Success);
+            var fixResult = await ComplianceService.AutoFixAsync(_scanResult.Results, progress);
+            if (fixResult.HasErrors)
+            {
+                Snackbar.Add($"{fixResult.SuccessCount} MKV-Dateien korrigiert, {fixResult.Errors.Count} fehlgeschlagen: {fixResult.FormatErrorSummary()}", Severity.Warning);
+            }
+            else
+            {
+                Snackbar.Add($"{fixResult.SuccessCount} MKV-Dateien erfolgreich auf Jellyfin-Standard korrigiert!", Severity.Success);
+            }
 
             // Re-Scan um aktuelle Konformität zu bestätigen
             await StartScan();

@@ -1,4 +1,6 @@
 using MediaTaqqer.Models;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MediaTaqqer.Services;
 
@@ -6,11 +8,16 @@ public class MkvComplianceService
 {
     private readonly MkvToolService _mkvTool;
     private readonly FileService _fileService;
+    private readonly ILogger<MkvComplianceService> _logger;
 
-    public MkvComplianceService(MkvToolService mkvTool, FileService fileService)
+    public MkvComplianceService(
+        MkvToolService mkvTool,
+        FileService fileService,
+        ILogger<MkvComplianceService>? logger = null)
     {
         _mkvTool = mkvTool;
         _fileService = fileService;
+        _logger = logger ?? NullLogger<MkvComplianceService>.Instance;
     }
 
     public async Task<ComplianceScanResult> ScanFolderAsync(
@@ -36,8 +43,13 @@ public class MkvComplianceService
                 var fileResult = CheckFile(mkvInfo, rules);
                 scanResult.Results.Add(fileResult);
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                break;
+            }
             catch (Exception ex)
             {
+                _logger.LogWarning(ex, "MKV-Informationen von {File} konnten nicht gelesen werden", file.FullPath);
                 scanResult.Results.Add(new FileComplianceResult
                 {
                     FilePath = file.FullPath,
@@ -95,14 +107,18 @@ public class MkvComplianceService
         return result;
     }
 
-    public async Task<int> AutoFixAsync(
+    /// <summary>
+    /// Behebt alle automatisch behebbaren Verstöße. Fehler einzelner Dateien brechen den Lauf nicht ab,
+    /// sondern werden im Ergebnis gesammelt (und protokolliert); diese Dateien behalten ihre Verstöße.
+    /// </summary>
+    public async Task<BatchResult> AutoFixAsync(
         IEnumerable<FileComplianceResult> files,
         IProgress<int>? progress = null,
         CancellationToken ct = default)
     {
         var targetFiles = files.Where(f => f.Violations.Any(v => v.IsAutoFixable)).ToList();
         int total = targetFiles.Count;
-        int fixedCount = 0;
+        var batch = new BatchResult();
 
         for (int i = 0; i < total; i++)
         {
@@ -122,21 +138,27 @@ public class MkvComplianceService
                 try
                 {
                     await _mkvTool.ApplyBatchEditsAsync(file.FilePath, allFixEdits, ct);
-                    fixedCount++;
+                    batch.SuccessCount++;
 
                     // Entferne behobene Verstöße
                     file.Violations.RemoveAll(v => v.IsAutoFixable);
                 }
-                catch
+                catch (OperationCanceledException) when (ct.IsCancellationRequested)
                 {
-                    // Fehler beim AutoFix dieser Datei ignorieren und mit nächster fortfahren
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    // Mit der nächsten Datei fortfahren, den Fehler aber melden statt ihn zu verschlucken.
+                    _logger.LogError(ex, "Auto-Fix für {File} fehlgeschlagen", file.FilePath);
+                    batch.Errors.Add((file.FilePath, ex.Message));
                 }
             }
 
             progress?.Report((int)((double)(i + 1) / total * 100));
         }
 
-        return fixedCount;
+        return batch;
     }
 
     private static void CheckDefaultAudio(MkvFileInfo info, ComplianceRule rule, FileComplianceResult result)

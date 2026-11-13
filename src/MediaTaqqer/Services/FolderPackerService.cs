@@ -1,46 +1,88 @@
 using MediaTaqqer.Models;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MediaTaqqer.Services;
 
 public class FolderPackerService
 {
-    private readonly FileService _fileService;
+    /// <summary>Name des Ordners (im Zielordner), in den überflüssige Nicht-Video-Dateien verschoben werden.</summary>
+    public const string TrashFolderName = "trash";
 
-    public FolderPackerService(FileService fileService)
+    private static readonly HashSet<string> VideoExtensions = new(
+        [".mkv", ".mp4", ".avi", ".mov", ".m4v", ".wmv", ".ts", ".m2ts", ".webm", ".flv"],
+        StringComparer.OrdinalIgnoreCase);
+
+    private readonly FileService _fileService;
+    private readonly ILogger<FolderPackerService> _logger;
+
+    public FolderPackerService(FileService fileService, ILogger<FolderPackerService>? logger = null)
     {
         _fileService = fileService;
+        _logger = logger ?? NullLogger<FolderPackerService>.Instance;
     }
 
+    /// <summary>
+    /// Plant das flache Zusammenführen aller Videos der Quellordner in den Zielordner.
+    /// <list type="bullet">
+    /// <item>Begleitdateien (Untertitel, .nfo, Thumbnails), deren Name zu einem Video gehört, werden mit dem Video verschoben.</item>
+    /// <item>Untertitel (.srt, .ass, .ssa, .sub, .idx, .sup, .vtt) und .nfo werden NIE nach trash/ verschoben;
+    /// gehören sie zu keinem Video, bleiben sie unangetastet im Quellordner.</item>
+    /// <item>Der trash-Ordner des Ziels und bereits im Zielordner liegende Dateien werden nicht erneut eingeplant.</item>
+    /// </list>
+    /// Nicht lesbare Quellordner werden in <paramref name="errors"/> gemeldet (sofern angegeben).
+    /// </summary>
     public List<PackerPlanItem> PlanConsolidation(
         IEnumerable<string> sourceFolders,
         string destinationFolder,
-        bool moveNonVideosToTrash = true)
+        bool moveNonVideosToTrash = true,
+        ICollection<string>? errors = null)
     {
         var plan = new List<PackerPlanItem>();
         if (string.IsNullOrWhiteSpace(destinationFolder)) return plan;
 
-        var videoExtensions = new HashSet<string>(
-            [".mkv", ".mp4", ".avi", ".mov", ".m4v", ".wmv", ".ts", ".m2ts", ".webm", ".flv"],
-            StringComparer.OrdinalIgnoreCase);
+        var destinationFull = NormalizeDirectory(destinationFolder);
+        var trashFull = NormalizeDirectory(Path.Combine(destinationFolder, TrashFolderName));
 
         foreach (var folder in sourceFolders.Distinct(StringComparer.OrdinalIgnoreCase).Where(Directory.Exists))
         {
             try
             {
-                var files = Directory.GetFiles(folder, "*.*", SearchOption.AllDirectories);
+                var files = EnumerateFilesRecursive(folder)
+                    .Where(f => !IsInsideDirectory(f, trashFull) && !IsDirectlyInDirectory(f, destinationFull))
+                    .ToList();
+
+                // Basisnamen aller Videos dieses Quellordners: Begleitdateien werden daran erkannt.
+                var videoBaseNames = files
+                    .Where(f => VideoExtensions.Contains(Path.GetExtension(f)))
+                    .Select(f => Path.GetFileNameWithoutExtension(f))
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
                 foreach (var file in files)
                 {
                     var fileInfo = new FileInfo(file);
-                    var isVideo = videoExtensions.Contains(fileInfo.Extension);
+                    var isVideo = VideoExtensions.Contains(fileInfo.Extension);
 
                     string targetPath;
                     if (isVideo)
                     {
                         targetPath = Path.Combine(destinationFolder, fileInfo.Name);
                     }
+                    else if (SidecarMatcher.HasSidecarExtension(fileInfo.Name)
+                             && videoBaseNames.Any(b => SidecarMatcher.BelongsTo(b, fileInfo.Name)))
+                    {
+                        // Begleitdatei eines Videos: wandert mit dem Video in den Zielordner
+                        targetPath = Path.Combine(destinationFolder, fileInfo.Name);
+                    }
+                    else if (SidecarMatcher.IsProtectedFile(fileInfo.Name))
+                    {
+                        // Untertitel und .nfo niemals in den Müll: im Ursprungsordner belassen
+                        continue;
+                    }
                     else if (moveNonVideosToTrash)
                     {
-                        targetPath = Path.Combine(destinationFolder, "trash", fileInfo.Name);
+                        targetPath = Path.Combine(destinationFolder, TrashFolderName, fileInfo.Name);
                     }
                     else
                     {
@@ -58,13 +100,43 @@ public class FolderPackerService
                     });
                 }
             }
-            catch
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // Fehler beim Lesen einzelner Ordner abfangen
+                _logger.LogWarning(ex, "Quellordner {Folder} konnte nicht vollständig gelesen werden", folder);
+                errors?.Add($"{folder}: {ex.Message}");
             }
         }
 
         return plan;
+    }
+
+    private static IEnumerable<string> EnumerateFilesRecursive(string folder)
+    {
+        // AttributesToSkip = 0: wie bisher auch versteckte Dateien erfassen;
+        // IgnoreInaccessible: ein gesperrter Unterordner bricht nicht den gesamten Scan ab.
+        return Directory.EnumerateFiles(folder, "*", new EnumerationOptions
+        {
+            RecurseSubdirectories = true,
+            IgnoreInaccessible = true,
+            AttributesToSkip = 0
+        });
+    }
+
+    private static string NormalizeDirectory(string path)
+    {
+        return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+    }
+
+    private static bool IsInsideDirectory(string filePath, string normalizedDirectory)
+    {
+        var fullPath = Path.GetFullPath(filePath);
+        return fullPath.StartsWith(normalizedDirectory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static bool IsDirectlyInDirectory(string filePath, string normalizedDirectory)
+    {
+        var directory = Path.GetDirectoryName(Path.GetFullPath(filePath));
+        return string.Equals(directory, normalizedDirectory, StringComparison.OrdinalIgnoreCase);
     }
 
     public List<PackerPlanItem> PlanMoviePacking(
@@ -128,7 +200,11 @@ public class FolderPackerService
 
                 try
                 {
-                    if (File.Exists(item.SourcePath))
+                    if (!File.Exists(item.SourcePath))
+                    {
+                        result.Errors.Add((item.SourcePath, "Quelldatei existiert nicht mehr."));
+                    }
+                    else
                     {
                         var targetDir = Path.GetDirectoryName(item.DestinationPath);
                         if (!string.IsNullOrEmpty(targetDir) && !Directory.Exists(targetDir))
@@ -150,6 +226,7 @@ public class FolderPackerService
                 }
                 catch (Exception ex)
                 {
+                    _logger.LogWarning(ex, "Datei {File} konnte nicht verschoben werden", item.SourcePath);
                     result.Errors.Add((item.SourcePath, ex.Message));
                 }
 
@@ -169,7 +246,7 @@ public class FolderPackerService
         }, ct);
     }
 
-    private static void TryDeleteEmptyDirectories(string path)
+    private void TryDeleteEmptyDirectories(string path)
     {
         try
         {
@@ -185,9 +262,11 @@ public class FolderPackerService
                 Directory.Delete(path, false);
             }
         }
-        catch
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Berechtigungsfehler beim Löschen ignorieren
+            // Aufräumen ist optional: ein nicht löschbarer Ordner (gesperrt, keine Rechte) bricht nichts ab,
+            // wird aber protokolliert.
+            _logger.LogInformation(ex, "Leerer Ordner {Folder} konnte nicht entfernt werden", path);
         }
     }
 

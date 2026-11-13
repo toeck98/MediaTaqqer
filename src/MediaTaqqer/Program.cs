@@ -13,6 +13,7 @@ builder.Services.AddSingleton<SettingsService>();
 builder.Services.AddSingleton<FileService>();
 builder.Services.AddSingleton<EpisodeScraperService>();
 builder.Services.AddSingleton<RenameService>();
+builder.Services.AddSingleton<IProcessRunner, ProcessRunner>();
 builder.Services.AddSingleton<MkvToolService>();
 builder.Services.AddSingleton<MkvComplianceService>();
 builder.Services.AddSingleton<MetadataService>();

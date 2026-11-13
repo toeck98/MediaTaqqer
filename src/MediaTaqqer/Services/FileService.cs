@@ -5,7 +5,6 @@ namespace MediaTaqqer.Services;
 public class FileService
 {
     private static readonly string[] DefaultVideoExtensions = [".mkv", ".mp4", ".avi", ".mov", ".m4v", ".wmv"];
-    private static readonly string[] SidecarExtensions = [".srt", ".sub", ".idx", ".nfo", "-thumb.jpg", ".jpg", ".png"];
 
     public async Task<List<MediaFile>> ScanDirectoryAsync(
         string directoryPath,
@@ -48,27 +47,6 @@ public class FileService
                         LastWriteTime = file.LastWriteTime
                     };
 
-                    // Finde zugehörige Sidecar-Dateien (.srt, .nfo etc.)
-                    var baseNameWithoutExt = Path.GetFileNameWithoutExtension(file.Name);
-                    try
-                    {
-                        var dir = file.Directory;
-                        if (dir != null)
-                        {
-                            var sidecars = dir.EnumerateFiles($"{baseNameWithoutExt}*.*")
-                                .Where(s => !s.FullName.Equals(file.FullName, StringComparison.OrdinalIgnoreCase))
-                                .Where(s => SidecarExtensions.Any(ext => s.Name.EndsWith(ext, StringComparison.OrdinalIgnoreCase)))
-                                .Select(s => s.FullName)
-                                .ToList();
-
-                            mediaFile.CompanionFiles = sidecars;
-                        }
-                    }
-                    catch
-                    {
-                        // Berechtigungs- oder Lesefehler bei Sidecars ignorieren
-                    }
-
                     result.Add(mediaFile);
                 }
             }
@@ -77,8 +55,62 @@ public class FileService
                 // Verzeichnislesefehler abfangen
             }
 
+            AssignSidecars(result, ct);
+
             return result.OrderBy(f => f.FileName, StringComparer.OrdinalIgnoreCase).ToList();
         }, ct);
+    }
+
+    /// <summary>
+    /// Ordnet Begleitdateien (Untertitel, .nfo, Thumbnails) den gescannten Videos zu.
+    /// Pro Verzeichnis wird nur einmal aufgelistet; eine Begleitdatei gehört dem Video mit dem
+    /// längsten passenden Basisnamen (Trennzeichen-Regel siehe <see cref="SidecarMatcher"/>).
+    /// </summary>
+    private static void AssignSidecars(List<MediaFile> mediaFiles, CancellationToken ct)
+    {
+        var videoPaths = new HashSet<string>(mediaFiles.Select(f => f.FullPath), StringComparer.OrdinalIgnoreCase);
+
+        foreach (var group in mediaFiles.GroupBy(f => f.DirectoryPath, StringComparer.OrdinalIgnoreCase))
+        {
+            if (ct.IsCancellationRequested) return;
+
+            var videos = group
+                .Select(f => (File: f, BaseName: Path.GetFileNameWithoutExtension(f.FileName)))
+                .ToList();
+
+            List<FileInfo> candidates;
+            try
+            {
+                candidates = new DirectoryInfo(group.Key)
+                    .EnumerateFiles()
+                    .Where(c => SidecarMatcher.HasSidecarExtension(c.Name) && !videoPaths.Contains(c.FullName))
+                    .OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Begleitdateien sind optional: ein nicht lesbares Verzeichnis führt nur zu fehlenden Sidecars,
+                // die Videos selbst bleiben nutzbar.
+                continue;
+            }
+
+            foreach (var candidate in candidates)
+            {
+                MediaFile? owner = null;
+                var ownerBaseNameLength = -1;
+
+                foreach (var (video, baseName) in videos)
+                {
+                    if (baseName.Length > ownerBaseNameLength && SidecarMatcher.BelongsTo(baseName, candidate.Name))
+                    {
+                        owner = video;
+                        ownerBaseNameLength = baseName.Length;
+                    }
+                }
+
+                owner?.CompanionFiles.Add(candidate.FullName);
+            }
+        }
     }
 
     public List<DriveInfo> GetLocalDrives()

@@ -268,7 +268,15 @@ else if (!string.IsNullOrEmpty(_selectedFolder))
         try
         {
             var res = await MetadataService.ApplyDatesAsync(_files, start, _sequential, _updateFilesystem, _updateHeaders, progress);
-            Snackbar.Add($"Zeitstempel für {res.SuccessCount} Dateien erfolgreich angewendet!", Severity.Success);
+            if (res.Errors.Any())
+            {
+                var details = string.Join(" | ", res.Errors.Take(3).Select(e => $"{Path.GetFileName(e.File)}: {e.Error}"));
+                Snackbar.Add($"Zeitstempel für {res.SuccessCount} Dateien angewendet, {res.Errors.Count} Fehler: {details}", Severity.Warning);
+            }
+            else
+            {
+                Snackbar.Add($"Zeitstempel für {res.SuccessCount} Dateien erfolgreich angewendet!", Severity.Success);
+            }
             await LoadFiles();
         }
         catch (Exception ex)
@@ -297,8 +305,15 @@ else if (!string.IsNullOrEmpty(_selectedFolder))
 
         try
         {
-            int updated = await MetadataService.SetTitlesFromFileNameAsync(_files, _replaceUmlauts, progress);
-            Snackbar.Add($"Titel-Tags für {updated} Dateien erfolgreich gesetzt!", Severity.Success);
+            var titleResult = await MetadataService.SetTitlesFromFileNameAsync(_files, _replaceUmlauts, progress);
+            if (titleResult.HasErrors)
+            {
+                Snackbar.Add($"Titel-Tags für {titleResult.SuccessCount} Dateien gesetzt, {titleResult.Errors.Count} Fehler: {titleResult.FormatErrorSummary()}", Severity.Warning);
+            }
+            else
+            {
+                Snackbar.Add($"Titel-Tags für {titleResult.SuccessCount} Dateien erfolgreich gesetzt!", Severity.Success);
+            }
             await LoadFiles();
         }
         catch (Exception ex)
@@ -327,8 +342,15 @@ else if (!string.IsNullOrEmpty(_selectedFolder))
 
         try
         {
-            int cleared = await MetadataService.ClearTitlesAsync(_files, progress);
-            Snackbar.Add($"Titel-Tags aus {cleared} Dateien entfernt!", Severity.Info);
+            var clearResult = await MetadataService.ClearTitlesAsync(_files, progress);
+            if (clearResult.HasErrors)
+            {
+                Snackbar.Add($"Titel-Tags aus {clearResult.SuccessCount} Dateien entfernt, {clearResult.Errors.Count} Fehler: {clearResult.FormatErrorSummary()}", Severity.Warning);
+            }
+            else
+            {
+                Snackbar.Add($"Titel-Tags aus {clearResult.SuccessCount} Dateien entfernt!", Severity.Info);
+            }
             await LoadFiles();
         }
         catch (Exception ex)

@@ -112,6 +112,40 @@ public class RenameServiceTests
     }
 
     [Fact]
+    public void GeneratePreview_CompanionWithoutSeparatorAfterBaseName_KeepsOnlyExtension()
+    {
+        // 'Episode 10.srt' beginnt zwar mit 'Episode 1', gehört aber nicht dazu:
+        // der Rest '0.srt' darf nicht als Suffix übernommen werden ('NeuerName0.srt').
+        var file = new MediaFile
+        {
+            FullPath = @"C:\Media\Episode 1.mkv",
+            FileName = "Episode 1.mkv",
+            DirectoryPath = @"C:\Media",
+            Extension = ".mkv",
+            CompanionFiles =
+            [
+                @"C:\Media\Episode 1.ger.srt",
+                @"C:\Media\Episode 10.srt"
+            ]
+        };
+
+        var episodes = new List<Episode> { new() { EpisodeNumber = 1, Title = "Test" } };
+        var profile = new SeriesProfile
+        {
+            SeriesName = "MyShow",
+            SeasonNumber = 1,
+            Type = MediaType.Series,
+            CreateSeasonFolders = false
+        };
+
+        var job = Assert.Single(_service.GeneratePreview([file], episodes, profile));
+
+        Assert.Equal(Path.Combine(@"C:\Media", "MyShow S01E01 Test.ger.srt"), job.CompanionRenames[0].NewPath);
+        Assert.Equal(Path.Combine(@"C:\Media", "MyShow S01E01 Test.srt"), job.CompanionRenames[1].NewPath);
+        Assert.DoesNotContain(job.CompanionRenames, c => c.NewPath.Contains("Test0", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void ParseSceneFileName_ExtractsSeriesAndSeasonEpisode()
     {
         var sceneName = "Breaking.Bad.S01E05.Gray.Matter.1080p.BluRay.x264-ROVERS.mkv";
