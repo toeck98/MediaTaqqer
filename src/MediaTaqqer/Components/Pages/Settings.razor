@@ -122,8 +122,11 @@ else
                 <MudCardContent>
                     <MudStack Spacing="3">
                         <MudTextField @bind-Value="_settings.JellyfinNamingPattern"
-                                      Label="Namensmuster für Serien"
-                                      HelperText="{Series} S{Season}E{Episode} {Title}"
+                                      Label="Namensmuster für Serien und Dokus"
+                                      HelperText="@($"{NamingPatternFormatter.PlaceholderHelp} Standard: {SeriesProfile.DefaultNamingPattern}")"
+                                      Error="@(!IsNamingPatternValid)"
+                                      ErrorText="@NamingPatternError"
+                                      Immediate="true"
                                       Variant="Variant.Outlined" />
 
                         <MudSelect @bind-Value="_settings.DefaultFileExtension"
@@ -222,12 +225,36 @@ else
         }
     }
 
+    private bool IsNamingPatternValid => NamingPatternFormatter.TryValidate(_settings?.JellyfinNamingPattern, out _);
+
+    private string? NamingPatternError
+    {
+        get
+        {
+            NamingPatternFormatter.TryValidate(_settings?.JellyfinNamingPattern, out var error);
+            return error;
+        }
+    }
+
     private async Task SaveSettings()
     {
         if (_settings != null)
         {
-            await SettingsService.SaveSettingsAsync(_settings);
-            Snackbar.Add("Einstellungen erfolgreich gespeichert!", Severity.Success);
+            if (!IsNamingPatternValid)
+            {
+                Snackbar.Add($"Namensmuster ungültig: {NamingPatternError}", Severity.Error);
+                return;
+            }
+
+            try
+            {
+                await SettingsService.SaveSettingsAsync(_settings);
+                Snackbar.Add("Einstellungen erfolgreich gespeichert!", Severity.Success);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Snackbar.Add($"Einstellungen konnten nicht gespeichert werden (gelten nur bis zum Neustart): {ex.Message}", Severity.Error);
+            }
         }
     }
 
@@ -235,8 +262,9 @@ else
     {
         if (_settings != null)
         {
+            // _settings ist eine Kopie: erst "Einstellungen speichern" übernimmt die Änderung
             _settings.RecentFolders.Clear();
-            Snackbar.Add("Verlauf geleert.", Severity.Info);
+            Snackbar.Add("Verlauf geleert. Mit 'Einstellungen speichern' übernehmen.", Severity.Info);
         }
     }
 }

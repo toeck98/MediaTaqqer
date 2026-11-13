@@ -195,7 +195,14 @@ public class FolderPackerService
 
             for (int i = 0; i < total; i++)
             {
-                if (ct.IsCancellationRequested) break;
+                if (ct.IsCancellationRequested)
+                {
+                    // Kooperativer Abbruch zwischen zwei Dateien: Teilergebnis statt Exception,
+                    // damit die UI weiß, was bereits verschoben wurde.
+                    result.WasCancelled = true;
+                    break;
+                }
+
                 var item = items[i];
 
                 try
@@ -209,7 +216,8 @@ public class FolderPackerService
                         var targetDir = Path.GetDirectoryName(item.DestinationPath);
                         if (!string.IsNullOrEmpty(targetDir) && !Directory.Exists(targetDir))
                         {
-                            Directory.CreateDirectory(targetDir);
+                            // Neu angelegte Ordner (z. B. trash, Film-Unterordner) merken: Undo räumt genau diese wieder auf
+                            FileMoveHelper.CreateDirectoryTracked(targetDir, result.CreatedDirectories);
                         }
 
                         if (!item.SourcePath.Equals(item.DestinationPath, StringComparison.OrdinalIgnoreCase))
@@ -243,7 +251,7 @@ public class FolderPackerService
             }
 
             return result;
-        }, ct);
+        }, CancellationToken.None); // Abbruch wird in der Schleife ausgewertet (Teilergebnis statt Exception)
     }
 
     private void TryDeleteEmptyDirectories(string path)
@@ -308,6 +316,12 @@ public class PackerPlanItem
 public class PackerExecutionResult
 {
     public int SuccessCount { get; set; }
+
+    /// <summary>True, wenn der Vorgang über das CancellationToken vorzeitig beendet wurde (Teilergebnis).</summary>
+    public bool WasCancelled { get; set; }
     public List<(string Source, string Destination)> MovedFiles { get; set; } = [];
+
+    /// <summary>Verzeichnisse, die der Vorgang neu angelegt hat - für das Undo.</summary>
+    public List<string> CreatedDirectories { get; set; } = [];
     public List<(string Source, string Error)> Errors { get; set; } = [];
 }

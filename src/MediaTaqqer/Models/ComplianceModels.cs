@@ -16,6 +16,9 @@ public class ComplianceRule
     public bool MustBeForced { get; set; } = true;
     public string Description { get; set; } = string.Empty;
     public bool IsEnabled { get; set; } = true;
+
+    /// <summary>Unabhängige Kopie, damit das Bearbeiten (z. B. Schalter in der UI) das gespeicherte Preset nicht verändert.</summary>
+    public ComplianceRule Clone() => (ComplianceRule)MemberwiseClone();
 }
 
 public class ComplianceViolation
@@ -43,6 +46,12 @@ public class ComplianceScanResult
     public int FailedFiles => Results.Count(r => !r.Passed);
     public int AutoFixableViolationsCount => Results.SelectMany(r => r.Violations).Count(v => v.IsAutoFixable);
     public List<FileComplianceResult> Results { get; set; } = [];
+}
+
+/// <summary>Eine Datei aus dem Preset-Verzeichnis: entweder erfolgreich geladen oder mit Fehlertext.</summary>
+public record CompliancePresetEntry(string FilePath, CompliancePreset? Preset, string? Error)
+{
+    public bool IsValid => Preset != null;
 }
 
 public class CompliancePreset

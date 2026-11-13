@@ -10,6 +10,18 @@ public class SeriesProfile
     public bool SyncCompanionFiles { get; set; } = true;
     public bool ReplaceUmlauts { get; set; } = false;
     public int? Year { get; set; }
+
+    /// <summary>
+    /// Jellyfin-Konvention: Serienname, Staffel 2-stellig, Episode mit <see cref="EpisodeNumberPadding"/> Stellen, Titel.
+    /// Ohne explizites Zahlenformat entspricht das bei Standard-Padding <c>S{Season:D2}E{Episode:D2}</c>.
+    /// </summary>
+    public const string DefaultNamingPattern = "{SeriesName} S{Season}E{Episode} {Title}";
+
+    /// <summary>
+    /// Namensmuster für Serien/Dokus (Platzhalter siehe <c>NamingPatternFormatter</c>).
+    /// <c>null</c> oder leer = <see cref="DefaultNamingPattern"/>. Filme sind davon nicht betroffen.
+    /// </summary>
+    public string? NamingPattern { get; set; }
 }
 
 public class RenameJob

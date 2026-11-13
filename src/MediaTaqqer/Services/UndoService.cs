@@ -1,3 +1,6 @@
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+
 namespace MediaTaqqer.Services;
 
 public class UndoStep
@@ -6,6 +9,18 @@ public class UndoStep
     public DateTime Timestamp { get; } = DateTime.Now;
     public string Description { get; init; } = string.Empty;
     public List<(string SourcePath, string TargetPath)> Items { get; init; } = [];
+
+    /// <summary>
+    /// Verzeichnisse, die die ursprüngliche Operation neu angelegt hat (z. B. 'Season 01', 'trash').
+    /// Undo entfernt sie wieder, sofern sie leer sind - bereits vorher vorhandene Ordner bleiben unangetastet.
+    /// </summary>
+    public List<string> CreatedDirectories { get; init; } = [];
+
+    /// <summary>
+    /// Verzeichnisse, die Undo selbst neu anlegen musste (z. B. beim Packen gelöschte Quellordner).
+    /// Redo entfernt sie wieder, sofern sie leer sind.
+    /// </summary>
+    public List<string> RecreatedDirectories { get; } = [];
 }
 
 public class UndoResult
@@ -14,12 +29,21 @@ public class UndoResult
     public string Message { get; set; } = string.Empty;
     public int RestoredCount { get; set; }
     public List<(string File, string Error)> Errors { get; set; } = [];
+
+    /// <summary>Leere Verzeichnisse, die bei der Bereinigung entfernt wurden.</summary>
+    public List<string> RemovedDirectories { get; set; } = [];
 }
 
 public class UndoService
 {
     private readonly Stack<UndoStep> _undoStack = new();
     private readonly Stack<UndoStep> _redoStack = new();
+    private readonly ILogger<UndoService> _logger;
+
+    public UndoService(ILogger<UndoService>? logger = null)
+    {
+        _logger = logger ?? NullLogger<UndoService>.Instance;
+    }
 
     public event Action? OnHistoryChanged;
 
@@ -31,7 +55,15 @@ public class UndoService
 
     public IReadOnlyList<UndoStep> UndoHistory => _undoStack.ToList();
 
-    public void RecordOperation(string description, IEnumerable<(string SourcePath, string TargetPath)> items)
+    /// <summary>
+    /// Zeichnet eine Operation auf. <paramref name="items"/> sind (ursprünglicher Pfad, neuer Pfad)-Paare.
+    /// <paramref name="createdDirectories"/> sind die von der Operation neu angelegten Verzeichnisse;
+    /// Undo entfernt sie, sofern sie danach leer sind.
+    /// </summary>
+    public void RecordOperation(
+        string description,
+        IEnumerable<(string SourcePath, string TargetPath)> items,
+        IEnumerable<string>? createdDirectories = null)
     {
         var itemList = items.Where(i => !string.IsNullOrWhiteSpace(i.SourcePath) && !string.IsNullOrWhiteSpace(i.TargetPath)).ToList();
         if (itemList.Count == 0) return;
@@ -39,7 +71,11 @@ public class UndoService
         var step = new UndoStep
         {
             Description = description,
-            Items = itemList
+            Items = itemList,
+            CreatedDirectories = createdDirectories?
+                .Where(d => !string.IsNullOrWhiteSpace(d))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList() ?? []
         };
 
         _undoStack.Push(step);
@@ -47,7 +83,13 @@ public class UndoService
         OnHistoryChanged?.Invoke();
     }
 
-    public async Task<UndoResult> UndoAsync(CancellationToken ct = default)
+    /// <summary>
+    /// Macht die letzte Operation rückgängig.
+    /// </summary>
+    /// <param name="cleanupEmptyDirectories">
+    /// True (Standard): Verzeichnisse, die die Operation selbst angelegt hat, werden entfernt, sobald sie leer sind.
+    /// </param>
+    public async Task<UndoResult> UndoAsync(CancellationToken ct = default, bool cleanupEmptyDirectories = true)
     {
         if (!CanUndo)
         {
@@ -74,10 +116,10 @@ public class UndoService
                         var targetDir = Path.GetDirectoryName(originalSource);
                         if (!string.IsNullOrEmpty(targetDir) && !Directory.Exists(targetDir))
                         {
-                            Directory.CreateDirectory(targetDir);
+                            FileMoveHelper.CreateDirectoryTracked(targetDir, step.RecreatedDirectories);
                         }
 
-                        File.Move(originalTarget, originalSource);
+                        FileMoveHelper.MoveFile(originalTarget, originalSource);
                         result.RestoredCount++;
                     }
                     else if (Directory.Exists(originalTarget))
@@ -95,6 +137,11 @@ public class UndoService
                     result.Errors.Add((originalTarget, ex.Message));
                 }
             }
+
+            if (cleanupEmptyDirectories)
+            {
+                result.RemovedDirectories.AddRange(RemoveEmptyDirectories(step.CreatedDirectories));
+            }
         }, ct);
 
         if (result.Errors.Count > 0)
@@ -107,13 +154,24 @@ public class UndoService
             result.Message = $"{result.RestoredCount} Datei(en) erfolgreich wiederhergestellt.";
         }
 
+        if (result.RemovedDirectories.Count > 0)
+        {
+            result.Message += $" {result.RemovedDirectories.Count} leere(r) Ordner entfernt.";
+        }
+
         _redoStack.Push(step);
         OnHistoryChanged?.Invoke();
 
         return result;
     }
 
-    public async Task<UndoResult> RedoAsync(CancellationToken ct = default)
+    /// <summary>
+    /// Wiederholt die zuletzt rückgängig gemachte Operation.
+    /// </summary>
+    /// <param name="cleanupEmptyDirectories">
+    /// True (Standard): Verzeichnisse, die das vorherige Undo neu anlegen musste, werden entfernt, sobald sie leer sind.
+    /// </param>
+    public async Task<UndoResult> RedoAsync(CancellationToken ct = default, bool cleanupEmptyDirectories = true)
     {
         if (!CanRedo)
         {
@@ -125,6 +183,8 @@ public class UndoService
 
         await Task.Run(() =>
         {
+            var newlyCreated = new List<string>();
+
             foreach (var (originalSource, originalTarget) in step.Items)
             {
                 if (ct.IsCancellationRequested) break;
@@ -137,10 +197,10 @@ public class UndoService
                         var targetDir = Path.GetDirectoryName(originalTarget);
                         if (!string.IsNullOrEmpty(targetDir) && !Directory.Exists(targetDir))
                         {
-                            Directory.CreateDirectory(targetDir);
+                            FileMoveHelper.CreateDirectoryTracked(targetDir, newlyCreated);
                         }
 
-                        File.Move(originalSource, originalTarget);
+                        FileMoveHelper.MoveFile(originalSource, originalTarget);
                         result.RestoredCount++;
                     }
                     else if (Directory.Exists(originalSource))
@@ -158,6 +218,21 @@ public class UndoService
                     result.Errors.Add((originalSource, ex.Message));
                 }
             }
+
+            // Vom Redo neu angelegte Ordner merken, damit ein erneutes Undo sie wieder aufräumen kann
+            foreach (var directory in newlyCreated)
+            {
+                if (!step.CreatedDirectories.Contains(directory, StringComparer.OrdinalIgnoreCase))
+                {
+                    step.CreatedDirectories.Add(directory);
+                }
+            }
+
+            if (cleanupEmptyDirectories)
+            {
+                result.RemovedDirectories.AddRange(RemoveEmptyDirectories(step.RecreatedDirectories));
+                step.RecreatedDirectories.Clear();
+            }
         }, ct);
 
         if (result.Errors.Count > 0)
@@ -168,6 +243,11 @@ public class UndoService
         else
         {
             result.Message = $"{result.RestoredCount} Datei(en) erfolgreich wiederholt.";
+        }
+
+        if (result.RemovedDirectories.Count > 0)
+        {
+            result.Message += $" {result.RemovedDirectories.Count} leere(r) Ordner entfernt.";
         }
 
         _undoStack.Push(step);
@@ -182,5 +262,35 @@ public class UndoService
         _redoStack.Clear();
         OnHistoryChanged?.Invoke();
     }
-}
 
+    /// <summary>
+    /// Entfernt die übergebenen Verzeichnisse, wenn sie existieren UND leer sind (nie rekursiv, nie Laufwerks-Wurzeln).
+    /// Verschachtelte Ordner werden von innen nach außen abgearbeitet.
+    /// </summary>
+    private List<string> RemoveEmptyDirectories(IEnumerable<string> directories)
+    {
+        var removed = new List<string>();
+
+        foreach (var directory in directories
+                     .Distinct(StringComparer.OrdinalIgnoreCase)
+                     .OrderByDescending(d => d.Length))
+        {
+            try
+            {
+                if (!Directory.Exists(directory)) continue;
+                if (string.Equals(Path.GetPathRoot(directory), directory, StringComparison.OrdinalIgnoreCase)) continue;
+                if (Directory.EnumerateFileSystemEntries(directory).Any()) continue;
+
+                Directory.Delete(directory, recursive: false);
+                removed.Add(directory);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Aufräumen ist optional: ein nicht löschbarer Ordner (gesperrt, keine Rechte) wird nur protokolliert.
+                _logger.LogInformation(ex, "Leerer Ordner {Folder} konnte nicht entfernt werden", directory);
+            }
+        }
+
+        return removed;
+    }
+}

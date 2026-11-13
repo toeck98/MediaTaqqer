@@ -197,6 +197,42 @@ public class MkvToolServiceTests
         Assert.Contains("Matroska", ex.Message);
     }
 
+    [Theory]
+    // Regression: 'E-AC-3' enthält 'AC-3' und wurde fälschlich als einfaches AC-3 angezeigt
+    [InlineData("E-AC-3", "E-AC3 / DD+")]
+    [InlineData("e-ac-3", "E-AC3 / DD+")]
+    [InlineData("EAC3", "E-AC3 / DD+")]
+    [InlineData("E-AC-3 Atmos", "E-AC3 / DD+")]
+    [InlineData("AC-3", "AC3 / Dolby Digital")]
+    [InlineData("AC3", "AC3 / Dolby Digital")]
+    [InlineData("AAC", "AAC")]
+    [InlineData("DTS-HD Master Audio", "DTS-HD")]
+    [InlineData("DTS", "DTS")]
+    [InlineData("TrueHD", "Dolby TrueHD")]
+    [InlineData("FLAC", "FLAC")]
+    public void MapFriendlyCodec_DistinguishesEac3FromAc3AndOtherAudioCodecs(string rawCodec, string expected)
+    {
+        Assert.Equal(expected, MkvToolService.MapFriendlyCodec(rawCodec, TrackType.Audio));
+    }
+
+    [Fact]
+    public void ParseMkvMergeJson_Eac3AndAc3Tracks_GetDistinctFriendlyCodecs()
+    {
+        var json = """
+        {
+          "tracks": [
+            { "id": 1, "type": "audio", "codec": "E-AC-3", "properties": { "language": "ger" } },
+            { "id": 2, "type": "audio", "codec": "AC-3",   "properties": { "language": "eng" } }
+          ]
+        }
+        """;
+
+        var info = _service.ParseMkvMergeJson(@"C:\test.mkv", json);
+
+        Assert.Equal("E-AC3 / DD+", info.Tracks[0].CodecFriendly);
+        Assert.Equal("AC3 / Dolby Digital", info.Tracks[1].CodecFriendly);
+    }
+
     [Fact]
     public void IsSuccessExitCode_TreatsWarningsAsSuccessAndErrorsAsFailure()
     {

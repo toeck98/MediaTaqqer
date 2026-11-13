@@ -1,4 +1,5 @@
 @page "/series-rename"
+@implements IDisposable
 @inject FileService FileService
 @inject RenameService RenameService
 @inject EpisodeScraperService ScraperService
@@ -86,6 +87,21 @@
                              Color="Color.Secondary"
                              Dense="true" />
             </MudItem>
+
+            @if (_profile.Type != MediaType.Film)
+            {
+                <MudItem xs="12">
+                    <MudTextField @bind-Value="_profile.NamingPattern"
+                                  @bind-Value:after="OnConfigChanged"
+                                  Label="Namensmuster (leer = Jellyfin-Standard)"
+                                  Placeholder="@SeriesProfile.DefaultNamingPattern"
+                                  HelperText="@NamingPatternFormatter.PlaceholderHelp"
+                                  Error="@(!IsNamingPatternValid)"
+                                  ErrorText="@NamingPatternError"
+                                  Variant="Variant.Outlined"
+                                  Margin="Margin.Dense" />
+                </MudItem>
+            }
         </MudGrid>
     </MudCardContent>
 </MudCard>
@@ -337,14 +353,26 @@
                 </MudText>
             }
         </div>
-        <MudButton Variant="Variant.Filled"
-                   Color="Color.Primary"
-                   Size="Size.Large"
-                   StartIcon="@Icons.Material.Filled.CheckCircle"
-                   Disabled="_isRenaming || !_previewJobs.Any(j => j.Status == RenameStatus.Ok) || _previewJobs.Any(j => j.Status == RenameStatus.Conflict)"
-                   OnClick="ExecuteRenaming">
-            @(_isRenaming ? "Wird umbenannt..." : "Umbenennung ausführen (Strg+Enter)")
-        </MudButton>
+        <div class="d-flex align-center gap-2">
+            @if (_isRenaming)
+            {
+                <MudButton Variant="Variant.Filled"
+                           Color="Color.Error"
+                           Size="Size.Large"
+                           StartIcon="@Icons.Material.Filled.Cancel"
+                           OnClick="CancelOperation">
+                    Abbrechen
+                </MudButton>
+            }
+            <MudButton Variant="Variant.Filled"
+                       Color="Color.Primary"
+                       Size="Size.Large"
+                       StartIcon="@Icons.Material.Filled.CheckCircle"
+                       Disabled="_isRenaming || !_previewJobs.Any(j => j.Status == RenameStatus.Ok) || _previewJobs.Any(j => j.Status == RenameStatus.Conflict)"
+                       OnClick="ExecuteRenaming">
+                @(_isRenaming ? "Wird umbenannt..." : "Umbenennung ausführen (Strg+Enter)")
+            </MudButton>
+        </div>
     </MudCardActions>
 </MudCard>
 
@@ -421,6 +449,18 @@
     private bool _isRenaming = false;
     private int _renameProgress = 0;
     private RenameExecutionResult? _lastExecutionResult;
+    private CancellationTokenSource? _renameCts;
+
+    private bool IsNamingPatternValid => NamingPatternFormatter.TryValidate(_profile.NamingPattern, out _);
+
+    private string? NamingPatternError
+    {
+        get
+        {
+            NamingPatternFormatter.TryValidate(_profile.NamingPattern, out var error);
+            return error;
+        }
+    }
 
     // Scraper Dialog State
     private bool _scraperDialogOpen = false;
@@ -432,6 +472,7 @@
         var settings = await SettingsService.GetSettingsAsync();
         _profile.CreateSeasonFolders = settings.CreateSeasonFolders;
         _profile.ReplaceUmlauts = settings.ReplaceUmlauts;
+        _profile.NamingPattern = settings.JellyfinNamingPattern;
 
         if (settings.RecentFolders.Any())
         {
@@ -609,6 +650,7 @@
 
         _isRenaming = true;
         _renameProgress = 0;
+        _renameCts = new CancellationTokenSource();
         StateHasChanged();
 
         var progress = new Progress<int>(p =>
@@ -619,16 +661,41 @@
 
         try
         {
-            _lastExecutionResult = await RenameService.ExecuteRenamesAsync(_previewJobs, progress);
-            Snackbar.Add($"Erfolgreich {_lastExecutionResult.SuccessCount} Dateien umbenannt!", Severity.Success);
+            _lastExecutionResult = await RenameService.ExecuteRenamesAsync(_previewJobs, progress, _renameCts.Token);
 
+            // Auch bei Abbruch: bereits erfolgte Umbenennungen im Undo-Verlauf festhalten
             if (_lastExecutionResult.SuccessfulRenames.Any())
             {
-                UndoService.RecordOperation($"Umbenennung von {_lastExecutionResult.SuccessfulRenames.Count} Datei(en)", _lastExecutionResult.SuccessfulRenames);
+                UndoService.RecordOperation(
+                    $"Umbenennung von {_lastExecutionResult.SuccessfulRenames.Count} Datei(en)",
+                    _lastExecutionResult.SuccessfulRenames,
+                    _lastExecutionResult.CreatedDirectories);
             }
 
-            // Nach Umbenennung Ordner neu scannen
+            if (_lastExecutionResult.WasCancelled)
+            {
+                Snackbar.Add("Vorgang abgebrochen.", Severity.Warning);
+                if (_lastExecutionResult.SuccessCount > 0)
+                {
+                    Snackbar.Add($"{_lastExecutionResult.SuccessCount} Datei(en) wurden bereits umbenannt (über 'Rückgängig' umkehrbar).", Severity.Info);
+                }
+            }
+            else if (_lastExecutionResult.Errors.Any())
+            {
+                var details = string.Join(" | ", _lastExecutionResult.Errors.Take(3).Select(e => $"{Path.GetFileName(e.File)}: {e.Error}"));
+                Snackbar.Add($"{_lastExecutionResult.SuccessCount} Dateien umbenannt, {_lastExecutionResult.Errors.Count} Fehler: {details}", Severity.Warning);
+            }
+            else
+            {
+                Snackbar.Add($"Erfolgreich {_lastExecutionResult.SuccessCount} Dateien umbenannt!", Severity.Success);
+            }
+
+            // Nach Umbenennung (auch nach Abbruch) Ordner neu scannen
             await LoadFolderFiles();
+        }
+        catch (OperationCanceledException)
+        {
+            Snackbar.Add("Vorgang abgebrochen.", Severity.Warning);
         }
         catch (Exception ex)
         {
@@ -636,8 +703,21 @@
         }
         finally
         {
+            _renameCts?.Dispose();
+            _renameCts = null;
             _isRenaming = false;
         }
+    }
+
+    private void CancelOperation()
+    {
+        _renameCts?.Cancel();
+    }
+
+    public void Dispose()
+    {
+        // Seite wird verlassen: laufende Umbenennung kooperativ stoppen
+        _renameCts?.Cancel();
     }
 
     private async Task UndoLastAction()
