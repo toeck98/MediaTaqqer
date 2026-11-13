@@ -1,0 +1,15 @@
+**/bin/
+**/obj/
+.git/
+.github/
+.vs/
+.vscode/
+.idea/
+reference/
+tests/
+*.md
+Dockerfile
+.dockerignore
+**/*.user
+**/*.suo
+**/appsettings.Development.json
