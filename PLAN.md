@@ -653,6 +653,78 @@ public record CompliancePreset
 - [x] Smart-Matching & Smart-Sort (`AutoMatchFilesToEpisodes`, `SmartSortFiles`)
 - [x] Unit-Tests für TMDb-, Undo- und Rename-Dienste (26 Tests erfolgreich)
 
+### Phase 6 — Server-Hosting, Cross-Platform & In-App Update-/Rollback-System (Ausblick)
+
+**Infrastruktur (bereits umgesetzt):**
+- [x] GitHub Actions CI (`.github/workflows/ci.yml`): Build & Test auf `ubuntu-latest` und `windows-latest`
+- [x] Release-Workflow (`.github/workflows/release.yml`): Archive für `linux-x64`/`win-x64`, `checksums.txt`, `release-manifest.json`, GitHub Release, Docker-Image auf ghcr.io
+- [x] `Dockerfile` / `.dockerignore` (MKVToolNix + ExifTool im Image, Volumes `/data` und `/media`)
+- [x] Dependabot (`nuget`, `github-actions`, `docker`) und Pull-Request-Template
+
+**Noch offen:**
+- [ ] `ConfigSchemaVersion` in `AppSettings` einführen und in `SettingsService` migrieren
+- [ ] `UpdateService` (GitHub Releases API, Manifest-Prüfung, Download inkl. SHA256-Verifikation)
+- [ ] UI-Menü „Versionen" (Changelog-Anzeige, Update, Rollback)
+- [ ] Update-Helper für nativen Betrieb (systemd / Windows Service)
+- [ ] Docker-Update-Pfad (Image-Tag-Wechsel bzw. Watchtower)
+
+#### 6.1 Hosting-Modell (beidseitig)
+
+**a) Nativ (systemd unter Linux / Windows Service unter Windows)**
+
+```
+<install-root>/
+├── releases/
+│   ├── v1.3.0/          ← entpacktes Release-Archiv
+│   └── v1.4.0/
+├── current → releases/v1.4.0   (Symlink bzw. Junction unter Windows)
+└── data/                ← persistent, versionsunabhängig (settings.json, Backups, Presets)
+```
+
+- Der Dienst startet immer aus `current/`; die Einstellungen liegen ausschließlich in `data/` (konfigurierbar, analog zu `/data` im Container).
+- Ein Versionswechsel entpackt das Archiv nach `releases/vX.Y.Z`, schaltet den `current`-Link um und startet den Dienst neu. Rollback = Link auf eine ältere, noch vorhandene Version zurücksetzen.
+- Da sich die laufende Anwendung nicht selbst austauschen kann, übernimmt ein kleiner Update-Helper (Shell-Skript / PowerShell) das Umschalten und den Neustart (`systemctl restart` bzw. `Restart-Service`).
+- Es werden die letzten N Releases (Standard: 3) vorgehalten; ältere werden bereinigt.
+
+**b) Docker**
+
+- Image: `ghcr.io/<owner>/mediataqqer:<version>` sowie `:latest`.
+- Volumes: `/data` (Einstellungen) und `/media` (Medienbibliothek); Port `8080`.
+- Update/Rollback über **Image-Tag-Wechsel** (z. B. `docker compose` mit gepinntem Tag) oder automatisch via **Watchtower**; alternativ ein Docker-Socket-Agent, den die App für den Tag-Wechsel anstößt (nur opt-in, da Socket-Zugriff sicherheitskritisch ist).
+- MKVToolNix und ExifTool sind im Image enthalten; die Tool-Pfade bleiben über `SettingsService` konfigurierbar.
+
+#### 6.2 In-App Versionsverwaltung (`UpdateService` + UI-Menü)
+
+- `UpdateService` (Scoped/Singleton) fragt die GitHub Releases API ab (`/repos/<owner>/MediaTaqqer/releases`) und nutzt dafür `IHttpClientFactory`.
+- Anzeige: installierte Version, verfügbare Versionen, Changelog je Release (Release-Body aus `CHANGELOG.md`).
+- Update installieren: Archiv und `release-manifest.json` laden, SHA256 gegen Manifest/`checksums.txt` prüfen, entpacken, Helper-Umschaltung (nativ) bzw. Hinweis/Agent-Aufruf (Docker).
+- **Ein-Klick-Rollback** auf jede lokal vorhandene oder erneut herunterladbare ältere Version.
+- Langlaufende Schritte folgen den Projektregeln: `CancellationToken`, `IProgress<T>`, deaktivierte Buttons, `ISnackbar`-Feedback.
+
+#### 6.3 Breaking-Change-Schutz & Einstellungs-Backups
+
+- `AppSettings.ConfigSchemaVersion` beschreibt das Schema der gespeicherten Einstellungen; `SettingsService` migriert beim Laden aufwärts.
+- `release-manifest.json` enthält pro Release `configSchemaVersion` (die Schema-Version dieses Releases) sowie `minConfigSchemaVersion` (kleinste Schema-Version, die dieses Release direkt lesen bzw. automatisch migrieren kann).
+
+```json
+{
+  "version": "1.4.0",
+  "publishedAt": "2026-11-20T12:00:00Z",
+  "configSchemaVersion": 1,
+  "minConfigSchemaVersion": 1,
+  "assets": [
+    { "fileName": "MediaTaqqer-v1.4.0-linux-x64.tar.gz", "sha256": "…" },
+    { "fileName": "MediaTaqqer-v1.4.0-win-x64.zip", "sha256": "…" }
+  ]
+}
+```
+
+- **Prüfregel:**
+  - **Update (Vorwärts):** Erlaubt, wenn `aktuelle ConfigSchemaVersion >= target.minConfigSchemaVersion`.
+  - **Rollback (Rückwärts):** Direkt erlaubt, wenn `target.configSchemaVersion == aktuelle ConfigSchemaVersion`. Falls die aktuelle Version bereits eine höhere Schema-Version nutzt (`target.configSchemaVersion < aktuelle ConfigSchemaVersion`), ist ein Rollback nur mit automatischer Wiederherstellung des passenden Einstellungs-Backups (`settings.vX.Y.Z.bak.json`) möglich; andernfalls blockiert die UI mit einer erklärenden Meldung.
+- **Automatisches Backup:** Vor jedem Versionswechsel wird `settings.vX.Y.Z.bak.json` (X.Y.Z = bisherige Version) im Datenverzeichnis angelegt. Bei Fehlern oder einem bewusst erlaubten Downgrade kann es wiederhergestellt werden.
+- Die Schema-Version wird bei jedem inkompatiblen Settings-Umbau erhöht und im `CHANGELOG.md` als Breaking Change vermerkt.
+
 ---
 
 ## 8. Vergleich Alt vs. Neu
