@@ -35,11 +35,11 @@ public class RenameServiceTests
 
         Assert.Equal(2, preview.Count);
         Assert.Equal("Breaking Bad S01E01 Pilot.mkv", preview[0].NewFileName);
-        Assert.Equal(@"C:\Media\Season 01", preview[0].TargetDirectory);
+        Assert.Equal(Path.Combine(@"C:\Media", "Season 01"), preview[0].TargetDirectory);
         Assert.Equal(RenameStatus.Ok, preview[0].Status);
 
         Assert.Equal("Breaking Bad S01E02 Second.mkv", preview[1].NewFileName);
-        Assert.Equal(@"C:\Media\Season 01", preview[1].TargetDirectory);
+        Assert.Equal(Path.Combine(@"C:\Media", "Season 01"), preview[1].TargetDirectory);
     }
 
     [Fact]
@@ -107,8 +107,8 @@ public class RenameServiceTests
         Assert.Equal("MyShow S01E01 Test.mkv", job.NewFileName);
         Assert.Equal(2, job.CompanionRenames.Count);
 
-        Assert.Equal(@"C:\Media\MyShow S01E01 Test.ger.forced.srt", job.CompanionRenames[0].NewPath);
-        Assert.Equal(@"C:\Media\MyShow S01E01 Test.nfo", job.CompanionRenames[1].NewPath);
+        Assert.Equal(Path.Combine(@"C:\Media", "MyShow S01E01 Test.ger.forced.srt"), job.CompanionRenames[0].NewPath);
+        Assert.Equal(Path.Combine(@"C:\Media", "MyShow S01E01 Test.nfo"), job.CompanionRenames[1].NewPath);
     }
 
     [Fact]

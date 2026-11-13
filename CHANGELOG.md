@@ -7,6 +7,15 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 
 ---
 
+## [1.3.0] - 2026-11-12
+
+### Geändert
+- **Upgrade auf .NET 10**:
+  - `TargetFramework` für `MediaTaqqer` und `MediaTaqqer.Tests` von `net9.0` auf `net10.0` angehoben.
+  - Plattformübergreifende Pfadbehandlung (Backslash/Slash Normalisierung) in `RenameService` und `FolderPackerService` gehärtet.
+  - Unit-Test-Pfadprüfungen für Linux- und Windows-Umgebungen harmonisiert.
+  - Dokumentation (`README.md`, `PLAN.md`, `AGENTS.md`) auf .NET 10 aktualisiert.
+
 ## [1.2.0] - 2026-10-27
 
 ### Hinzugefügt

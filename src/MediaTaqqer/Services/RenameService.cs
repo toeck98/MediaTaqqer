@@ -44,7 +44,8 @@ public partial class RenameService
             {
                 var seasonDirName = $"Season {profile.SeasonNumber:D2}";
                 // Wenn wir nicht schon im Season-Ordner sind, hängen wir ihn an
-                if (!Path.GetFileName(targetDir).Equals(seasonDirName, StringComparison.OrdinalIgnoreCase))
+                var currentDirName = Path.GetFileName(targetDir.TrimEnd('\\', '/').Replace('\\', '/'));
+                if (!currentDirName.Equals(seasonDirName, StringComparison.OrdinalIgnoreCase))
                 {
                     targetDir = Path.Combine(targetDir, seasonDirName);
                 }
@@ -88,7 +89,7 @@ public partial class RenameService
 
                 foreach (var companion in file.CompanionFiles)
                 {
-                    var compFileName = Path.GetFileName(companion);
+                    var compFileName = Path.GetFileName(companion.Replace('\\', '/'));
                     var compSuffix = compFileName.StartsWith(oldBaseName, StringComparison.OrdinalIgnoreCase)
                         ? compFileName[oldBaseName.Length..]
                         : Path.GetExtension(compFileName);

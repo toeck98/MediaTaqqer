@@ -1,6 +1,6 @@
 # 🎬 MediaTaqqer
 
-MediaTaqqer ist eine moderne Blazor Server App (.NET 9) zur Vorbereitung, Organisation und Qualitätsprüfung von Film- und Seriendateien für **Jellyfin**.
+MediaTaqqer ist eine moderne Blazor Server App (.NET 10) zur Vorbereitung, Organisation und Qualitätsprüfung von Film- und Seriendateien für **Jellyfin**.
 
 Die Anwendung ersetzt und modernisiert den ursprünglichen WinForms-Dateimanager (zu finden im Ordner `reference/`).
 
@@ -24,7 +24,7 @@ Die Anwendung ersetzt und modernisiert den ursprünglichen WinForms-Dateimanager
 
 ## 🛠️ Technologie-Stack
 
-- **Plattform**: .NET 9 (Blazor Server mit Interactive Server Rendering)
+- **Plattform**: .NET 10 (Blazor Server mit Interactive Server Rendering)
 - **UI-Komponenten**: [MudBlazor](https://mudblazor.com)
 - **Externe Tools**: MKVToolNix CLI (`mkvpropedit`, `mkvmerge`, `mkvinfo`), ExifTool
 - **APIs & Bibliotheken**: TMDbLib, HtmlAgilityPack, TagLibSharp

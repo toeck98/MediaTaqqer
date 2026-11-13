@@ -8,7 +8,7 @@
 
 | Komponente | Technologie | Begründung |
 |---|---|---|
-| **Frontend** | Blazor Server (.NET 9) | Voller Dateisystem-Zugriff, kein WASM-Overhead, läuft lokal |
+| **Frontend** | Blazor Server (.NET 10) | Voller Dateisystem-Zugriff, kein WASM-Overhead, läuft lokal |
 | **UI-Framework** | [MudBlazor](https://mudblazor.com) | Material Design, Drag&Drop, Dialoge, Snackbars, Dark Mode |
 | **MKV-Operationen** | `mkvpropedit` + `mkvmerge` + `mkvinfo` (MKVToolNix CLI) | Sicherer als direktes Binär-Editing, bereits installiert |
 | **Metadaten MP4** | ExifTool CLI | MP4-Datum und Tags bearbeiten |
@@ -659,7 +659,7 @@ public record CompliancePreset
 
 | Altes Programm | MediaTaqqer (Blazor) |
 |---|---|
-| WinForms, .NET Framework 4.8 | Blazor Server, .NET 9 |
+| WinForms, .NET Framework 4.8 | Blazor Server, .NET 10 |
 | 8+ separate Fenster | Eine App mit Navigation |
 | Zwischenformat nötig | Direkt Jellyfin-Format |
 | NEbml (fragiles Binär-Editing) | mkvpropedit (robust, offiziell) |
@@ -679,7 +679,7 @@ public record CompliancePreset
 
 > [!IMPORTANT]
 > **Voraussetzungen:**
-> - .NET 9 SDK
+> - .NET 10 SDK
 > - MKVToolNix installiert (für `mkvpropedit`, `mkvmerge`, `mkvinfo`)
 > - ExifTool (optional, für MP4-Metadaten)
 > - TMDb API Key (optional, kostenlos auf [themoviedb.org](https://www.themoviedb.org/settings/api))
