@@ -16,7 +16,7 @@ RUN dotnet publish src/MediaTaqqer/MediaTaqqer.csproj \
     -o /app/publish
 
 # ---- Runtime stage ----
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS final
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends mkvtoolnix libimage-exiftool-perl \
