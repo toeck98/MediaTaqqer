@@ -18,7 +18,10 @@ permissions:
 jobs:
   build-and-test:
     name: Build & Test (${{ matrix.os }})
-    runs-on: ${{ matrix.os }}
+    runs-on: >-
+      ${{ matrix.os == 'ubuntu-latest'
+      && fromJSON('["self-hosted", "linux", "x64", "proxmox"]')
+      || matrix.os }}
     strategy:
       fail-fast: false
       matrix:
