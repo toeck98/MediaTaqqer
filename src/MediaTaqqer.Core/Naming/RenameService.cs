@@ -205,7 +205,8 @@ public partial class RenameService(FileOperations fileOperations)
     public async Task<RenameExecutionResult> ExecuteRenamesAsync(
         IEnumerable<RenameJob> jobs,
         IProgress<int>? progress = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        IChangeJournal? journal = null)
     {
         var executableJobs = jobs.Where(j => j.Status == RenameStatus.Ok).ToList();
         var result = new RenameExecutionResult();
@@ -222,7 +223,7 @@ public partial class RenameService(FileOperations fileOperations)
 
             // Bewusst CancellationToken.None: einmal gestartet, wird die Gruppe vollständig abgeschlossen.
             // Die Gruppen laufen nacheinander, 'result' wird daher nie gleichzeitig verändert.
-            await Task.Run(() => ExecuteGroup(group, result), CancellationToken.None);
+            await Task.Run(() => ExecuteGroup(group, result, journal), CancellationToken.None);
 
             current += group.Count;
             progress?.Report((int)((double)current / total * 100));
@@ -235,9 +236,9 @@ public partial class RenameService(FileOperations fileOperations)
     /// Führt einen Job oder einen Ring aus mehreren Jobs ganz oder gar nicht aus: Scheitert ein Schritt,
     /// werden die bereits erledigten Schritte der Gruppe zurückgenommen.
     /// </summary>
-    private void ExecuteGroup(IReadOnlyList<RenameJob> group, RenameExecutionResult result)
+    private void ExecuteGroup(IReadOnlyList<RenameJob> group, RenameExecutionResult result, IChangeJournal? journal)
     {
-        var done = new List<(string OldPath, string NewPath)>();
+        var done = new List<(string OldPath, string NewPath, long ChangeId)>();
         var createdDirectories = new List<string>();
         var currentJob = group[0];
 
@@ -266,8 +267,7 @@ public partial class RenameService(FileOperations fileOperations)
                     var (job, source, target) = moves[i];
                     currentJob = job;
                     var parked = FileOperations.GetFreeTempPath(source);
-                    fileOperations.MoveFile(source, parked);
-                    done.Add((source, parked));
+                    done.Add((source, parked, fileOperations.MoveFile(source, parked, journal)));
                     moves[i] = (job, parked, target);
                 }
             }
@@ -278,12 +278,11 @@ public partial class RenameService(FileOperations fileOperations)
                 if (!Directory.Exists(job.TargetDirectory))
                 {
                     // Neu angelegte Ordner merken: ein späteres Undo räumt genau diese wieder auf
-                    fileOperations.CreateDirectoryTracked(job.TargetDirectory, createdDirectories);
+                    fileOperations.CreateDirectoryTracked(job.TargetDirectory, createdDirectories, journal);
                 }
 
                 // Reine Groß-/Kleinschreibungs-Änderungen übernimmt FileOperations zweistufig.
-                fileOperations.MoveFile(source, target);
-                done.Add((source, target));
+                done.Add((source, target, fileOperations.MoveFile(source, target, journal)));
             }
 
             foreach (var job in group)
@@ -293,12 +292,12 @@ public partial class RenameService(FileOperations fileOperations)
             }
 
             result.SuccessCount += group.Count;
-            result.SuccessfulRenames.AddRange(done);
+            result.SuccessfulRenames.AddRange(done.Select(d => (d.OldPath, d.NewPath)));
             result.CreatedDirectories.AddRange(createdDirectories);
         }
         catch (Exception ex)
         {
-            var stranded = RollBack(done, createdDirectories);
+            var stranded = RollBack(done, createdDirectories, journal);
             // Was sich nicht zurücknehmen ließ, bleibt im Verlauf und damit über 'Rückgängig' erreichbar.
             result.SuccessfulRenames.AddRange(stranded);
 
@@ -321,8 +320,9 @@ public partial class RenameService(FileOperations fileOperations)
 
     /// <summary>Nimmt erledigte Schritte in umgekehrter Reihenfolge zurück und liefert die, bei denen das misslang.</summary>
     private List<(string OldPath, string NewPath)> RollBack(
-        List<(string OldPath, string NewPath)> done,
-        List<string> createdDirectories)
+        List<(string OldPath, string NewPath, long ChangeId)> done,
+        List<string> createdDirectories,
+        IChangeJournal? journal)
     {
         var stranded = new List<(string OldPath, string NewPath)>();
         foreach (var step in done.AsEnumerable().Reverse())
@@ -330,10 +330,11 @@ public partial class RenameService(FileOperations fileOperations)
             try
             {
                 fileOperations.MoveFile(step.NewPath, step.OldPath);
+                journal?.Discard(step.ChangeId);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                stranded.Insert(0, step);
+                stranded.Insert(0, (step.OldPath, step.NewPath));
             }
         }
 

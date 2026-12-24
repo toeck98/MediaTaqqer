@@ -1,6 +1,7 @@
 @page "/mkv-editor"
 @inject MkvToolService MkvTool
 @inject FileService FileService
+@inject OperationHistory History
 @inject SettingsService SettingsService
 @inject IFileAccessPolicy Policy
 @inject ISnackbar Snackbar
@@ -302,7 +303,11 @@ else if (!_mkvFiles.Any() && !string.IsNullOrEmpty(_selectedFolder))
         try
         {
             var edits = CollectEdits();
-            await MkvTool.ApplyBatchEditsAsync(_currentMkvInfo.FilePath, edits);
+            using (var recording = History.Begin($"Spuren bearbeiten: {Path.GetFileName(_currentMkvInfo.FilePath)}"))
+            {
+                await MkvTool.ApplyBatchEditsAsync(_currentMkvInfo.FilePath, edits, journal: recording);
+            }
+
             Snackbar.Add("MKV-Header erfolgreich ohne Remuxen aktualisiert!", Severity.Success);
 
             // Neu einlesen zur Bestätigung

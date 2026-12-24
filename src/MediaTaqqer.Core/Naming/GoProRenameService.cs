@@ -67,7 +67,8 @@ public partial class GoProRenameService(FileOperations fileOperations, IFileAcce
     public async Task<GoProRenameResult> ExecuteGoProRenameAsync(
         IEnumerable<GoProRenameItem> items,
         IProgress<int>? progress = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        IChangeJournal? journal = null)
     {
         return await Task.Run(() =>
         {
@@ -87,7 +88,7 @@ public partial class GoProRenameService(FileOperations fileOperations, IFileAcce
                     else if (!item.OriginalPath.Equals(item.NewPath, StringComparison.OrdinalIgnoreCase))
                     {
                         // MoveFile überschreibt nie: existiert das Ziel bereits, wird eine IOException gemeldet.
-                        fileOperations.MoveFile(item.OriginalPath, item.NewPath);
+                        fileOperations.MoveFile(item.OriginalPath, item.NewPath, journal);
                         result.RenamedFiles.Add((item.OriginalPath, item.NewPath));
                         result.SuccessCount++;
                     }

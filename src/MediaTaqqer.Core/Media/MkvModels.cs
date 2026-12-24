@@ -14,6 +14,9 @@ public class MkvTrack
     public string Codec { get; set; } = string.Empty;
     public string CodecFriendly { get; set; } = string.Empty;
     public string Language { get; set; } = "und";
+
+    /// <summary>Genauere Sprachangabe nach BCP 47 (z. B. <c>de-AT</c>), sofern die Datei eine enthält.</summary>
+    public string? LanguageIetf { get; set; }
     public string? Name { get; set; }
     public bool IsDefault { get; set; }
     public bool IsForced { get; set; }
@@ -42,6 +45,8 @@ public class TrackEdit
     public int TrackId { get; set; }
     public ulong? TrackUid { get; set; }
     public string Property { get; set; } = string.Empty; // e.g. "language", "name", "flag-default", "flag-forced", "flag-hearing-impaired", "flag-commentary"
-    public string Value { get; set; } = string.Empty;
+
+    /// <summary><c>null</c> entfernt die Eigenschaft (z. B. einen Spurnamen, den es vorher nicht gab).</summary>
+    public string? Value { get; set; } = string.Empty;
 }
 

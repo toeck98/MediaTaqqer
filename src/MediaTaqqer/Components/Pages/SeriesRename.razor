@@ -6,7 +6,8 @@
 @inject SettingsService SettingsService
 @inject IFileAccessPolicy Policy
 @inject TMDbService TmdbService
-@inject UndoService UndoService
+@inject OperationHistory History
+@inject UndoDialog UndoDialog
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
 
@@ -392,9 +393,9 @@
     </MudCardContent>
     <MudCardActions Class="justify-space-between pa-4">
         <div class="d-flex align-center gap-2">
-            @if (UndoService.CanUndo)
+            @if (History.LatestUndoable is { } latest)
             {
-                <MudTooltip Text="@UndoService.NextUndoDescription">
+                <MudTooltip Text="@latest.DisplayText">
                     <MudButton Variant="Variant.Outlined"
                                Color="Color.Warning"
                                StartIcon="@Icons.Material.Filled.Undo"
@@ -756,15 +757,9 @@
 
         try
         {
-            _lastExecutionResult = await RenameService.ExecuteRenamesAsync(_previewJobs, progress, _renameCts.Token);
-
-            // Auch bei Abbruch: bereits erfolgte Umbenennungen im Undo-Verlauf festhalten
-            if (_lastExecutionResult.SuccessfulRenames.Any())
+            using (var recording = History.Begin($"Umbenennen: {_profile.SeriesName}"))
             {
-                UndoService.RecordOperation(
-                    $"Umbenennung von {_lastExecutionResult.SuccessfulRenames.Count} Datei(en)",
-                    _lastExecutionResult.SuccessfulRenames,
-                    _lastExecutionResult.CreatedDirectories);
+                _lastExecutionResult = await RenameService.ExecuteRenamesAsync(_previewJobs, progress, _renameCts.Token, recording);
             }
 
             if (_lastExecutionResult.WasCancelled)
@@ -817,17 +812,9 @@
 
     private async Task UndoLastAction()
     {
-        if (!UndoService.CanUndo) return;
-
-        var result = await UndoService.UndoAsync();
-        if (result.Success)
+        if (History.LatestUndoable is { } latest && await UndoDialog.ConfirmAndUndoAsync(latest))
         {
-            Snackbar.Add(result.Message, Severity.Success);
             await LoadFolderFiles();
-        }
-        else
-        {
-            Snackbar.Add(result.Message, Severity.Error);
         }
     }
 

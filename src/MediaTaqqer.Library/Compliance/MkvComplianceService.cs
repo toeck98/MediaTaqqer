@@ -294,7 +294,8 @@ public class MkvComplianceService
     public async Task<BatchResult> AutoFixAsync(
         IEnumerable<FileComplianceResult> files,
         IProgress<int>? progress = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        IChangeJournal? journal = null)
     {
         var targetFiles = files.Where(f => f.Violations.Any(v => v.IsAutoFixable)).ToList();
         int total = targetFiles.Count;
@@ -322,7 +323,7 @@ public class MkvComplianceService
             {
                 try
                 {
-                    await _mkvTool.ApplyBatchEditsAsync(file.FilePath, allFixEdits, CancellationToken.None);
+                    await _mkvTool.ApplyBatchEditsAsync(file.FilePath, allFixEdits, CancellationToken.None, journal);
                     batch.SuccessCount++;
 
                     // Entferne behobene Verstöße

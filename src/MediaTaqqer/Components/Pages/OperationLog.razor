@@ -1,0 +1,144 @@
+@page "/history"
+@implements IDisposable
+@inject OperationHistory History
+@inject UndoDialog UndoDialog
+@inject IFileAccessPolicy Policy
+
+<PageTitle>Verlauf - MediaTaqqer</PageTitle>
+
+<MudText Typo="Typo.h5" Class="mb-1">
+    <MudIcon Icon="@Icons.Material.Filled.History" Class="mr-2" />
+    Verlauf
+</MudText>
+<MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">
+    Alle Änderungen an deinen Dateien. Sie lassen sich auch nach einem Neustart zurücknehmen.
+</MudText>
+
+@if (_operations.Count == 0)
+{
+    <MudAlert Severity="Severity.Info">Noch keine Änderungen.</MudAlert>
+}
+else
+{
+    <MudTable Items="_operations" Dense="true" Hover="true" Elevation="2" Breakpoint="Breakpoint.Sm">
+        <HeaderContent>
+            <MudTh Style="width: 48px;"></MudTh>
+            <MudTh Style="width: 150px;">Zeitpunkt</MudTh>
+            <MudTh>Vorgang</MudTh>
+            <MudTh Style="width: 90px;">Dateien</MudTh>
+            <MudTh Style="width: 210px;">Status</MudTh>
+            <MudTh Style="width: 170px;"></MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd>
+                <MudIconButton Icon="@(_openId == context.Id ? Icons.Material.Filled.ExpandLess : Icons.Material.Filled.ExpandMore)"
+                               Size="Size.Small"
+                               aria-label="Einzelheiten"
+                               OnClick="@(() => Toggle(context.Id))" />
+            </MudTd>
+            <MudTd DataLabel="Zeitpunkt">@context.StartedAt.LocalDateTime.ToString("dd.MM.yyyy HH:mm")</MudTd>
+            <MudTd DataLabel="Vorgang">@context.Description</MudTd>
+            <MudTd DataLabel="Dateien">@context.FileCount</MudTd>
+            <MudTd DataLabel="Status">
+                @{ var (label, color) = Describe(context.Status); }
+                <MudChip T="string" Size="Size.Small" Color="@color" Variant="Variant.Outlined">@label</MudChip>
+            </MudTd>
+            <MudTd>
+                @if (context.CanUndo)
+                {
+                    <MudButton Size="Size.Small"
+                               Variant="Variant.Outlined"
+                               StartIcon="@Icons.Material.Filled.Undo"
+                               Disabled="_isUndoing"
+                               OnClick="@(() => UndoAsync(context))">
+                        @(context.Status == OperationStatus.PartlyUndone ? "Erneut versuchen" : "Zurücknehmen")
+                    </MudButton>
+                }
+            </MudTd>
+        </RowTemplate>
+        <ChildRowContent>
+            @if (_openId == context.Id)
+            {
+                <MudTr>
+                    <td colspan="6" class="pa-4">
+                        @foreach (var change in _changes)
+                        {
+                            <MudText Typo="Typo.body2" Style="overflow-wrap: anywhere;">
+                                @if (change.Kind == ChangeKind.MkvTracks)
+                                {
+                                    @($"{Policy.ToDisplayPath(change.NewPath)}: Spureigenschaften geändert")
+                                }
+                                else
+                                {
+                                    @($"{Policy.ToDisplayPath(change.OldPath)} → {Policy.ToDisplayPath(change.NewPath)}")
+                                }
+                            </MudText>
+                        }
+                        @foreach (var error in _errors)
+                        {
+                            <MudText Typo="Typo.body2" Color="Color.Error">Nicht zurückgenommen: @error</MudText>
+                        }
+                    </td>
+                </MudTr>
+            }
+        </ChildRowContent>
+    </MudTable>
+}
+
+@code {
+    private List<Operation> _operations = [];
+    private long? _openId;
+    private List<FileChange> _changes = [];
+    private List<string> _errors = [];
+    private bool _isUndoing;
+
+    protected override void OnInitialized()
+    {
+        _operations = History.GetOperations();
+        History.OnChanged += Reload;
+    }
+
+    public void Dispose() => History.OnChanged -= Reload;
+
+    private void Reload() => InvokeAsync(() =>
+    {
+        _operations = History.GetOperations();
+        if (_openId is { } id) LoadSteps(id);
+        StateHasChanged();
+    });
+
+    private void Toggle(long operationId)
+    {
+        _openId = _openId == operationId ? null : operationId;
+        if (_openId != null) LoadSteps(operationId);
+    }
+
+    private void LoadSteps(long operationId)
+    {
+        var steps = History.GetSteps(operationId);
+        _changes = OperationHistory.GetNetChanges(steps.Select(s => s.Change));
+        _errors = steps.Where(s => s.Error != null).Select(s => s.Error!).Distinct().ToList();
+    }
+
+    private async Task UndoAsync(Operation operation)
+    {
+        _isUndoing = true;
+        try
+        {
+            await UndoDialog.ConfirmAndUndoAsync(operation);
+        }
+        finally
+        {
+            _isUndoing = false;
+        }
+    }
+
+    private static (string Label, Color Color) Describe(OperationStatus status) => status switch
+    {
+        OperationStatus.Running => ("Läuft", Color.Info),
+        OperationStatus.Completed => ("Erledigt", Color.Success),
+        OperationStatus.Interrupted => ("Unterbrochen", Color.Warning),
+        OperationStatus.PartlyUndone => ("Teilweise zurückgenommen", Color.Warning),
+        _ => ("Zurückgenommen", Color.Default)
+    };
+}
