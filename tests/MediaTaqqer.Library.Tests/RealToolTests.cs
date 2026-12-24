@@ -1,0 +1,201 @@
+using System.Text;
+using MediaTaqqer.Core.FileSystem;
+using MediaTaqqer.Core.Media;
+using MediaTaqqer.Library.Compliance;
+using MediaTaqqer.Library.MediaTools;
+using MediaTaqqer.Library.Settings;
+using Xunit;
+
+namespace MediaTaqqer.Library.Tests;
+
+/// <summary>
+/// Läuft nur mit MEDIATAQQER_REAL_TOOLS=1 (siehe tests/Dockerfile). Dann ist ein fehlendes Programm ein Fehler
+/// und kein Grund zum Überspringen.
+/// </summary>
+public sealed class RealToolFactAttribute : FactAttribute
+{
+    public RealToolFactAttribute()
+    {
+        if (Environment.GetEnvironmentVariable("MEDIATAQQER_REAL_TOOLS") != "1")
+        {
+            Skip = "Braucht MKVToolNix und ExifTool: docker build -f tests/Dockerfile .";
+        }
+    }
+}
+
+/// <summary>
+/// Prüft unsere Aufrufe gegen das echte MKVToolNix und ExifTool. Die übrigen Tests vergleichen nur Argumente und
+/// merken deshalb nicht, wenn ein Programm sie ablehnt.
+/// </summary>
+[Trait("Category", "RealTools")]
+public sealed class RealToolTests : IDisposable
+{
+    private readonly TempDirectory _temp = new();
+    private readonly ProcessRunner _runner = new();
+    private readonly SettingsService _settings;
+    private readonly MkvToolService _mkv;
+
+    public RealToolTests()
+    {
+        _settings = new SettingsService(_temp.Combine("settings", "settings.json"));
+        _mkv = new MkvToolService(_settings, _runner);
+    }
+
+    public void Dispose() => _temp.Dispose();
+
+    private async Task<string> RunAsync(string tool, params string[] arguments)
+    {
+        var result = await _runner.RunAsync(tool, arguments);
+        Assert.True(result.ExitCode == 0, $"{tool}: {result.ErrorText} {result.StdOut}");
+        return result.StdOut;
+    }
+
+    /// <summary>Zwei Tonspuren und zwei Untertitel, alle zugleich Standard.</summary>
+    private async Task<string> CreateMkvAsync(string name = "Film äöü 'Test' (2020).mkv")
+    {
+        var audio = _temp.Combine("ton.wav");
+        await File.WriteAllBytesAsync(audio, CreateSilence());
+        var subtitle = _temp.CreateFile("text.srt", "1\n00:00:00,000 --> 00:00:01,000\nHallo\n");
+        var path = _temp.Combine("medien", name);
+
+        await RunAsync("mkvmerge", "-o", path,
+            "--language", "0:eng", "--default-track", "0:yes", audio,
+            "--language", "0:ger", "--default-track", "0:yes", audio,
+            "--language", "0:ger", "--default-track", "0:yes", subtitle,
+            "--language", "0:ger", "--default-track", "0:yes", "--forced-track", "0:yes", subtitle);
+        return path;
+    }
+
+    private static byte[] CreateSilence()
+    {
+        const int sampleRate = 8000;
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream);
+        writer.Write("RIFF"u8);
+        writer.Write(36 + sampleRate * 2);
+        writer.Write("WAVEfmt "u8);
+        writer.Write(16);
+        writer.Write((short)1); // PCM
+        writer.Write((short)1); // mono
+        writer.Write(sampleRate);
+        writer.Write(sampleRate * 2);
+        writer.Write((short)2);
+        writer.Write((short)16);
+        writer.Write("data"u8);
+        writer.Write(sampleRate * 2);
+        writer.Write(new byte[sampleRate * 2]);
+        return stream.ToArray();
+    }
+
+    /// <summary>Kleinste MP4-Datei, die ExifTool beschreiben kann: Kopf und leerer Film ohne Spuren.</summary>
+    private static byte[] CreateMp4()
+    {
+        static byte[] Box(string type, byte[] content) =>
+            [.. BitConverter.GetBytes(content.Length + 8).Reverse(), .. Encoding.ASCII.GetBytes(type), .. content];
+
+        var movieHeader = new byte[100];
+        movieHeader[14] = 0x03; // Zeiteinheiten je Sekunde: 1000
+        movieHeader[15] = 0xE8;
+        movieHeader[21] = 0x01; // Geschwindigkeit 1.0
+        movieHeader[99] = 0x01; // nächste Spurnummer
+        return [.. Box("ftyp", [.. "isom"u8, 0, 0, 2, 0, .. "isom"u8]), .. Box("moov", Box("mvhd", movieHeader))];
+    }
+
+    private static MediaFile ToMediaFile(string path) => new()
+    {
+        FullPath = path,
+        FileName = Path.GetFileName(path),
+        DirectoryPath = Path.GetDirectoryName(path)!,
+        Extension = Path.GetExtension(path)
+    };
+
+    [RealToolFact]
+    public async Task ApplyBatchEdits_ChangesExactlyTheChosenTrack()
+    {
+        var path = await CreateMkvAsync();
+        var before = await _mkv.GetFileInfoAsync(path);
+        var target = before.Tracks[1];
+        TrackEdit Edit(string property, string value) =>
+            new() { TrackId = target.Id, TrackUid = target.Uid, Property = property, Value = value };
+
+        await _mkv.ApplyBatchEditsAsync(path,
+        [
+            Edit("name", "Deutsch \"5.1\" – äöü"),
+            Edit("language", "fre"),
+            Edit("flag-default", "0"),
+            Edit("flag-forced", "1"),
+            Edit("flag-hearing-impaired", "1"),
+            Edit("flag-commentary", "1")
+        ]);
+
+        var after = await _mkv.GetFileInfoAsync(path);
+        var changed = after.Tracks[1];
+        Assert.Equal("Deutsch \"5.1\" – äöü", changed.Name);
+        Assert.Equal("fre", changed.Language);
+        Assert.False(changed.IsDefault);
+        Assert.True(changed.IsForced);
+        Assert.True(changed.IsHearingImpaired);
+        Assert.True(changed.IsCommentary);
+        Assert.Equal("eng", after.Tracks[0].Language);
+        Assert.True(after.Tracks[0].IsDefault);
+    }
+
+    [RealToolFact]
+    public async Task ComplianceAutoFix_MakesTheFileCompliant()
+    {
+        await CreateMkvAsync();
+        var compliance = new MkvComplianceService(_mkv, new FileService());
+        var rules = CompliancePreset.CreateDefault().Rules;
+        var folder = _temp.Combine("medien");
+
+        var before = await compliance.ScanFolderAsync(folder, rules);
+        Assert.Equal(1, before.FailedFiles);
+
+        var fix = await compliance.AutoFixAsync(before.Results);
+        Assert.Equal(string.Empty, fix.FormatErrorSummary());
+
+        var after = await compliance.ScanFolderAsync(folder, rules);
+        Assert.Equal(1, after.PassedFiles);
+    }
+
+    [RealToolFact]
+    public async Task ApplyDates_Mkv_WritesHeaderAndFileTime()
+    {
+        var path = await CreateMkvAsync();
+        var date = new DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+
+        var result = await new MetadataService(_settings, _mkv, _runner).ApplyDatesAsync([ToMediaFile(path)], date);
+
+        Assert.Empty(result.Errors);
+        Assert.Contains("2020-01-02T03:04:05Z", await RunAsync("mkvmerge", "-J", path));
+        Assert.Equal(date, File.GetLastWriteTimeUtc(path));
+    }
+
+    [RealToolFact]
+    public async Task ApplyDates_Mp4_WritesHeaderAndFileTime()
+    {
+        var path = _temp.Combine("Film äöü.mp4");
+        await File.WriteAllBytesAsync(path, CreateMp4());
+        var date = new DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+
+        var result = await new MetadataService(_settings, _mkv, _runner).ApplyDatesAsync([ToMediaFile(path)], date);
+
+        Assert.Empty(result.Errors);
+        Assert.Equal("2020:01:02 03:04:05", (await RunAsync("exiftool", "-s3", "-CreateDate", path)).Trim());
+        Assert.Equal(date, File.GetLastWriteTimeUtc(path));
+    }
+
+    [RealToolFact]
+    public async Task Titles_AreWrittenAndClearedInMkv()
+    {
+        var path = await CreateMkvAsync();
+        var service = new MetadataService(_settings, _mkv, _runner);
+
+        Assert.Equal(1, (await service.SetTitlesFromFileNameAsync([ToMediaFile(path)])).SuccessCount);
+        Assert.Equal(Path.GetFileNameWithoutExtension(path), (await _mkv.GetFileInfoAsync(path)).Title);
+
+        Assert.Equal(1, (await service.ClearTitlesAsync([ToMediaFile(path)])).SuccessCount);
+        Assert.True(string.IsNullOrEmpty((await _mkv.GetFileInfoAsync(path)).Title));
+        Assert.Equal(4, (await _mkv.GetFileInfoAsync(path)).Tracks.Count);
+    }
+}

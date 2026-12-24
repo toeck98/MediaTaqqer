@@ -271,7 +271,7 @@
             return;
         }
 
-        var parsed = ScraperService.ParseTextList(_manualText);
+        var parsed = EpisodeListText.Parse(_manualText);
         if (parsed.Any())
         {
             _episodes = parsed;
@@ -303,7 +303,7 @@
     {
         if (_selectedEpisodeIndex >= 0 && _selectedEpisodeIndex < _episodes.Count - 1)
         {
-            _episodes = ScraperService.MergeEpisodes(_episodes, _selectedEpisodeIndex, _selectedEpisodeIndex + 1);
+            _episodes = EpisodeListText.Merge(_episodes, _selectedEpisodeIndex, _selectedEpisodeIndex + 1);
             Snackbar.Add("Episoden zusammengefasst (Doppelfolge).", Severity.Info);
         }
     }
@@ -312,7 +312,7 @@
     {
         if (_selectedEpisodeIndex >= 0)
         {
-            _episodes = ScraperService.CutAfter(_episodes, _selectedEpisodeIndex);
+            _episodes = EpisodeListText.CutAfter(_episodes, _selectedEpisodeIndex);
             Snackbar.Add("Folgende Episoden abgeschnitten.", Severity.Info);
         }
     }
@@ -336,7 +336,7 @@
     private async Task ExportText()
     {
         if (!_episodes.Any()) return;
-        var text = ScraperService.ExportToText(_episodes);
+        var text = EpisodeListText.Format(_episodes);
 
         var copied = false;
         try

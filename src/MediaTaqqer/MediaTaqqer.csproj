@@ -5,10 +5,11 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="HtmlAgilityPack" />
     <PackageReference Include="MudBlazor" />
-    <PackageReference Include="TagLibSharp" />
-    <PackageReference Include="TMDbLib" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MediaTaqqer.Library\MediaTaqqer.Library.csproj" />
   </ItemGroup>
 
   <ItemGroup>

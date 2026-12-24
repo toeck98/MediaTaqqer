@@ -148,10 +148,16 @@ Dieser Abschnitt definiert die projektspezifischen Vorgaben für **MediaTaqqer**
 - **Razor Components (`src/MediaTaqqer/Components/`)**:
   - Dienen ausschließlich der Präsentation, dem Benutzer-Input und dem Binden von Daten.
   - Enthalten **keine** Dateisystem-Operationen, CLI-Prozessaufrufe oder Scraping-Logik.
-- **Services (`src/MediaTaqqer/Services/`)**:
+- **Projekte und Abhängigkeiten** (nur in eine Richtung: Web → Library → Core):
+  - `src/MediaTaqqer.Core/`: reine Fachlogik (Dateien, Benennung, Zuordnung, Sprachen). Kein ASP.NET, keine Datenbank, keine fremden Programme, kein Netz.
+  - `src/MediaTaqqer.Library/`: Einstellungen, Online-Quellen, externe Programme, Abläufe.
+  - `src/MediaTaqqer/`: Blazor-Oberfläche.
+  - `tests/`: je Projekt ein Testprojekt, gemeinsame Hilfen in `tests/Shared/`. `tests/Dockerfile` prüft Aufrufe gegen echtes MKVToolNix und ExifTool.
+- **Paketversionen** stehen nur in `Directory.Packages.props`, gemeinsame Einstellungen in `Directory.Build.props`. Warnungen sind Fehler.
+- **Services (`src/MediaTaqqer.Core/`, `src/MediaTaqqer.Library/`)**:
   - Kapseln die gesamte Geschäftslogik.
   - Werden per Dependency Injection (`Program.cs`) registriert (bevorzuge `Scoped` für UI-bezogene Session-Dienste, `Singleton` für zustandslose Worker).
-- **Models (`src/MediaTaqqer/Models/`)**:
+- **Models (liegen beim jeweiligen Thema, z. B. `Core/Media/`)**:
   - Datenklassen, DTOs und Event-Objekte.
   - Bevorzuge `record` für unveränderliche Datenstrukturen (z. B. `MkvTrackInfo`, `Episode`).
 

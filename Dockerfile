@@ -6,6 +6,8 @@ WORKDIR /src
 
 # Restore first to leverage layer caching
 COPY global.json Directory.Build.props Directory.Packages.props ./
+COPY src/MediaTaqqer.Core/MediaTaqqer.Core.csproj src/MediaTaqqer.Core/
+COPY src/MediaTaqqer.Library/MediaTaqqer.Library.csproj src/MediaTaqqer.Library/
 COPY src/MediaTaqqer/MediaTaqqer.csproj src/MediaTaqqer/
 RUN dotnet restore src/MediaTaqqer/MediaTaqqer.csproj
 
