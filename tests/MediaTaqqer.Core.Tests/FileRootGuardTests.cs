@@ -44,6 +44,14 @@ public sealed class FileRootGuardTests : IDisposable
     }
 
     [Fact]
+    public void IsDriveRoot_TreatsWindowsNetworkShareAsOrdinaryFolder()
+    {
+        Assert.True(FileRootGuard.IsDriveRoot(Path.GetPathRoot(_temp.Path)!));
+        Assert.False(FileRootGuard.IsDriveRoot(_temp.Path));
+        Assert.False(FileRootGuard.IsDriveRoot(@"\\nas\serien"));
+    }
+
+    [Fact]
     public void LinkToSystemFolder_IsRejected()
     {
         if (OperatingSystem.IsWindows()) return;

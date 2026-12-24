@@ -47,7 +47,8 @@ public static class FileRootGuard
         string realPath;
         try
         {
-            realPath = new DirectoryInfo(path).ResolveLinkTarget(returnFinalTarget: true)?.FullName is { } target
+            // Eine Netzfreigabe wie \\nas\serien ist selbst eine Pfadwurzel, dort gibt es nichts aufzulösen
+            realPath = !IsPathRoot(path) && new DirectoryInfo(path).ResolveLinkTarget(returnFinalTarget: true)?.FullName is { } target
                 ? PathText.Normalize(target)
                 : path;
         }
@@ -86,7 +87,11 @@ public static class FileRootGuard
 
     private const string DriveRootProblem = "Ein ganzes Laufwerk kann keine Freigabe sein. Bitte einen Unterordner wählen.";
 
-    private static bool IsDriveRoot(string path) => Path.GetPathRoot(path) is { } root && (root == path || Path.TrimEndingDirectorySeparator(root) == path);
+    /// <summary>Laufwerk oder „/“, nicht aber eine Windows-Netzfreigabe: Die ist genau der Ordner, den jemand freigeben will.</summary>
+    internal static bool IsDriveRoot(string path) => IsPathRoot(path) && !path.StartsWith(@"\\", StringComparison.Ordinal);
+
+    private static bool IsPathRoot(string path) =>
+        Path.GetPathRoot(path) is { Length: > 0 } root && Path.TrimEndingDirectorySeparator(root) == Path.TrimEndingDirectorySeparator(path);
 
     private static bool IsSystemFolder(string path)
     {
