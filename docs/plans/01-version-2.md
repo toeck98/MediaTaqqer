@@ -1,6 +1,6 @@
 # Plan 01 – MediaTaqqer 2: vom Umbenenner zur Medienwerkstatt
 
-> **Status:** Entscheidungen getroffen am 24.12.2026 ([Abschnitt 9](#9-entscheidungen)). M0 ist umgesetzt (v1.4.0).
+> **Status:** Entscheidungen getroffen am 24.12.2026 ([Abschnitt 9](#9-entscheidungen)). M0 (v1.4.0) und M1 (v2.0.0) sind umgesetzt.
 > Vorbilder: ComicBäqqer (Architektur, Bedienung) und Sonarr/Radarr/Bazarr (Import, Benennung, Qualitätsregeln). Abschnitt 3.2
 > bis 3.4 beruht auf deren gelesenem Quellcode.
 
@@ -239,7 +239,7 @@ Behebt Fehler, die heute falsche Dateinamen erzeugen. Unabhängig von allem Weit
 **Abnahme:** Für die drei nachgestellten Fälle aus 2.1 gibt es Tests, die heute fehlschlagen und danach bestehen. Keine Datei ohne
 erkannte Folge kann ausgeführt werden. Verschieben um eins funktioniert.
 
-### M1 – Fundament (v2.0.0)
+### M1 – Fundament (v2.0.0) ✅
 
 | Paket | Inhalt | Größe |
 |---|---|---|
