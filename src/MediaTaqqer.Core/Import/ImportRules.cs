@@ -126,6 +126,10 @@ public sealed class UnfinishedFileRule(TimeProvider timeProvider) : IImportRule
 {
     private static readonly TimeSpan QuietTime = TimeSpan.FromMinutes(1);
     private static readonly string[] UnfinishedSuffixes = [".part", ".partial", ".crdownload", ".!qb", ".!ut", ".tmp", ".aria2"];
+
+    /// <summary>Der Rest eines laufenden Downloads.</summary>
+    public static bool IsUnfinished(string path) => UnfinishedSuffixes.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
+
     private static readonly string[] UnpackPrefixes = ["_unpack_", "_failed_"];
 
     public IEnumerable<ImportIssue> Check(ImportCandidate candidate)

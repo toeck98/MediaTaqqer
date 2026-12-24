@@ -1,0 +1,107 @@
+using MediaTaqqer.Core.FileSystem;
+using MediaTaqqer.Core.Import;
+
+namespace MediaTaqqer.Core.Tests;
+
+public sealed class LibraryIndexTests : IDisposable
+{
+    private readonly TempDirectory _temp = new();
+
+    private static readonly TitleInfo Show = new()
+    {
+        Kind = MediaKind.Show, TmdbId = 71446, Title = "Haus des Geldes", OriginalTitle = "La casa de papel", OtherTitles = ["Money Heist"], Year = 2017,
+        ImdbId = "tt6468322", TvdbId = 327417
+    };
+
+    public void Dispose() => _temp.Dispose();
+
+    private FolderMatch Find(params string[] folders)
+    {
+        foreach (var folder in folders) Directory.CreateDirectory(_temp.Combine(folder));
+        return LibraryIndex.Read(_temp.Path, TestAccess.Everything).Find(Show);
+    }
+
+    [Theory]
+    [InlineData("Haus des Geldes (2017) [tmdbid-71446]")]
+    [InlineData("Ganz anders [tvdbid-327417]")]
+    [InlineData("Haus des Geldes (2017)")]
+    [InlineData("La Casa de Papel (2017)")]
+    [InlineData("money heist (2017)")]
+    public void ExistingFolder_IsFoundWithoutDoubt(string folder)
+    {
+        var match = Find("Dark (2017)", folder, "Zoo");
+
+        Assert.Equal(_temp.Combine(folder), match.Path);
+        Assert.Null(match.Issue);
+    }
+
+    [Theory]
+    [InlineData("Haus des Geldes (2022)")]
+    [InlineData("Haus des Geldes (2017) [tmdbid-112836]")]
+    [InlineData("Haus des Geldes - Korea")]
+    [InlineData(".Haus des Geldes (2017)")]
+    public void FoldersOfOtherTitles_AreIgnored(string folder) => Assert.Null(Find(folder).Path);
+
+    [Fact]
+    public void FolderWithoutYear_NeedsConfirmation()
+    {
+        var match = Find("Haus des Geldes");
+
+        Assert.Equal(_temp.Combine("Haus des Geldes"), match.Path);
+        Assert.Equal(ImportLevel.Check, match.Issue!.Level);
+    }
+
+    [Theory]
+    [InlineData("<tvshow><uniqueid type=\"tmdb\" default=\"true\">71446</uniqueid></tvshow>", true)]
+    [InlineData("<tvshow><actor><tmdbid>71446</tmdbid></actor><imdb_id>tt6468322</imdb_id></tvshow>", true)]
+    [InlineData("https://www.themoviedb.org/tv/71446-la-casa-de-papel", true)]
+    [InlineData("<tvshow><tmdbid>112836</tmdbid></tvshow>", false)]
+    public void Nfo_ConfirmsOrExcludesAFolder(string nfo, bool belongs)
+    {
+        _temp.CreateFile(Path.Combine("Haus des Geldes", "tvshow.nfo"), nfo);
+        var match = Find();
+
+        Assert.Equal(belongs ? _temp.Combine("Haus des Geldes") : null, match.Path);
+        Assert.Null(match.Issue);
+    }
+
+    [Fact]
+    public void Nfo_FindsAFolderWithAnUnrelatedName()
+    {
+        _temp.CreateFile(Path.Combine("HdG", "tvshow.nfo"), "<tvshow><tvdbid>327417</tvdbid></tvshow>");
+        Assert.Equal(_temp.Combine("HdG"), Find("Dark").Path);
+    }
+
+    [Fact]
+    public void SeveralFolders_NeedADecision()
+    {
+        Assert.Contains("Mehrere Ordner", Find("Haus des Geldes (2017)", "Money Heist (2017)").Issue!.Message);
+        // Die ID schlägt alle Namen
+        Assert.Null(Find("X [tmdbid-71446]").Issue);
+    }
+
+    [Theory]
+    [InlineData("Staffel 1", 1, true)]
+    [InlineData("Season 01", 1, true)]
+    [InlineData("1. Staffel", 1, true)]
+    [InlineData("s1", 1, true)]
+    [InlineData("Specials", 0, true)]
+    [InlineData("Season 10", 1, false)]
+    [InlineData("Extras", 0, false)]
+    public void SeasonFolders_AreRecognized(string folder, int season, bool isFound)
+    {
+        Directory.CreateDirectory(_temp.Combine(folder));
+        Assert.Equal(isFound ? _temp.Combine(folder) : null, LibraryIndex.FindSeasonFolder(_temp.Path, season));
+    }
+
+    [Fact]
+    public void FlatShows_StayFlat()
+    {
+        Assert.Null(LibraryIndex.FindSeasonFolder(_temp.Path, 1));
+        _temp.CreateFile("Dark S01E01.mkv");
+        Assert.Equal(_temp.Path, LibraryIndex.FindSeasonFolder(_temp.Path, 1));
+
+        Directory.CreateDirectory(_temp.Combine("Season 02"));
+        Assert.Null(LibraryIndex.FindSeasonFolder(_temp.Path, 1));
+    }
+}

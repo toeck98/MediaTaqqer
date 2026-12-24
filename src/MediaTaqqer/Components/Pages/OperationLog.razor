@@ -97,6 +97,10 @@ else
                                 {
                                     @($"{Policy.ToDisplayPath(change.NewPath)}: Spureigenschaften geändert")
                                 }
+                                else if (change.Kind == ChangeKind.CopyFile)
+                                {
+                                    @($"{Policy.ToDisplayPath(change.OldPath)} kopiert nach {Policy.ToDisplayPath(change.NewPath)}")
+                                }
                                 else
                                 {
                                     @($"{Policy.ToDisplayPath(change.OldPath)} → {Policy.ToDisplayPath(change.NewPath)}")

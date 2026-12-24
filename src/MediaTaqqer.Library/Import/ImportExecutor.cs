@@ -1,0 +1,269 @@
+using MediaTaqqer.Core.FileSystem;
+using MediaTaqqer.Core.Import;
+using MediaTaqqer.Core.Parsing;
+using MediaTaqqer.Library.History;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace MediaTaqqer.Library.Import;
+
+public enum ImportOutcome
+{
+    Success,
+    Failed,
+    Cancelled
+}
+
+public sealed record ImportFileResult(ImportPlanItem Plan, ImportOutcome Outcome, string? Error = null);
+
+/// <summary>Führt einen Plan aus. Jede Datei gelingt ganz oder gar nicht, ein Fehler hält die übrigen nicht auf.</summary>
+public sealed class ImportExecutor(
+    FileOperations fileOperations,
+    FileTransfer transfer,
+    RecycleBin recycleBin,
+    DiskSpace diskSpace,
+    OperationHistory history,
+    ILogger<ImportExecutor>? logger = null)
+{
+    private readonly ILogger _logger = logger ?? NullLogger<ImportExecutor>.Instance;
+
+    /// <param name="progress">Prozent, nach Bytes gerechnet.</param>
+    /// <exception cref="IOException">Der Speicherplatz reicht nicht, es wurde nichts geändert.</exception>
+    public async Task<List<ImportFileResult>> ExecuteAsync(
+        IReadOnlyList<ImportPlanItem> plan, InboxSettings inbox, IProgress<int>? progress = null, CancellationToken ct = default)
+    {
+        var items = plan.Where(p => p.CanExecute).ToList();
+        if (items.Count == 0) return [];
+
+        if (inbox.Mode != TransferMode.Hardlink)
+        {
+            var transfers = items.Select(p => new PlannedTransfer(p.Item.File.FullPath, p.TargetPath!, p.Item.File.FileSizeBytes));
+            if (diskSpace.GetProblem(transfers, alwaysCopies: inbox.Mode == TransferMode.Copy) is { } problem) throw new IOException(problem);
+        }
+
+        var results = new List<ImportFileResult>();
+        var totalBytes = Math.Max(1, items.Sum(p => p.Item.File.FileSizeBytes));
+        long doneBytes = 0;
+        using var recording = history.Begin($"Einsortieren: {Describe(items)}");
+        foreach (var item in items)
+        {
+            if (ct.IsCancellationRequested)
+            {
+                results.Add(new ImportFileResult(item, ImportOutcome.Cancelled));
+                continue;
+            }
+
+            var before = doneBytes;
+            results.Add(await ImportAsync(item, inbox.Mode, recording, new ByteProgress(b => progress?.Report((int)((before + b) * 100 / totalBytes))), ct));
+            doneBytes += item.Item.File.FileSizeBytes;
+            progress?.Report((int)(doneBytes * 100 / totalBytes));
+        }
+
+        if (inbox.Mode == TransferMode.Move) await Task.Run(() => CleanUp(results, inbox, recording), CancellationToken.None);
+        return results;
+    }
+
+    private sealed class ByteProgress(Action<long> report) : IProgress<long>
+    {
+        public void Report(long value) => report(value);
+    }
+
+    private static string Describe(List<ImportPlanItem> items)
+    {
+        var titles = items.Select(i => i.Item.Candidate.Title!.DisplayName).Distinct().ToList();
+        return titles.Count <= 2 ? string.Join(", ", titles) : $"{titles[0]} und {titles.Count - 1} weitere";
+    }
+
+    private async Task<ImportFileResult> ImportAsync(ImportPlanItem plan, TransferMode mode, OperationRecording recording, IProgress<long> progress, CancellationToken ct)
+    {
+        // Erledigte Schritte, um sie bei einem Fehler in umgekehrter Reihenfolge zurückzunehmen
+        var undo = new Stack<(long ChangeId, Func<Task> Revert)>();
+        var createdDirectories = new List<string>();
+        try
+        {
+            EnsureUnchanged(plan);
+            await Task.Run(() => fileOperations.CreateDirectoryTracked(Path.GetDirectoryName(plan.TargetPath!)!, createdDirectories, recording), CancellationToken.None);
+
+            var source = plan.Item.File.FullPath;
+            var target = plan.TargetPath!;
+            if (plan.Selection.Choice == ExistingFileChoice.Replace)
+            {
+                // Die neue Datei liegt vollständig daneben, bevor die alte weicht
+                var parked = target + FileTransfer.PartSuffix;
+                for (var i = 2; File.Exists(parked); i++) parked = $"{target}{FileTransfer.PartSuffix}{i}";
+                await TransferAsync(source, parked, progress);
+                foreach (var old in plan.Existing) await Task.Run(() => DiscardExisting(old.Path), CancellationToken.None);
+                await Task.Run(() => Move(parked, target), CancellationToken.None);
+            }
+            else
+            {
+                await TransferAsync(source, target, progress);
+            }
+
+            foreach (var companion in plan.Companions.Where(c => File.Exists(c.Source))) await TransferAsync(companion.Source, companion.Target, null);
+            return new ImportFileResult(plan, ImportOutcome.Success);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or OperationCanceledException)
+        {
+            var problem = await RollBackAsync(undo, createdDirectories, recording);
+            if (ex is OperationCanceledException) return new ImportFileResult(plan, ImportOutcome.Cancelled, problem);
+
+            _logger.LogWarning(ex, "{File} ließ sich nicht einsortieren", plan.Item.File.FileName);
+            return new ImportFileResult(plan, ImportOutcome.Failed, problem == null ? ex.Message : $"{ex.Message} {problem}");
+        }
+
+        async Task TransferAsync(string from, string to, IProgress<long>? bytes)
+        {
+            var id = await Task.Run(() => transfer.TransferAsync(from, to, mode, recording, bytes, ct), CancellationToken.None);
+            undo.Push((id, () => transfer.RevertAsync(from, to, mode)));
+        }
+
+        void Move(string from, string to)
+        {
+            var id = fileOperations.MoveFile(from, to, recording);
+            undo.Push((id, () => Task.Run(() => fileOperations.MoveFile(to, from))));
+        }
+
+        void DiscardExisting(string path)
+        {
+            // Alte Untertitel passen selten zur neuen Fassung
+            var baseName = Path.GetFileNameWithoutExtension(path);
+            var companions = Directory.EnumerateFiles(Path.GetDirectoryName(path)!)
+                .Where(f => SidecarMatcher.HasSidecarExtension(f) && SidecarMatcher.BelongsTo(baseName, Path.GetFileName(f)))
+                .ToList();
+            foreach (var file in companions.Prepend(path))
+            {
+                var id = 0L;
+                var binned = recycleBin.Discard(file, new CapturingJournal(recording, i => id = i));
+                undo.Push((id, () => Task.Run(() => fileOperations.MoveFile(binned, file))));
+            }
+        }
+    }
+
+    /// <summary>Reicht alles weiter und merkt sich die Nummer der Änderung.</summary>
+    private sealed class CapturingJournal(IChangeJournal inner, Action<long> onBegin) : IChangeJournal
+    {
+        public long Begin(FileChange change)
+        {
+            var id = inner.Begin(change);
+            onBegin(id);
+            return id;
+        }
+
+        public void Complete(long changeId) => inner.Complete(changeId);
+        public void Discard(long changeId) => inner.Discard(changeId);
+    }
+
+    private static void EnsureUnchanged(ImportPlanItem plan)
+    {
+        var file = plan.Item.File;
+        var now = new FileInfo(file.FullPath);
+        if (!now.Exists) throw new FileNotFoundException("Die Datei ist nicht mehr vorhanden.");
+
+        // Bei Verknüpfungen stammen Größe und Zeit vom Ziel
+        var content = now.ResolveLinkTarget(returnFinalTarget: true) as FileInfo ?? now;
+        if (content.Length != file.FileSizeBytes || content.LastWriteTime != file.LastWriteTime)
+        {
+            throw new IOException("Die Datei hat sich seit der Prüfung geändert. Bitte den Eingang neu einlesen.");
+        }
+
+        if (plan.Existing.FirstOrDefault(e => !File.Exists(e.Path)) is { } missing)
+        {
+            throw new IOException($"„{Path.GetFileName(missing.Path)}“ gibt es in der Bibliothek nicht mehr. Bitte den Eingang neu einlesen.");
+        }
+    }
+
+    /// <returns>Hinweis, wenn etwas nicht zurückging. Es steht dann noch im Verlauf.</returns>
+    private async Task<string?> RollBackAsync(Stack<(long ChangeId, Func<Task> Revert)> undo, List<string> createdDirectories, OperationRecording recording)
+    {
+        string? problem = null;
+        while (undo.TryPop(out var step))
+        {
+            try
+            {
+                await step.Revert();
+                recording.Discard(step.ChangeId);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _logger.LogWarning(ex, "Ein Schritt ließ sich nicht zurücknehmen");
+                problem = "Nicht alles ließ sich zurücknehmen, Einzelheiten stehen im Verlauf.";
+            }
+        }
+
+        foreach (var directory in createdDirectories.AsEnumerable().Reverse()) TryDeleteIfEmpty(directory, null);
+        return problem;
+    }
+
+    /// <summary>
+    /// Räumt die Ordner auf, aus denen gerade verschoben wurde. Andere Videos, Untertitel und laufende Downloads halten das auf,
+    /// der Eingangsordner selbst bleibt immer unberührt.
+    /// </summary>
+    private void CleanUp(List<ImportFileResult> results, InboxSettings inbox, OperationRecording recording)
+    {
+        var inboxPath = PathOf(inbox.Path);
+        var folders = results.Where(r => r.Outcome == ImportOutcome.Success)
+            .SelectMany(r => r.Plan.Companions.Select(c => c.Source).Prepend(r.Plan.Item.File.FullPath))
+            .Select(f => PathOf(Path.GetDirectoryName(f)!))
+            .Distinct()
+            .OrderByDescending(f => f.Length);
+
+        foreach (var folder in folders)
+        {
+            if (!IsBelow(folder, inboxPath) || !Directory.Exists(folder)) continue;
+
+            try
+            {
+                if (inbox.DiscardLeftovers) DiscardLeftovers(folder, recording);
+                foreach (var directory in Directory.EnumerateDirectories(folder, "*", OwnFiles).OrderByDescending(d => d.Length).ToList()) TryDeleteIfEmpty(directory, recording);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Aufräumen ist Kür, die Dateien sind einsortiert
+                _logger.LogInformation(ex, "{Folder} ließ sich nicht aufräumen", folder);
+            }
+
+            for (var current = folder; IsBelow(current, inboxPath) && TryDeleteIfEmpty(current, recording); current = Path.GetDirectoryName(current)!)
+            {
+            }
+        }
+    }
+
+    /// <summary>Verknüpfungen nicht folgen: Was dahinter liegt, gehört nicht zum Download.</summary>
+    private static readonly EnumerationOptions OwnFiles = new() { RecurseSubdirectories = true, AttributesToSkip = FileAttributes.ReparsePoint };
+
+    private void DiscardLeftovers(string folder, OperationRecording recording)
+    {
+        var files = Directory.EnumerateFiles(folder, "*", OwnFiles).ToList();
+        if (files.Any(f => IsWorthKeeping(f, folder))) return;
+        foreach (var file in files) recycleBin.Discard(file, recording);
+    }
+
+    private static bool IsWorthKeeping(string path, string folder)
+    {
+        if (SidecarMatcher.IsSubtitle(path) || UnfinishedFileRule.IsUnfinished(path)) return true;
+        if (!FileService.IsVideo(path)) return false;
+
+        var folders = Path.GetRelativePath(folder, Path.GetDirectoryName(path)!).Split(Path.DirectorySeparatorChar).Where(f => f != ".").Reverse();
+        var name = MediaPathParser.Parse(Path.GetFileName(path), folders).Name;
+        return !name.IsSample;
+    }
+
+    private bool TryDeleteIfEmpty(string directory, OperationRecording? recording)
+    {
+        try
+        {
+            return fileOperations.DeleteDirectoryIfEmpty(directory, recording);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogInformation(ex, "Ordner {Folder} ließ sich nicht entfernen", directory);
+            return false;
+        }
+    }
+
+    private static string PathOf(string path) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+
+    private static bool IsBelow(string path, string parent) =>
+        path.Length > parent.Length && path.StartsWith(parent + Path.DirectorySeparatorChar, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+}

@@ -4,6 +4,9 @@ public enum ChangeKind
 {
     MoveFile,
     MoveDirectory,
+
+    /// <summary>Kopie oder Hardlink, die Quelle bleibt. Beim Zurücknehmen kommt die Kopie in den Papierkorb.</summary>
+    CopyFile,
     CreateDirectory,
     DeleteDirectory,
 

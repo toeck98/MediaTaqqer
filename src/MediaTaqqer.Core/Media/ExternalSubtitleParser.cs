@@ -24,7 +24,7 @@ public static class ExternalSubtitleParser
         var baseName = Path.GetFileNameWithoutExtension(video.FileName);
         return video.CompanionFiles
             .Select(path => Path.GetFileName(path))
-            .Where(IsSubtitle)
+            .Where(SidecarMatcher.IsSubtitle)
             .Select(name => Parse(baseName, name))
             .ToList();
     }
@@ -46,7 +46,4 @@ public static class ExternalSubtitleParser
         if (LanguageNames.TryGetValue(part, out var named)) return named;
         return LanguageCodes.IsKnown(part) ? LanguageCodes.Normalize(part) : null;
     }
-
-    private static bool IsSubtitle(string fileName) =>
-        SidecarMatcher.SubtitleExtensions.Contains(Path.GetExtension(fileName), StringComparer.OrdinalIgnoreCase);
 }

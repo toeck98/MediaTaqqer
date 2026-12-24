@@ -28,8 +28,10 @@ public static class SidecarMatcher
     public static bool IsProtectedFile(string fileName)
     {
         if (fileName.EndsWith(".nfo", StringComparison.OrdinalIgnoreCase)) return true;
-        return SubtitleExtensions.Any(ext => fileName.EndsWith(ext, StringComparison.OrdinalIgnoreCase));
+        return IsSubtitle(fileName);
     }
+
+    public static bool IsSubtitle(string path) => SubtitleExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// Prüft, ob <paramref name="candidateFileName"/> (nur Dateiname, kein Pfad) zum Video mit dem

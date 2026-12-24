@@ -1,4 +1,5 @@
 using MediaTaqqer.Core.FileSystem;
+using MediaTaqqer.Core.Import;
 using MediaTaqqer.Core.Naming;
 
 namespace MediaTaqqer.Library.Settings;
@@ -19,6 +20,15 @@ public class AppSettings
     /// <summary>Ordner, auf die MediaTaqqer zugreifen darf. <c>null</c> heißt: noch nie eingerichtet.</summary>
     public List<FileRootSettings>? Roots { get; set; }
 
+    /// <summary>Ordner, in denen neue Dateien ankommen.</summary>
+    public List<InboxSettings> Inboxes { get; set; } = [];
+
+    /// <summary>Film- und Serienordner. Neue Titel kommen in den ersten passenden, vorhandene werden in allen gesucht.</summary>
+    public List<LibrarySettings> Libraries { get; set; } = [];
+
+    /// <summary>Vorlagen für Ordner und Dateien der Bibliothek.</summary>
+    public LibraryNamingSettings LibraryNaming { get; set; } = new();
+
     /// <summary>So viele Tage bleiben Dateien im Papierkorb, 0 heißt für immer.</summary>
     public int RecycleBinRetentionDays { get; set; } = 30;
 
@@ -31,6 +41,9 @@ public class AppSettings
         var copy = (AppSettings)MemberwiseClone();
         copy.RecentFolders = [.. RecentFolders];
         copy.Roots = Roots?.Select(r => r.Clone()).ToList();
+        copy.Inboxes = Inboxes.Select(i => i.Clone()).ToList();
+        copy.Libraries = Libraries.Select(l => l.Clone()).ToList();
+        copy.LibraryNaming = LibraryNaming with { };
         return copy;
     }
 }

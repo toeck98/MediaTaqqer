@@ -1,0 +1,140 @@
+using MediaTaqqer.Core.FileSystem;
+using MediaTaqqer.Core.Import;
+using MediaTaqqer.Core.Media;
+using MediaTaqqer.Library.Data;
+using MediaTaqqer.Library.History;
+using MediaTaqqer.Library.Import;
+using MediaTaqqer.Library.MediaTools;
+using MediaTaqqer.Library.Settings;
+
+namespace MediaTaqqer.Library.Tests;
+
+/// <summary>Eingang, Bibliothek und ein kleiner TMDb-Bestand in einem temporären Ordner.</summary>
+internal sealed class ImportFixture : IDisposable
+{
+    /// <summary>Liefert je Datei die im Test festgelegte Laufzeit, sonst 50 Minuten.</summary>
+    private sealed class FakeDetailsReader() : MediaDetailsReader(null!, TestAccess.Everything)
+    {
+        public Dictionary<string, int> Minutes { get; } = [];
+
+        public override Task<MediaDetails?> ReadAsync(string filePath, CancellationToken ct = default) => Task.FromResult<MediaDetails?>(new MediaDetails
+        {
+            Duration = TimeSpan.FromMinutes(Minutes.GetValueOrDefault(Path.GetFileName(filePath), 50)),
+            Width = filePath.Contains("2160p") ? 3840 : 1920,
+            Height = filePath.Contains("2160p") ? 2160 : 1080,
+            AudioTrackCount = 1
+        });
+    }
+
+    private sealed class Volumes(string root) : DiskSpace
+    {
+        public bool HasSeparateLibrary { get; set; }
+        public long FreeBytes { get; set; } = long.MaxValue;
+
+        protected override IReadOnlyList<string> GetMounts() =>
+            HasSeparateLibrary ? [Path.GetPathRoot(root)!, Path.Combine(root, "filme"), Path.Combine(root, "serien")] : [Path.GetPathRoot(root)!];
+
+        public override long? GetFreeBytes(string path) => FreeBytes;
+    }
+
+    private readonly AppDatabase _database;
+    private readonly FakeDetailsReader _details = new();
+    private readonly Volumes _volumes;
+    private readonly ImportPlanner _planner;
+    private readonly ImportExecutor _executor;
+    private readonly SettingsService _settings;
+
+    public ImportFixture()
+    {
+        foreach (var folder in new[] { "eingang", "filme", "serien" }) Directory.CreateDirectory(Temp.Combine(folder));
+        Inbox = new InboxSettings { Path = Temp.Combine("eingang") };
+
+        _database = new AppDatabase(Temp.Combine("daten", AppDatabase.FileName));
+        _settings = new SettingsService(Temp.Combine("daten", "settings.json"));
+        ConfigureAsync(_ => { }).GetAwaiter().GetResult();
+
+        var tmdb = Server.CreateService(_settings);
+        var decisions = new ImportDecisions(_database);
+        Analyzer = new ImportAnalyzer(new FileService(TestAccess.Everything), _details, new TitleMatcher(tmdb, decisions), new EpisodeResolver(tmdb), decisions);
+
+        var access = new TestAccess(Temp.Path);
+        var bin = new RecycleBin(access, TestAccess.Operations);
+        _volumes = new Volumes(Temp.Path);
+        History = new OperationHistory(_database, TestAccess.Operations, bin, new MkvToolService(_settings, new FakeProcessRunner(), access));
+        History.Initialize();
+        _planner = new ImportPlanner(_settings, access, _details, _volumes);
+        _executor = new ImportExecutor(TestAccess.Operations, new FileTransfer(access, TestAccess.Operations, _volumes), bin, _volumes, History);
+
+        Server.BodyFor = new TmdbCatalog()
+            .AddShow(1, "Dark", 2017, new() { [1] = TmdbCatalog.Episodes(10), [2] = TmdbCatalog.Episodes(8), [3] = TmdbCatalog.Episodes(8) }, runtime: 50)
+            .AddShow(2, "Haus des Geldes", 2017, new() { [1] = TmdbCatalog.Episodes(13) }, original: "La casa de papel", language: "es", others: ["Money Heist"])
+            .AddShow(3, "Das Büro", 2005, new() { [0] = TmdbCatalog.Episodes(3), [1] = TmdbCatalog.Episodes(6) }, original: "The Office", popularity: 90)
+            .AddShow(4, "The Office", 2001, new() { [1] = TmdbCatalog.Episodes(6) }, popularity: 20)
+            .AddMovie(10, "Inception", 2010, runtime: 148)
+            .AddMovie(11, "Die Verurteilten", 1994, original: "The Shawshank Redemption", runtime: 142)
+            .AddMovie(12, "Dune", 1984, popularity: 20, runtime: 137)
+            .AddMovie(13, "Dune", 2021, popularity: 80, runtime: 155)
+            .AddMovie(14, "Dune Teil Eins", 2005, runtime: 100)
+            .AddMovie(15, "Dune Buggy", 1995)
+            .Answer;
+    }
+
+    public TempDirectory Temp { get; } = new();
+    public StubTmdbServer Server { get; } = new();
+    public ImportAnalyzer Analyzer { get; }
+    public OperationHistory History { get; }
+    public InboxSettings Inbox { get; }
+
+    /// <summary>Film- und Serienordner liegen auf einem anderen Laufwerk als der Eingang.</summary>
+    public bool HasSeparateLibrary { set => _volumes.HasSeparateLibrary = value; }
+    public long FreeBytes { set => _volumes.FreeBytes = value; }
+
+    public Task ConfigureAsync(Action<AppSettings> change)
+    {
+        var settings = new AppSettings
+        {
+            TmdbApiKey = "key",
+            Libraries =
+            [
+                new LibrarySettings { Kind = MediaKind.Movie, Path = Temp.Combine("filme") },
+                new LibrarySettings { Kind = MediaKind.Show, Path = Temp.Combine("serien") }
+            ]
+        };
+        change(settings);
+        return _settings.SaveSettingsAsync(settings);
+    }
+
+    /// <summary>Legt eine Datei in den Eingang, alt genug, um als fertig zu gelten.</summary>
+    public string Add(string path, int? minutes = null, string? content = null)
+    {
+        var fullPath = Temp.CreateFile(Path.Combine("eingang", path), content ?? path);
+        File.SetLastWriteTime(fullPath, new DateTime(2020, 1, 1));
+        if (minutes != null) _details.Minutes[Path.GetFileName(path)] = minutes.Value;
+        return fullPath;
+    }
+
+    public async Task<List<ImportItem>> AnalyzeAsync() => (await Analyzer.AnalyzeAsync(Inbox.Path)).Items;
+
+    public async Task<List<ImportPlanItem>> PlanAsync(ExistingFileChoice choice = ExistingFileChoice.Ask) =>
+        await PlanAsync((await AnalyzeAsync()).Select(i => new ImportSelection(i, choice)));
+
+    public Task<List<ImportPlanItem>> PlanAsync(IEnumerable<ImportSelection> selections) => _planner.PlanAsync(selections.ToList(), Inbox.Mode, new LibrarySnapshot());
+
+    public Task<List<ImportFileResult>> ExecuteAsync(IReadOnlyList<ImportPlanItem> plan, IProgress<int>? progress = null, CancellationToken ct = default) =>
+        _executor.ExecuteAsync(plan, Inbox, progress, ct);
+
+    /// <summary>Alle Dateien unter einem Ordner, mit „/“ als Trenner.</summary>
+    public List<string> FilesIn(string folder) => !Directory.Exists(Temp.Combine(folder))
+        ? []
+        : Directory.GetFiles(Temp.Combine(folder), "*", SearchOption.AllDirectories)
+            .Select(f => Path.GetRelativePath(Temp.Combine(folder), f).Replace('\\', '/')).Order(StringComparer.Ordinal).ToList();
+
+    /// <summary>Namen der Dateien im Papierkorb.</summary>
+    public List<string> Discarded => FilesIn(RecycleBin.FolderName).Select(f => f.Split('/')[^1]).Where(f => f != ".ignore").ToList();
+
+    public void Dispose()
+    {
+        _database.Dispose();
+        Temp.Dispose();
+    }
+}

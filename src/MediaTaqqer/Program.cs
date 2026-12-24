@@ -61,6 +61,9 @@ builder.Services.AddSingleton<ImportDecisions>();
 builder.Services.AddSingleton<TitleMatcher>();
 builder.Services.AddSingleton<EpisodeResolver>();
 builder.Services.AddSingleton<ImportAnalyzer>();
+builder.Services.AddSingleton<FileTransfer>();
+builder.Services.AddSingleton<ImportPlanner>();
+builder.Services.AddSingleton<ImportExecutor>();
 builder.Services.AddSingleton<GoProRenameService>();
 builder.Services.AddSingleton<TMDbService>();
 builder.Services.AddSingleton(services => new AppDatabase(

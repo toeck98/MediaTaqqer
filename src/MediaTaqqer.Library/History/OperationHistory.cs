@@ -17,6 +17,7 @@ namespace MediaTaqqer.Library.History;
 public sealed class OperationHistory(
     AppDatabase database,
     FileOperations fileOperations,
+    RecycleBin recycleBin,
     MkvToolService mkvTool,
     ILogger<OperationHistory>? logger = null)
 {
@@ -145,11 +146,11 @@ public sealed class OperationHistory(
             switch (change.Kind)
             {
                 case ChangeKind.MoveFile or ChangeKind.MoveDirectory:
-                    var previous = net.FindIndex(n => n.Kind == change.Kind && n.NewPath == change.OldPath);
+                    var previous = net.FindIndex(n => (n.Kind == change.Kind || n.Kind == ChangeKind.CopyFile) && n.NewPath == change.OldPath);
                     if (previous < 0) net.Add(change);
                     else net[previous] = net[previous] with { NewPath = change.NewPath };
                     break;
-                case ChangeKind.MkvTracks:
+                case ChangeKind.CopyFile or ChangeKind.MkvTracks:
                     net.Add(change);
                     break;
             }
@@ -261,6 +262,11 @@ public sealed class OperationHistory(
                 EnsureFree(change);
                 fileOperations.CreateDirectoryTracked(Path.GetDirectoryName(change.OldPath)!, []);
                 fileOperations.MoveDirectory(change.NewPath, change.OldPath);
+                break;
+
+            case ChangeKind.CopyFile:
+                // Papierkorb statt löschen: Die Quelle könnte inzwischen fehlen
+                if (File.Exists(change.NewPath)) recycleBin.Discard(change.NewPath);
                 break;
 
             case ChangeKind.CreateDirectory:
