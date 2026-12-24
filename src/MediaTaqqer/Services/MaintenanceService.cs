@@ -1,10 +1,11 @@
 using MediaTaqqer.Core.FileSystem;
+using MediaTaqqer.Library.Health;
 using MediaTaqqer.Library.Settings;
 
 namespace MediaTaqqer.Services;
 
-/// <summary>Räumt regelmäßig auf: beim Start und danach zweimal am Tag.</summary>
-public sealed class MaintenanceService(SettingsService settingsService, RecycleBin recycleBin, ILogger<MaintenanceService> logger) : BackgroundService
+/// <summary>Prüft das System und räumt auf: beim Start und danach zweimal am Tag.</summary>
+public sealed class MaintenanceService(SettingsService settingsService, RecycleBin recycleBin, SystemCheck systemCheck, ILogger<MaintenanceService> logger) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -13,7 +14,12 @@ public sealed class MaintenanceService(SettingsService settingsService, RecycleB
         {
             try
             {
+                await CheckSystemAsync(stoppingToken);
                 await PurgeRecycleBinAsync();
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -21,6 +27,14 @@ public sealed class MaintenanceService(SettingsService settingsService, RecycleB
             }
         }
         while (await WaitAsync(timer, stoppingToken));
+    }
+
+    private async Task CheckSystemAsync(CancellationToken ct)
+    {
+        foreach (var item in (await systemCheck.RunAsync(ct)).Where(i => i.State >= CheckState.Warning))
+        {
+            logger.LogWarning("Systemprüfung, {Name}: {Message}", item.Name, item.Message);
+        }
     }
 
     private async Task PurgeRecycleBinAsync()

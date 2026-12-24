@@ -24,7 +24,7 @@ RUN dotnet publish src/MediaTaqqer/MediaTaqqer.csproj \
 FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS final
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends mkvtoolnix libimage-exiftool-perl \
+    && apt-get install -y --no-install-recommends mkvtoolnix libimage-exiftool-perl curl \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -39,5 +39,8 @@ ENV XDG_CONFIG_HOME=/data
 VOLUME ["/data", "/media"]
 
 EXPOSE 8080
+
+HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --start-interval=2s \
+    CMD curl --fail --silent --show-error http://127.0.0.1:8080/health || exit 1
 
 ENTRYPOINT ["dotnet", "MediaTaqqer.dll"]

@@ -1,11 +1,19 @@
 @inherits LayoutComponentBase
+@using MediaTaqqer.Services.Access
 @implements IDisposable
 @inject SettingsService SettingsService
 @inject OperationHistory History
 @inject UndoDialog UndoDialog
 @inject IFileAccessPolicy Policy
+@inject AccessPassword Password
+@inject NavigationManager Navigation
 
 <MudThemeProvider Theme="_theme" @bind-IsDarkMode="_isDarkMode" />
+@if (_isSessionOver)
+{
+    <MudText Class="pa-6">Das Passwort wurde geändert. <a href="@AccessSetup.LoginPath">Neu anmelden</a></MudText>
+    return;
+}
 <MudPopoverProvider />
 <MudDialogProvider FullWidth="true" MaxWidth="MaxWidth.Medium" CloseButton="true" BackdropClick="false" />
 <MudSnackbarProvider />
@@ -37,6 +45,15 @@
         <MudTooltip Text="Einstellungen">
             <MudIconButton Icon="@Icons.Material.Filled.Settings" Color="Color.Inherit" Href="/settings" />
         </MudTooltip>
+        @if (Password.IsSet)
+        {
+            <form method="post" action="@AccessSetup.LogoutPath">
+                <AntiforgeryToken />
+                <MudTooltip Text="Abmelden">
+                    <MudIconButton Icon="@Icons.Material.Filled.Logout" Color="Color.Inherit" ButtonType="ButtonType.Submit" aria-label="Abmelden" />
+                </MudTooltip>
+            </form>
+        }
     </MudAppBar>
 
     <MudDrawer @bind-Open="_drawerOpen" ClipMode="DrawerClipMode.Always" Elevation="3" Variant="DrawerVariant.Responsive">
@@ -67,6 +84,8 @@
 @code {
     private bool _drawerOpen = true;
     private bool _isDarkMode = true;
+    private string? _passwordStamp;
+    private bool _isSessionOver;
 
     private readonly MudTheme _theme = new()
     {
@@ -94,6 +113,8 @@
 
     protected override async Task OnInitializedAsync()
     {
+        _passwordStamp = Password.Stamp;
+        Password.OnChanged += OnPasswordChanged;
         History.OnChanged += Refresh;
         SettingsService.OnSettingsChanged += Refresh;
         var settings = await SettingsService.GetSettingsAsync();
@@ -105,8 +126,20 @@
         InvokeAsync(StateHasChanged);
     }
 
+    /// <summary>
+    /// Eine offene Verbindung prüft ihr Cookie nicht erneut. Mit einem neuen Passwort endet sie deshalb hier: Die Seite
+    /// wird auf dem Server abgebaut, erst danach folgt die Weiterleitung.
+    /// </summary>
+    private void OnPasswordChanged() => InvokeAsync(() =>
+    {
+        _isSessionOver = Password.IsSet && Password.Stamp != _passwordStamp;
+        StateHasChanged();
+        if (_isSessionOver) Navigation.NavigateTo(AccessSetup.LoginPath, forceLoad: true);
+    });
+
     public void Dispose()
     {
+        Password.OnChanged -= OnPasswordChanged;
         History.OnChanged -= Refresh;
         SettingsService.OnSettingsChanged -= Refresh;
     }

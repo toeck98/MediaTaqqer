@@ -246,9 +246,19 @@ public class MetadataService
         }
     }
 
+    /// <summary>
+    /// Ist ExifTool nirgends vorhanden, meldet der <see cref="IProcessRunner"/> einen verständlichen Fehler; die Datei wird
+    /// dann als fehlgeschlagen gemeldet statt still übersprungen.
+    /// </summary>
+    public async Task<string> GetExifToolPathAsync()
+    {
+        var settings = await _settingsService.GetSettingsAsync();
+        return ToolLocator.FindFile(settings.ExifToolPath) ?? "exiftool";
+    }
+
     private async Task UpdateMp4DateHeaderAsync(string filePath, DateTime dateTimeUtc)
     {
-        var exifToolPath = await ResolveExifToolPathAsync();
+        var exifToolPath = await GetExifToolPathAsync();
 
         // MP4/QuickTime speichert Zeitstempel als UTC. ExifTool schreibt den übergebenen Wert ohne
         // Zeitzonen-Umrechnung (QuickTimeUTC-Option nicht gesetzt), daher wird hier bewusst UTC übergeben.
@@ -270,27 +280,6 @@ public class MetadataService
         {
             throw new InvalidOperationException($"ExifTool Fehler (ExitCode {result.ExitCode}): {result.ErrorText}");
         }
-    }
-
-    private async Task<string> ResolveExifToolPathAsync()
-    {
-        var settings = await _settingsService.GetSettingsAsync();
-        var configured = settings.ExifToolPath;
-
-        if (!string.IsNullOrWhiteSpace(configured))
-        {
-            if (File.Exists(configured)) return configured;
-
-            if (!Path.IsPathRooted(configured))
-            {
-                var localPath = Path.Combine(AppContext.BaseDirectory, configured);
-                if (File.Exists(localPath)) return localPath;
-            }
-        }
-
-        // Fallback: PATH-Umgebungsvariable. Ist ExifTool dort nicht vorhanden, meldet der ProcessRunner
-        // einen verständlichen Fehler - die Datei wird dann als fehlgeschlagen gemeldet statt still übersprungen.
-        return "exiftool";
     }
 }
 

@@ -1,0 +1,90 @@
+@implements IDisposable
+@inject SystemCheck Check
+
+<MudPaper Elevation="2" Class="pa-4 mb-6">
+    <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween" Class="mb-2">
+        <MudText Typo="Typo.h6">@Summary</MudText>
+        <MudButton Variant="Variant.Text" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh" Disabled="_isRunning" OnClick="RunAsync">
+            Erneut prüfen
+        </MudButton>
+    </MudStack>
+    @if (_isRunning || Check.Latest == null)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-2" />
+    }
+    <MudGrid Spacing="2">
+        @foreach (var item in (Check.Latest ?? []).OrderByDescending(i => i.State >= CheckState.Warning ? i.State : CheckState.Ok))
+        {
+            <MudItem @key="item.Name" xs="12" sm="6" lg="4">
+                <div class="d-flex align-start gap-2">
+                    <MudIcon Icon="@GetIcon(item.State)" Color="@GetColor(item.State)" Title="@GetLabel(item.State)" />
+                    <div>
+                        <MudText Typo="Typo.subtitle2">@item.Name</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary">@item.Message</MudText>
+                    </div>
+                </div>
+            </MudItem>
+        }
+    </MudGrid>
+</MudPaper>
+
+@code {
+    private bool _isRunning;
+
+    private string Summary
+    {
+        get
+        {
+            if (Check.Latest is not { } items) return "System wird geprüft";
+            return items.Count(i => i.State >= CheckState.Warning) switch
+            {
+                0 => "Alles bereit",
+                1 => "Ein Punkt braucht Aufmerksamkeit",
+                var count => $"{count} Punkte brauchen Aufmerksamkeit"
+            };
+        }
+    }
+
+    protected override void OnInitialized() => Check.OnChanged += Refresh;
+
+    private async Task RunAsync()
+    {
+        _isRunning = true;
+        try
+        {
+            await Check.RunAsync();
+        }
+        finally
+        {
+            _isRunning = false;
+        }
+    }
+
+    private void Refresh() => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Check.OnChanged -= Refresh;
+
+    private static string GetIcon(CheckState state) => state switch
+    {
+        CheckState.Ok => Icons.Material.Filled.CheckCircle,
+        CheckState.Info => Icons.Material.Filled.Info,
+        CheckState.Warning => Icons.Material.Filled.Warning,
+        _ => Icons.Material.Filled.Error
+    };
+
+    private static Color GetColor(CheckState state) => state switch
+    {
+        CheckState.Ok => Color.Success,
+        CheckState.Info => Color.Info,
+        CheckState.Warning => Color.Warning,
+        _ => Color.Error
+    };
+
+    private static string GetLabel(CheckState state) => state switch
+    {
+        CheckState.Ok => "In Ordnung",
+        CheckState.Info => "Hinweis",
+        CheckState.Warning => "Warnung",
+        _ => "Fehler"
+    };
+}
