@@ -73,6 +73,12 @@ public static class EpisodeMatcher
                 $"Die Datei gehört zu Staffel {season}, eingestellt ist Staffel {seasonNumber}.");
         }
 
+        if (info.Season == null && seasonNumber != 1)
+        {
+            // „Folge 27“ kann durchlaufend gezählt sein und dann in jeder Staffel liegen
+            return new EpisodeAssignment(file, null, $"Der Dateiname nennt Folge {first}, aber keine Staffel.");
+        }
+
         var last = info.SecondEpisode ?? first;
         var covering = new List<Episode>();
         for (var number = first; number <= last; number++)

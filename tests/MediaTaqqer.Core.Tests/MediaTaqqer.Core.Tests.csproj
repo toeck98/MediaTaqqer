@@ -21,4 +21,8 @@
     <ProjectReference Include="..\..\src\MediaTaqqer.Core\MediaTaqqer.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Update="Parsing\release-names.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

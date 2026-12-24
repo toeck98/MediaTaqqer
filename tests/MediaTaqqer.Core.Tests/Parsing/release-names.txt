@@ -1,0 +1,251 @@
+# Namensmuster für den ReleaseNameParser: „Name => Erwartung“.
+#
+# Immer geprüft (fehlt die Angabe, muss sie leer sein): t=Titel y=Jahr s=Staffel e=Folgen a=absolute Folgen
+# Nur geprüft, wenn angegeben: et=Folgentitel d=Datum pack p=Teil cd=Datenträger res=Auflösung src=Quelle hdr=Formate
+#   lang=Sprachen sub=Untertitel dl ed=Fassung rev g=Gruppe sample extra tmdb tvdb imdb v=weitere Lesart
+#
+# Die Namen folgen üblichen Mustern, sind aber für diesen Test geschrieben. Jede Fehlzuordnung aus der Praxis kommt hier dazu.
+
+## Serien, Szene
+Breaking.Bad.S01E01.German.DL.1080p.BluRay.x264-GRP.mkv => t=Breaking Bad; s=1; e=1; res=1080; src=BluRay; lang=de; dl; g=GRP
+Dark.S01E03.GERMAN.1080p.WEB.x264-GRP.mkv => t=Dark; s=1; e=3; res=1080; src=WebDl; lang=de; g=GRP
+The.Expanse.S04E10.2160p.AMZN.WEB-DL.DDP5.1.HDR.HEVC-GRP.mkv => t=The Expanse; s=4; e=10; res=2160; src=WebDl; hdr=Hdr10; g=GRP
+Better.Call.Saul.S06E13.Saul.Gone.1080p.NF.WEB-DL.DDP5.1.H.264-GRP.mkv => t=Better Call Saul; s=6; e=13; et=Saul Gone; res=1080; src=WebDl; g=GRP
+The.Wire.S03E05.Straight.and.True.German.DL.720p.BluRay.x264-GRP.mkv => t=The Wire; s=3; e=5; et=Straight and True; res=720; lang=de; dl
+Tatort.S2024E12.GERMAN.720p.WEB.h264-GRP.mkv => t=Tatort; s=2024; e=12; res=720; src=WebDl; lang=de
+Das.Boot.2018.S02E04.GERMAN.DL.1080p.WEB.H264-GRP.mkv => t=Das Boot; y=2018; s=2; e=4; lang=de; dl; v=Das Boot 2018
+Babylon.Berlin.S03E12.German.1080p.WEB.h264-GRP.mkv => t=Babylon Berlin; s=3; e=12; lang=de
+4.Blocks.S02E01.GERMAN.1080p.WEB-DL.x264-GRP.mkv => t=4 Blocks; s=2; e=1; src=WebDl
+How.to.Sell.Drugs.Online.Fast.S01E06.German.DL.1080p.WEB.x264-GRP.mkv => t=How to Sell Drugs Online Fast; s=1; e=6; dl
+House.of.the.Dragon.S01E01.The.Heirs.of.the.Dragon.2160p.HMAX.WEB-DL.DDP5.1.DV.HDR.H.265-GRP.mkv => t=House of the Dragon; s=1; e=1; et=The Heirs of the Dragon; res=2160; hdr=DolbyVision,Hdr10
+Severance.S02E07.German.DL.EAC3.2160p.DV.HDR.ATVP.WEB.H265-GRP.mkv => t=Severance; s=2; e=7; res=2160; hdr=DolbyVision,Hdr10; lang=de; dl; src=WebDl
+Stranger.Things.S04E09.German.DL.DV.HDR10Plus.2160p.NF.WEB-DL.H265-GRP.mkv => t=Stranger Things; s=4; e=9; hdr=DolbyVision,Hdr10Plus; res=2160
+Planet.Earth.III.S01E02.Ocean.2160p.iP.WEB-DL.AAC2.0.HLG.H.265-GRP.mkv => t=Planet Earth III; s=1; e=2; hdr=Hlg; res=2160
+The.Office.US.S05E14E15.Stress.Relief.720p.BluRay.x264-GRP.mkv => t=The Office US; s=5; e=14,15; et=Stress Relief; res=720
+Friends.S10E17-E18.The.Last.One.1080p.BluRay.Remux.AVC.DTS-HD.MA.5.1-GRP.mkv => t=Friends; s=10; e=17,18; et=The Last One; src=Remux; res=1080; g=GRP
+Lost.S06E17-18.German.DL.1080p.BluRay.x264-GRP.mkv => t=Lost; s=6; e=17,18; lang=de; dl
+Firefly.S01E01E02.Serenity.1080p.BluRay.x265-GRP.mkv => t=Firefly; s=1; e=1,2; et=Serenity
+Simpsons.S01E01-E04.German.DVDRip.XviD-GRP.avi => t=Simpsons; s=1; e=1,2,3,4; src=Dvd; lang=de
+The.X-Files.S02E05.Duane.Barry.German.DL.1080p.BluRay.x264-GRP.mkv => t=The X-Files; s=2; e=5; et=Duane Barry
+Mr.Robot.S01E01.eps1.0_hellofriend.mov.1080p.WEB-DL.DD5.1.H.264-GRP.mkv => t=Mr Robot; s=1; e=1; res=1080; src=WebDl
+Marvels.Agents.of.S.H.I.E.L.D.S05E03.German.DL.720p.WEB-DL.h264-GRP.mkv => t=Marvels Agents of S.H.I.E.L.D.; s=5; e=3
+S.W.A.T.S03E02.German.DL.1080p.WEB.x264-GRP.mkv => t=S.W.A.T.; s=3; e=2
+M.A.S.H.S04E05.German.DVDRip.x264-GRP.mkv => t=M.A.S.H.; s=4; e=5; src=Dvd
+9-1-1.S03E01.German.DL.1080p.WEB.x264-GRP.mkv => t=9-1-1; s=3; e=1
+1923.S01E02.1080p.WEB-DL.x264-GRP.mkv => t=1923; s=1; e=2
+24.S03E05.720p.HDTV.x264-GRP.mkv => t=24; s=3; e=5; src=Tv
+1899.S01E08.GERMAN.DL.1080p.WEB.x264-GRP.mkv => t=1899; s=1; e=8; lang=de; dl
+Warehouse.13.S02E04.German.DL.1080p.WEB.x264-GRP.mkv => t=Warehouse 13; s=2; e=4
+Warehouse_13_S02E04_720p.mkv => t=Warehouse 13; s=2; e=4; res=720
+Room.104.S01E02.720p.WEB.x264-GRP.mkv => t=Room 104; s=1; e=2; res=720
+Space.1999.S01E05.German.DL.1080p.BluRay.x264-GRP.mkv => t=Space; y=1999; s=1; e=5; v=Space 1999
+Battlestar.Galactica.2003.S01E01.33.German.DL.1080p.BluRay.x264-GRP.mkv => t=Battlestar Galactica; y=2003; s=1; e=1; et=33
+Doctor.Who.2005.S04E13.German.DVDRip.XviD-GRP.avi => t=Doctor Who; y=2005; s=4; e=13
+Castle.2009.S08E22.German.DL.720p.WEB-DL.h264-GRP.mkv => t=Castle; y=2009; s=8; e=22
+The.Flash.2014.S01E01.REPACK.1080p.BluRay.x264-GRP.mkv => t=The Flash; y=2014; s=1; e=1; rev
+Fargo.S05E10.PROPER.1080p.WEB.H264-GRP.mkv => t=Fargo; s=5; e=10; rev
+Westworld.S01E10.Extended.German.DL.1080p.BluRay.x264-GRP.mkv => t=Westworld; s=1; e=10; ed=Extended
+grp-darkmatter.s01e05.1080p.mkv => t=grp-darkmatter; s=1; e=5; res=1080
+the.last.of.us.s01e03.german.dl.2160p.web.h265-grp.mkv => t=the last of us; s=1; e=3; res=2160; lang=de; dl; g=grp
+Peaky.Blinders.S06E01.Black.Day.1080p.iP.WEBRip.AAC2.0.x264-GRP.mkv => t=Peaky Blinders; s=6; e=1; src=WebRip; res=1080
+Rick.and.Morty.S07E05.German.DL.AAC.1080p.WEB.x264-GRP.mkv => t=Rick and Morty; s=7; e=5
+Avatar.Der.Herr.der.Elemente.S01E01.Der.Junge.im.Eisberg.GERMAN.DL.1080p.BluRay.x264-GRP.mkv => t=Avatar Der Herr der Elemente; s=1; e=1; et=Der Junge im Eisberg; lang=de; dl
+Die.Sopranos.S06E21.Made.in.America.German.DL.1080p.BluRay.x264-GRP.mkv => t=Die Sopranos; s=6; e=21; et=Made in America
+Der.Tatortreiniger.S07E04.GERMAN.720p.HDTV.x264-GRP.mkv => t=Der Tatortreiniger; s=7; e=4; src=Tv
+Band.of.Brothers.S01E01.Currahee.German.DL.DTS.1080p.BluRay.x264-GRP.mkv => t=Band of Brothers; s=1; e=1; et=Currahee
+Chernobyl.S01E05.Vichnaya.Pamyat.2160p.UHD.BluRay.REMUX.HDR.HEVC.DTS-HD.MA.5.1-GRP.mkv => t=Chernobyl; s=1; e=5; et=Vichnaya Pamyat; src=Remux; res=2160; hdr=Hdr10
+Squid.Game.S01E01.KOREAN.1080p.NF.WEB-DL.DDP5.1.x264-GRP.mkv => t=Squid Game; s=1; e=1; lang=ko
+Haus.des.Geldes.S05E10.German.DL.1080p.WEB.x264-GRP.mkv => t=Haus des Geldes; s=5; e=10
+Lupin.S01E01.MULTi.1080p.NF.WEB-DL.DDP5.1.x264-GRP.mkv => t=Lupin; s=1; e=1; dl
+The.Mandalorian.S03E08.German.Subbed.1080p.WEB.h264-GRP.mkv => t=The Mandalorian; s=3; e=8; lang=; sub=de
+
+## Serien, eigene Benennung
+Breaking Bad - S01E01 - Pilot.mkv => t=Breaking Bad; s=1; e=1; et=Pilot
+Breaking Bad S01E01 Pilot.mkv => t=Breaking Bad; s=1; e=1; et=Pilot
+Breaking Bad (2008) S01E01 Pilot.mkv => t=Breaking Bad; y=2008; s=1; e=1; et=Pilot
+Breaking Bad (2008) - s01e01 - Pilot [Bluray-1080p][DTS 5.1][x264]-GRP.mkv => t=Breaking Bad; y=2008; s=1; e=1; et=Pilot; res=1080; src=BluRay; g=GRP
+Dr. House - S02E03 - Humpty Dumpty.mkv => t=Dr. House; s=2; e=3; et=Humpty Dumpty
+Law & Order - S01E01.mkv => t=Law & Order; s=1; e=1
+Grey's Anatomy - 3x05 - Oh, the Guilt.mkv => t=Grey's Anatomy; s=3; e=5; et=Oh, the Guilt
+Show.1x05.mkv => t=Show; s=1; e=5
+Friends - 10x17-18 - The Last One.mkv => t=Friends; s=10; e=17,18; et=The Last One
+Star Trek - Deep Space Nine - S04E01-E02 - Der Weg des Kriegers.mkv => t=Star Trek - Deep Space Nine; s=4; e=1,2; et=Der Weg des Kriegers
+Raumschiff Enterprise - Das nächste Jahrhundert S03E15 Die alte Enterprise.mkv => t=Raumschiff Enterprise - Das nächste Jahrhundert; s=3; e=15; et=Die alte Enterprise
+S01E02.mkv => t=; s=1; e=2
+S01E02 - Katzen im Sack.mkv => t=; s=1; e=2; et=Katzen im Sack
+s1e2.mkv => t=; s=1; e=2
+1x02.mkv => t=; s=1; e=2
+Stromberg S1 E4.mkv => t=Stromberg; s=1; e=4
+Stromberg S01 E04 Titel.mkv => t=Stromberg; s=1; e=4; et=Titel
+Stromberg.S01.E04.Titel.mkv => t=Stromberg; s=1; e=4; et=Titel
+Stromberg S01EP04.mkv => t=Stromberg; s=1; e=4
+Peppa Wutz S01E05a.mkv => t=Peppa Wutz; s=1; e=5; p=a
+Peppa Wutz - S01E05b - Der Ausflug.mkv => t=Peppa Wutz; s=1; e=5; p=b; et=Der Ausflug
+Show S03E04-E05 Titel.mkv => t=Show; s=3; e=4,5; et=Titel
+Show S01E01+E02.mkv => t=Show; s=1; e=1,2
+Show S01E01 & E02.mkv => t=Show; s=1; e=1,2
+Navy CIS S20E10 [tvdbid-72108].mkv => t=Navy CIS; s=20; e=10; tvdb=72108
+Dark (2017) [tmdbid-70523] S01E01 Geheimnisse.mkv => t=Dark; y=2017; s=1; e=1; et=Geheimnisse; tmdb=70523
+The Good Wife S01E01 [1080p].mkv => t=The Good Wife; s=1; e=1; res=1080
+One Piece S21E892 Das Land Wano.mkv => t=One Piece; s=21; e=892; et=Das Land Wano
+Detektiv Conan S01E1001.mkv => t=Detektiv Conan; s=1; e=1001
+Fluch der Karibik Serie S01E01 1280x720.mkv => t=Fluch der Karibik Serie; s=1; e=1; res=720
+
+## Deutsch ausgeschrieben
+Stromberg - Staffel 1 Folge 3.mkv => t=Stromberg; s=1; e=3
+Stromberg Staffel 1 Folge 3 - Feueralarm.mkv => t=Stromberg; s=1; e=3; et=Feueralarm
+Stromberg.Staffel.01.Folge.03.German.DVDRip.x264.mkv => t=Stromberg; s=1; e=3; src=Dvd; lang=de
+Stromberg - Staffel 1 - Folge 3 - Feueralarm.mkv => t=Stromberg; s=1; e=3; et=Feueralarm
+Stromberg, Staffel 1, Folge 3.mkv => t=Stromberg; s=1; e=3
+Stromberg 1. Staffel Folge 3.mkv => t=Stromberg; s=1; e=3
+Stromberg - 1.Staffel - Folge 03.mkv => t=Stromberg; s=1; e=3
+Stromberg Staffel 2 Episode 4.mkv => t=Stromberg; s=2; e=4
+Stromberg Staffel 2 Teil 4.mkv => t=Stromberg; s=2; e=4
+Pastewka Staffel 7 Folge 1-2.mkv => t=Pastewka; s=7; e=1,2
+Pastewka Staffel 7 Folge 1 und 2.mkv => t=Pastewka; s=7; e=1,2
+Pastewka Staffel 7 Folgen 1 bis 3.mkv => t=Pastewka; s=7; e=1,2,3
+Der letzte Bulle S01 Folge 5.mkv => t=Der letzte Bulle; s=1; e=5
+Löwenzahn - Folge 12.mkv => t=Löwenzahn; e=12
+Löwenzahn Folge 12 - Der Biber.mkv => t=Löwenzahn; e=12; et=Der Biber
+Die.Sendung.mit.der.Maus.Folge.2300.German.720p.WEB.h264-GRP.mkv => t=Die Sendung mit der Maus; e=2300; res=720; lang=de
+Folge 7 - Der Anfang.mkv => t=; e=7; et=Der Anfang
+Bibi und Tina - Folge 3 - Das Fohlen.avi => t=Bibi und Tina; e=3; et=Das Fohlen
+Episode 4 - Titel.mkv => t=; e=4; et=Titel
+E05 - Titel.mkv => t=; e=5; et=Titel
+Season 2 Episode 11 - Name.mkv => t=; s=2; e=11; et=Name
+Fawlty Towers Season 1 Episode 2 The Builders.mkv => t=Fawlty Towers; s=1; e=2; et=The Builders
+Fawlty.Towers.Series.2.Episode.6.DVDRip.x264-GRP.mkv => t=Fawlty Towers; s=2; e=6; src=Dvd
+
+## Specials
+Doctor Who S00E05 The Christmas Special.mkv => t=Doctor Who; s=0; e=5; et=The Christmas Special
+Sherlock.S00E10.The.Abominable.Bride.1080p.BluRay.x264-GRP.mkv => t=Sherlock; s=0; e=10; et=The Abominable Bride
+Black Mirror - Special Folge 1.mkv => t=Black Mirror; s=0; e=1
+
+## Ganze Staffeln und Ordner
+Breaking.Bad.S01.German.DL.1080p.BluRay.x264-GRP => t=Breaking Bad; s=1; pack; res=1080; lang=de; dl; g=GRP
+Breaking.Bad.S01-S05.German.DL.1080p.BluRay.x264-GRP => t=Breaking Bad; pack; res=1080
+Breaking Bad - Staffel 1 => t=Breaking Bad; s=1; pack
+Breaking Bad Staffel 1-5 => t=Breaking Bad; pack
+Breaking Bad Season 01 => t=Breaking Bad; s=1; pack
+Breaking.Bad.Staffel.2.Complete.German.DVDRip.x264-GRP => t=Breaking Bad; s=2; pack; src=Dvd; lang=de
+Season 01 => t=; s=1; pack
+Staffel 3 => t=; s=3; pack
+2. Staffel => t=; s=2; pack
+S04 => t=; s=4; pack
+Dark.S02.COMPLETE.German.DL.2160p.NF.WEB-DL.HDR.x265-GRP => t=Dark; s=2; pack; res=2160; hdr=Hdr10
+Tatort S2023 => t=Tatort; s=2023; pack
+
+## Datum
+Tagesschau.2024.03.15.GERMAN.720p.WEB.h264-GRP.mkv => t=Tagesschau; d=2024-03-15; res=720
+Die Anstalt 15.03.2024.mkv => t=Die Anstalt; d=2024-03-15
+heute-show 2024-03-15.mkv => t=heute-show; d=2024-03-15
+The.Daily.Show.2023.11.02.Guest.Name.1080p.WEB.h264-GRP.mkv => t=The Daily Show; d=2023-11-02; et=Guest Name
+
+## Anime
+[SubGroup] Frieren - 05 (1080p) [ABCD1234].mkv => t=Frieren; a=5; res=1080; g=SubGroup
+[SubGroup] Sousou no Frieren - 28v2 [1080p][HEVC].mkv => t=Sousou no Frieren; a=28; rev; res=1080
+[SubGroup] One Piece - 1071 [720p].mkv => t=One Piece; a=1071; res=720
+[SubGroup] One Piece 1015 [1080p][Multi-Sub].mkv => t=One Piece; a=1015; res=1080
+[SubGroup] Jujutsu Kaisen S2 - 05 [1080p].mkv => t=Jujutsu Kaisen; s=2; e=5; res=1080
+[SubGroup] Jujutsu Kaisen - S02E05 [1080p].mkv => t=Jujutsu Kaisen; s=2; e=5
+[Sub-Group] Mob Psycho 100 - 03 [BD 1080p].mkv => t=Mob Psycho 100; a=3; res=1080; src=BluRay; g=Sub-Group
+[SubGroup] 86 - Eighty Six - 01 [1080p].mkv => t=86 - Eighty Six; a=1
+[SubGroup]_Bleach_-_120_[720p].mkv => t=Bleach; a=120; res=720
+[SubGroup] Naruto Shippuuden - 101-102 [480p].mkv => t=Naruto Shippuuden; a=101,102; res=480
+Naruto - 005.mkv => t=Naruto; a=5
+Naruto - 005 - Titel.mkv => t=Naruto; a=5; et=Titel
+One Piece - 1071 - Luffys Höhepunkt.mkv => t=One Piece; a=1071; et=Luffys Höhepunkt
+Detektiv.Conan.E0520.German.DL.1080p.WEB.x264-GRP.mkv => t=Detektiv Conan; e=520; lang=de; dl
+Attack.on.Titan.E05.GERMAN.DL.1080p.BluRay.x264-GRP.mkv => t=Attack on Titan; e=5; lang=de; dl
+[SubGroup] Steins;Gate - 01 [BDRip 1920x1080 x264 FLAC].mkv => t=Steins;Gate; a=1; res=1080; src=BluRay
+
+## Filme, Szene
+Inception.2010.German.DL.1080p.BluRay.x264-GRP.mkv => t=Inception; y=2010; res=1080; src=BluRay; lang=de; dl; g=GRP
+Inception.German.2010.AC3.BDRip.x264-GRP.mkv => t=Inception; y=2010; lang=de; src=BluRay; v=Inception German
+Inception.German.DL.2010.1080p.BluRay.x264-GRP.mkv => t=Inception; y=2010; lang=de; dl
+Der.Untergang.2004.German.1080p.BluRay.x264-GRP.mkv => t=Der Untergang; y=2004; lang=de
+Das.Leben.der.Anderen.2006.GERMAN.2160p.UHD.BluRay.HDR.x265-GRP.mkv => t=Das Leben der Anderen; y=2006; res=2160; hdr=Hdr10; src=BluRay
+Dune.Part.Two.2024.German.DL.TrueHD.Atmos.DV.HDR.2160p.UHD.BluRay.Remux.HEVC-GRP.mkv => t=Dune Part Two; y=2024; src=Remux; res=2160; hdr=DolbyVision,Hdr10; lang=de; dl
+Blade.Runner.2049.2017.German.DL.2160p.UHD.BluRay.x265-GRP.mkv => t=Blade Runner 2049; y=2017; res=2160
+Blade.Runner.1982.Final.Cut.German.DL.1080p.BluRay.x264-GRP.mkv => t=Blade Runner; y=1982; ed=Final Cut
+2012.2009.German.DL.1080p.BluRay.x264-GRP.mkv => t=2012; y=2009
+2012.German.DL.1080p.BluRay.x264-GRP.mkv => t=2012; res=1080
+1917.2019.German.DL.2160p.UHD.BluRay.HDR.x265-GRP.mkv => t=1917; y=2019
+300.2006.German.DL.1080p.BluRay.x264-GRP.mkv => t=300; y=2006
+Se7en.1995.Remastered.German.DL.1080p.BluRay.x264-GRP.mkv => t=Se7en; y=1995; ed=Remastered
+Wall-E.2008.German.DL.1080p.BluRay.x264-GRP.mkv => t=Wall-E; y=2008; g=GRP
+Spider-Man.No.Way.Home.2021.Extended.Cut.German.DL.1080p.WEB.x264-GRP.mkv => t=Spider-Man No Way Home; y=2021; ed=Extended
+Aliens.1986.Directors.Cut.German.DL.1080p.BluRay.x264-GRP.mkv => t=Aliens; y=1986; ed=Director's Cut
+Kingdom.of.Heaven.2005.DC.German.DL.1080p.BluRay.x264-GRP.mkv => t=Kingdom of Heaven; y=2005; ed=Director's Cut
+Der.Herr.der.Ringe.Die.Gefaehrten.2001.Extended.German.DL.2160p.UHD.BluRay.DV.HDR.HEVC-GRP.mkv => t=Der Herr der Ringe Die Gefaehrten; y=2001; ed=Extended; hdr=DolbyVision,Hdr10
+Braindead.1992.Uncut.German.DVDRip.XviD-GRP.avi => t=Braindead; y=1992; ed=Uncut; src=Dvd
+Watchmen.2009.Ultimate.Cut.1080p.BluRay.x264-GRP.mkv => t=Watchmen; y=2009; ed=Ultimate Edition
+Oppenheimer.2023.IMAX.German.DL.2160p.UHD.BluRay.HDR10.x265-GRP.mkv => t=Oppenheimer; y=2023; ed=IMAX; hdr=Hdr10
+Top.Gun.Maverick.2022.German.DL.HDR10P.2160p.WEB.H265-GRP.mkv => t=Top Gun Maverick; y=2022; hdr=Hdr10Plus
+Everything.Everywhere.All.at.Once.2022.1080p.WEBRip.x265-GRP.mkv => t=Everything Everywhere All at Once; y=2022; src=WebRip
+The.Matrix.1999.PROPER.German.DL.1080p.BluRay.x264-GRP.mkv => t=The Matrix; y=1999; rev
+The.Matrix.1999.German.AC3.DL.1080p.BluRay.x265-GRP.mkv => t=The Matrix; y=1999; dl
+Parasite.2019.KOREAN.1080p.BluRay.x264.DTS-HD.MA.5.1-GRP.mkv => t=Parasite; y=2019; lang=ko; g=GRP
+Amelie.2001.FRENCH.1080p.BluRay.x264-GRP.mkv => t=Amelie; y=2001; lang=fr
+Your.Name.2016.JAPANESE.1080p.BluRay.x264-GRP.mkv => t=Your Name; y=2016; lang=ja
+Roma.2018.German.Subbed.1080p.WEB.x264-GRP.mkv => t=Roma; y=2018; lang=; sub=de
+Joker.2019.HDCAM.x264-GRP.mkv => t=Joker; y=2019; src=Cam
+The.Good.German.2006.German.DL.1080p.BluRay.x264-GRP.mkv => t=The Good; y=2006; v=The Good German
+The.French.Dispatch.2021.German.DL.1080p.BluRay.x264-GRP.mkv => t=The French Dispatch; y=2021; lang=de
+The.Italian.Job.2003.German.DL.1080p.BluRay.x264-GRP.mkv => t=The Italian Job; y=2003; lang=de
+Death.Race.2000.1975.German.DL.1080p.BluRay.x264-GRP.mkv => t=Death Race 2000; y=1975
+Ocean's.Eleven.2001.German.DL.1080p.BluRay.x264-GRP.mkv => t=Ocean's Eleven; y=2001
+Fack.ju.Goehte.3.2017.German.1080p.BluRay.x264-GRP.mkv => t=Fack ju Goehte 3; y=2017
+E.T.The.Extra-Terrestrial.1982.German.DL.1080p.BluRay.x264-GRP.mkv => t=E.T. The Extra-Terrestrial; y=1982
+R.E.D.2010.German.DL.1080p.BluRay.x264-GRP.mkv => t=R.E.D.; y=2010
+Toy_Story_4_2019_German_DL_1080p_BluRay_x264-GRP.mkv => t=Toy Story 4; y=2019; dl
+Mad.Max.Fury.Road.2015.Black.and.Chrome.1080p.BluRay.x264-GRP.mkv => t=Mad Max Fury Road; y=2015
+Interstellar.2014.German.EAC3D.DL.2160p.UHD.BluRay.HDR.HEVC.Remux-GRP.mkv => t=Interstellar; y=2014; src=Remux; g=GRP
+Alien.1979.Theatrical.Cut.1080p.BluRay.x264-GRP.mkv => t=Alien; y=1979; ed=Kinofassung
+Casablanca.1942.German.DL.FS.1080p.BluRay.x264-GRP.mkv => t=Casablanca; y=1942
+Metropolis.1927.German.1080p.BluRay.x264-GRP.mkv => t=Metropolis; y=1927
+Avatar.2009.3D.HSBS.German.DL.1080p.BluRay.x264-GRP.mkv => t=Avatar; y=2009; res=1080
+Der.Schuh.des.Manitu.2001.German.576p.DVDRip.x264-GRP.mkv => t=Der Schuh des Manitu; y=2001; res=576; src=Dvd
+
+## Filme, eigene Benennung
+Inception (2010).mkv => t=Inception; y=2010
+Inception (2010) [tmdbid-27205].mkv => t=Inception; y=2010; tmdb=27205
+Inception (2010) {imdb-tt1375666}.mkv => t=Inception; y=2010; imdb=tt1375666
+Inception (2010) - 1080p.mkv => t=Inception; y=2010; res=1080
+Inception (2010) - [1080p].mkv => t=Inception; y=2010; res=1080
+Inception (2010) [tmdbid-27205] - 2160p.mkv => t=Inception; y=2010; tmdb=27205; res=2160
+Blade Runner (1982) {edition-Final Cut}.mkv => t=Blade Runner; y=1982; ed=Final Cut
+Blade Runner (1982) - Director's Cut.mkv => t=Blade Runner; y=1982; ed=Director's Cut
+Blade Runner 2049.mkv => t=Blade Runner 2049
+Blade Runner 2049 (2017).mkv => t=Blade Runner 2049; y=2017
+The Good German (2006).mkv => t=The Good German; y=2006
+Death Race 2000.mkv => t=Death Race; y=2000; v=Death Race 2000
+2001 - Odyssee im Weltraum (1968).mkv => t=2001 - Odyssee im Weltraum; y=1968
+2001.Odyssee.im.Weltraum.1968.German.DL.1080p.BluRay.x264-GRP.mkv => t=2001 Odyssee im Weltraum; y=1968
+Zurück in die Zukunft II (1989).mkv => t=Zurück in die Zukunft II; y=1989
+Mission: Impossible (1996).mkv => t=Mission: Impossible; y=1996
+Die fabelhafte Welt der Amélie (2001).mkv => t=Die fabelhafte Welt der Amélie; y=2001
+Spider-Man.mkv => t=Spider-Man
+Webster.mkv => t=Webster
+Extended Family.mkv => t=Extended Family
+The Uncut Gems.mkv => t=The Uncut Gems
+Das Internat.mkv => t=Das Internat
+Dual (2022).mkv => t=Dual; y=2022
+Real Steel (2011).mkv => t=Real Steel; y=2011
+Final Cut (2022).mkv => t=Final Cut; y=2022
+Web Therapy S01E01.mkv => t=Web Therapy; s=1; e=1
+Limitless (2011) 1080p BluRay.mkv => t=Limitless; y=2011; res=1080
+Harry Potter und die Heiligtümer des Todes - Teil 1 (2010).mkv => t=Harry Potter und die Heiligtümer des Todes - Teil 1; y=2010
+Kill Bill Vol. 1 (2003).mkv => t=Kill Bill Vol. 1; y=2003
+Das Boot (1981) Director's Cut German 1080p.mkv => t=Das Boot; y=1981; ed=Director's Cut; res=1080; lang=de
+
+## Teile, Beispielvideos, Extras
+Titanic.1997.German.DVDRip.XviD.CD1-GRP.avi => t=Titanic; y=1997; cd=1
+Titanic (1997) CD2.avi => t=Titanic; y=1997; cd=2
+Ben Hur (1959) - Disc 1.mkv => t=Ben Hur; y=1959; cd=1
+grp-inception.2010.1080p-sample.mkv => t=grp-inception; y=2010; sample
+sample-inception.2010.1080p.mkv => t=sample-inception; y=2010; sample
+Dark.S01E03.sample.mkv => t=Dark; s=1; e=3; sample
+Inception (2010)-trailer.mkv => t=Inception; y=2010; extra
+Inception (2010)-behindthescenes.mkv => t=Inception; y=2010; extra
+Trailer Park Boys S01E01.mkv => t=Trailer Park Boys; s=1; e=1

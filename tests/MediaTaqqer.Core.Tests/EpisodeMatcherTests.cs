@@ -29,6 +29,16 @@ public class EpisodeMatcherTests
     }
 
     [Fact]
+    public void FileWithoutSeason_IsOnlyMatchedInTheFirstSeason()
+    {
+        Assert.Equal(5, Match(["Show - Folge 5.mkv"], Episodes(5))[0].Episode!.EpisodeNumber);
+
+        var later = Match(["Show - Folge 5.mkv"], Episodes(5), season: 2)[0];
+        Assert.Null(later.Episode);
+        Assert.Contains("keine Staffel", later.Reason);
+    }
+
+    [Fact]
     public void MissingFile_IsReportedAsEpisodeWithoutFile()
     {
         var episodes = Episodes(1, 2, 3, 4);

@@ -1,7 +1,7 @@
-using System.Text.RegularExpressions;
 using MediaTaqqer.Core.FileSystem;
 using MediaTaqqer.Core.Matching;
 using MediaTaqqer.Core.Media;
+using MediaTaqqer.Core.Parsing;
 
 namespace MediaTaqqer.Core.Naming;
 
@@ -10,25 +10,6 @@ public partial class RenameService(FileOperations fileOperations)
     // Wortgrenzen per Lookaround statt \b: '_' zählt bei \b als Wortzeichen, sodass Tags in
     // 'Show_1080p_x264' nicht erkannt würden. Hier begrenzen nur Buchstaben/Ziffern ein Tag,
     // dadurch bleiben Titel wie 'Warehouse 13' oder '1923' unangetastet ('x264' trifft nicht 'Box2640').
-    private static readonly Regex SceneTagsRegex = new(
-        @"(?<![A-Za-z0-9])(1080p|720p|480p|2160p|4k|uhd|bluray|blu-ray|bdrip|web-dl|webdl|webrip|web|hdtv|x264|x265|h\.264|h\.265|hevc|avc|h264|h265|10bit|remux|aac|dts|ac3|eac3|ddp?[257]\.[01]|truehd|atmos|dl|german|dubbed|synced|proper|repack|rerip)(?![A-Za-z0-9])",
-        RegexOptions.IgnoreCase | RegexOptions.Compiled);
-
-    private static readonly Regex ReleaseGroupRegex = new(
-        @"-[a-zA-Z0-9_]+$",
-        RegexOptions.Compiled);
-
-    private static readonly Regex MultipleWhitespaceRegex = new(@"\s+", RegexOptions.Compiled);
-
-    // Unterstützte Muster (Doppelfolgen jeweils mit zweiter Episode):
-    //   S01E02, S01E02E03, S01E02-E03, S01E02-03  und  1x02, 1x02-03
-    // Lookarounds verhindern Fehltreffer: '1920x1080' (Auflösung) ist keine Episode 'x',
-    // 'S01E01-720p' / 'S01E01-1080p' machen 720/1080 nicht zur zweiten Episode.
-    private static readonly Regex SeasonEpisodeRegex = new(
-        @"(?<![A-Za-z0-9])[sS](?<s>\d{1,2})[eE](?<e>\d{1,3})(?:(?:-[eE]?|[eE])(?<e2>\d{1,3})(?![\dpPiI]))?" +
-        @"|(?<!\d)(?<s2>\d{1,2})x(?<e3>\d{1,3})(?:-(?<e4>\d{1,3})(?![\dpPiI]))?(?!\d)",
-        RegexOptions.Compiled);
-
     /// <summary>
     /// Berechnet für jede Zuordnung den neuen Namen. Dateien ohne Folge sind nie ausführbar.
     /// Konflikte werden für den ganzen Stapel gemeinsam geprüft (siehe <see cref="RenameBatch"/>).
@@ -365,58 +346,19 @@ public partial class RenameService(FileOperations fileOperations)
             .Replace("ß", "ss");
     }
 
+    /// <summary>Kurzfassung des <see cref="ReleaseNameParser"/> für die Umbenennen-Seite.</summary>
     public static ParsedSceneInfo ParseSceneFileName(string fileName)
     {
-        var withoutExt = Path.GetFileNameWithoutExtension(fileName);
-        var info = new ParsedSceneInfo { Original = fileName };
-
-        // Staffel & Episode finden
-        var match = SeasonEpisodeRegex.Match(withoutExt);
-        if (match.Success)
+        var name = ReleaseNameParser.Parse(fileName);
+        var episodes = name.Episodes.Count > 0 ? name.Episodes : name.AbsoluteEpisodes;
+        return new ParsedSceneInfo
         {
-            string secondGroup;
-            if (match.Groups["s"].Success)
-            {
-                info.Season = int.Parse(match.Groups["s"].Value);
-                info.Episode = int.Parse(match.Groups["e"].Value);
-                secondGroup = "e2";
-            }
-            else
-            {
-                info.Season = int.Parse(match.Groups["s2"].Value);
-                info.Episode = int.Parse(match.Groups["e3"].Value);
-                secondGroup = "e4";
-            }
-
-            // Doppelfolge: nur wenn die zweite Nummer wirklich größer als die erste ist
-            if (match.Groups[secondGroup].Success
-                && int.Parse(match.Groups[secondGroup].Value) > info.Episode)
-            {
-                info.SecondEpisode = int.Parse(match.Groups[secondGroup].Value);
-            }
-
-            // Serienname ist üblicherweise der Teil VOR dem S01E01
-            var titlePart = withoutExt[..match.Index].Trim('.', ' ', '_', '-');
-            titlePart = titlePart.Replace('.', ' ').Replace('_', ' ');
-            info.CleanTitle = MultipleWhitespaceRegex.Replace(titlePart, " ").Trim();
-        }
-        else
-        {
-            // Keine explizite S01E01 gefunden -> Tags säubern
-            var cleaned = SceneTagsRegex.Replace(withoutExt, " ");
-
-            // Release-Gruppe ('-GROUP') nur entfernen, wenn Scene-Tags gefunden wurden;
-            // sonst würde bei 'Spider-Man' oder 'Warehouse-13' ein Teil des Titels abgeschnitten.
-            if (SceneTagsRegex.IsMatch(withoutExt))
-            {
-                cleaned = ReleaseGroupRegex.Replace(cleaned.TrimEnd(), "");
-            }
-
-            cleaned = cleaned.Replace('.', ' ').Replace('_', ' ');
-            info.CleanTitle = MultipleWhitespaceRegex.Replace(cleaned, " ").Trim();
-        }
-
-        return info;
+            Original = fileName,
+            CleanTitle = name.Year != null && !name.IsEpisode ? $"{name.Title} {name.Year}" : name.Title,
+            Season = name.Season,
+            Episode = episodes.Count > 0 ? episodes[0] : null,
+            SecondEpisode = episodes.Count > 1 ? episodes[^1] : null
+        };
     }
 
     public static List<MediaFile> SmartSortFiles(IEnumerable<MediaFile> files)
