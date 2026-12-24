@@ -16,13 +16,20 @@ namespace MediaTaqqer.Library.Tests;
 /// </summary>
 public sealed class RealToolFactAttribute : FactAttribute
 {
-    public RealToolFactAttribute()
-    {
-        if (Environment.GetEnvironmentVariable("MEDIATAQQER_REAL_TOOLS") != "1")
-        {
-            Skip = "Braucht MKVToolNix und ExifTool: docker build -f tests/Dockerfile .";
-        }
-    }
+    public RealToolFactAttribute() => Skip = RealTools.SkipReason;
+}
+
+/// <inheritdoc cref="RealToolFactAttribute"/>
+public sealed class RealToolTheoryAttribute : TheoryAttribute
+{
+    public RealToolTheoryAttribute() => Skip = RealTools.SkipReason;
+}
+
+file static class RealTools
+{
+    public static string? SkipReason => Environment.GetEnvironmentVariable("MEDIATAQQER_REAL_TOOLS") == "1"
+        ? null
+        : "Braucht MKVToolNix, ExifTool und ffmpeg: docker build -f tests/Dockerfile .";
 }
 
 /// <summary>
@@ -232,5 +239,31 @@ public sealed class RealToolTests : IDisposable
         var restored = (await _mkv.GetFileInfoAsync(path)).GetAudioTracks().First();
         Assert.Equal(("ger", "de-AT", true, false), (restored.Language, restored.LanguageIetf, restored.IsDefault, restored.IsCommentary));
         Assert.True(string.IsNullOrEmpty(restored.Name));
+    }
+
+    [RealToolTheory]
+    [InlineData("film.mkv", "libx264", "ac3")]
+    [InlineData("film.mp4", "libx264", "aac")]
+    [InlineData("film.avi", "mpeg4", "ac3")]
+    public async Task MediaDetails_AreReadFromEveryCommonFormat(string name, string videoCodec, string audioCodec)
+    {
+        var path = _temp.Combine(name);
+        await RunAsync("ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=1280x536:rate=25:duration=4",
+            "-f", "lavfi", "-i", "sine=duration=4", "-c:v", videoCodec, "-c:a", audioCodec, path);
+
+        var details = await new MediaDetailsReader(_mkv, TestAccess.Everything).ReadAsync(path);
+
+        Assert.NotNull(details);
+        Assert.Equal(720, details.Resolution);
+        Assert.Equal(1, details.AudioTrackCount);
+        Assert.InRange(details.Duration!.Value.TotalSeconds, 3.5, 4.5);
+    }
+
+    [RealToolFact]
+    public async Task MediaDetails_OfABrokenFile_AreMissing()
+    {
+        var path = _temp.CreateFile("kaputt.mkv", new string('x', 5000));
+
+        Assert.Null(await new MediaDetailsReader(_mkv, TestAccess.Everything).ReadAsync(path));
     }
 }

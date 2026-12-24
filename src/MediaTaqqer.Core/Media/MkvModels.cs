@@ -23,6 +23,16 @@ public class MkvTrack
     public bool IsHearingImpaired { get; set; }
     public bool IsCommentary { get; set; }
     public string? Properties { get; set; }
+
+    /// <summary>Bildgröße in Pixeln, nur bei Videospuren.</summary>
+    public int? Width { get; set; }
+    public int? Height { get; set; }
+
+    /// <summary>Kennung der Helligkeitskurve nach ITU-T H.273: 16 steht für HDR10, 18 für HLG.</summary>
+    public int? TransferCharacteristics { get; set; }
+
+    /// <summary>Anzahl der Tonkanäle, nur bei Tonspuren.</summary>
+    public int? Channels { get; set; }
     public ulong? Uid { get; set; }
 }
 

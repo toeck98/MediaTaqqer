@@ -138,9 +138,23 @@ public class MkvToolService
                     // Detail-Infos zusammenstellen
                     var details = new List<string>();
                     if (props.TryGetProperty("pixel_dimensions", out var pxProp))
-                        details.Add(pxProp.GetString() ?? "");
+                    {
+                        var size = pxProp.GetString() ?? "";
+                        details.Add(size);
+                        if (size.Split('x') is [var width, var height] && int.TryParse(width, out var w) && int.TryParse(height, out var h))
+                        {
+                            (track.Width, track.Height) = (w, h);
+                        }
+                    }
+
+                    if (props.TryGetProperty("color_transfer_characteristics", out var transferProp) && transferProp.TryGetInt32(out var transfer))
+                        track.TransferCharacteristics = transfer;
                     if (props.TryGetProperty("audio_channels", out var chProp))
-                        details.Add($"{chProp.GetInt32()} Kanäle");
+                    {
+                        track.Channels = chProp.GetInt32();
+                        details.Add($"{track.Channels} Kanäle");
+                    }
+
                     if (props.TryGetProperty("audio_sampling_frequency", out var freqProp))
                         details.Add($"{freqProp.GetInt32()} Hz");
 

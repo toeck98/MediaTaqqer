@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1
-# Tests mit echtem MKVToolNix und ExifTool. Aufruf aus dem Hauptordner:
+# Tests mit echtem MKVToolNix und ExifTool, ffmpeg erzeugt die Testvideos. Aufruf aus dem Hauptordner:
 #   docker build -f tests/Dockerfile .
 FROM mcr.microsoft.com/dotnet/sdk:11.0
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends mkvtoolnix libimage-exiftool-perl \
+    && apt-get install -y --no-install-recommends mkvtoolnix libimage-exiftool-perl ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /repo
