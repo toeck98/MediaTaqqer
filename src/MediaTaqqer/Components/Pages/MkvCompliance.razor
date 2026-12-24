@@ -3,6 +3,7 @@
 @inject SettingsService SettingsService
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
+@implements IDisposable
 
 <PageTitle>MKV Compliance-Check - MediaTaqqer</PageTitle>
 
@@ -108,6 +109,14 @@
     <MudCard Elevation="2" Class="pa-4 mb-4">
         <MudText Typo="Typo.subtitle2" Class="mb-2">MKV-Dateien werden analysiert... (@_scanProgress%)</MudText>
         <MudProgressLinear Color="Color.Primary" Value="_scanProgress" Class="my-2" />
+        <MudButton Variant="Variant.Outlined"
+                   Color="Color.Error"
+                   Size="Size.Small"
+                   StartIcon="@Icons.Material.Filled.Cancel"
+                   Disabled="_isCancelling"
+                   OnClick="CancelOperation">
+            @(_isCancelling ? "Wird abgebrochen..." : "Abbrechen")
+        </MudButton>
     </MudCard>
 }
 else if (_scanResult != null)
@@ -214,6 +223,14 @@ else if (_scanResult != null)
             @if (_isFixing)
             {
                 <MudProgressLinear Color="Color.Success" Value="_fixProgress" Class="my-3" />
+                <MudButton Variant="Variant.Outlined"
+                           Color="Color.Error"
+                           Size="Size.Small"
+                           StartIcon="@Icons.Material.Filled.Cancel"
+                           Disabled="_isCancelling"
+                           OnClick="CancelOperation">
+                    @(_isCancelling ? "Wird abgebrochen..." : "Abbrechen")
+                </MudButton>
             }
 
             <MudTable Items="FilteredResults" Dense="true" Hover="true" Elevation="0" Outlined="true" FixedHeader="true" Height="420px">
@@ -291,6 +308,8 @@ else if (_scanResult != null)
     private bool _isFixing = false;
     private int _fixProgress = 0;
     private string _filter = "failed";
+    private CancellationTokenSource? _cts;
+    private bool _isCancelling;
 
     private IEnumerable<FileComplianceResult> FilteredResults
     {
@@ -422,6 +441,9 @@ else if (_scanResult != null)
             return;
         }
 
+        using var cts = new CancellationTokenSource();
+        _cts = cts;
+        _isCancelling = false;
         _isScanning = true;
         _scanProgress = 0;
         StateHasChanged();
@@ -434,7 +456,13 @@ else if (_scanResult != null)
 
         try
         {
-            _scanResult = await ComplianceService.ScanFolderAsync(_selectedFolder, _rules, _recursive, progress);
+            _scanResult = await ComplianceService.ScanFolderAsync(_selectedFolder, _rules, _recursive, progress, cts.Token);
+            if (_scanResult.WasCancelled)
+            {
+                Snackbar.Add($"Scan abgebrochen: {_scanResult.TotalFiles} MKVs geprüft, der Rest fehlt im Ergebnis.", Severity.Warning);
+                return;
+            }
+
             Snackbar.Add($"Scan abgeschlossen: {_scanResult.TotalFiles} MKVs geprüft, {_scanResult.FailedFiles} mit Verstößen.", Severity.Info);
         }
         catch (Exception ex)
@@ -444,6 +472,7 @@ else if (_scanResult != null)
         finally
         {
             _isScanning = false;
+            _cts = null;
         }
     }
 
@@ -451,6 +480,9 @@ else if (_scanResult != null)
     {
         if (_scanResult == null || !_scanResult.Results.Any()) return;
 
+        using var cts = new CancellationTokenSource();
+        _cts = cts;
+        _isCancelling = false;
         _isFixing = true;
         _fixProgress = 0;
         StateHasChanged();
@@ -463,7 +495,7 @@ else if (_scanResult != null)
 
         try
         {
-            var fixResult = await ComplianceService.AutoFixAsync(_scanResult.Results, progress);
+            var fixResult = await ComplianceService.AutoFixAsync(_scanResult.Results, progress, cts.Token);
             if (fixResult.HasErrors)
             {
                 Snackbar.Add($"{fixResult.SuccessCount} MKV-Dateien korrigiert, {fixResult.Errors.Count} fehlgeschlagen: {fixResult.FormatErrorSummary()}", Severity.Warning);
@@ -471,6 +503,12 @@ else if (_scanResult != null)
             else
             {
                 Snackbar.Add($"{fixResult.SuccessCount} MKV-Dateien erfolgreich auf Jellyfin-Standard korrigiert!", Severity.Success);
+            }
+
+            if (fixResult.WasCancelled)
+            {
+                Snackbar.Add("Auto-Fix abgebrochen. Bereits korrigierte Dateien bleiben geändert.", Severity.Warning);
+                return;
             }
 
             // Re-Scan um aktuelle Konformität zu bestätigen
@@ -483,6 +521,16 @@ else if (_scanResult != null)
         finally
         {
             _isFixing = false;
+            _cts = null;
         }
     }
+
+    private void CancelOperation()
+    {
+        _isCancelling = true;
+        _cts?.Cancel();
+    }
+
+    /// <summary>Wer die Seite verlässt, sieht das Ergebnis nicht mehr: Lauf nach der aktuellen Datei beenden.</summary>
+    public void Dispose() => _cts?.Cancel();
 }

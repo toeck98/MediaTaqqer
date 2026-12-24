@@ -49,6 +49,9 @@ public class ComplianceScanResult
 
     /// <summary>Ordner und Dateien, die nicht gelesen und deshalb auch nicht geprüft werden konnten.</summary>
     public List<ScanProblem> Problems { get; set; } = [];
+
+    /// <summary>Der Scan wurde abgebrochen, <see cref="Results"/> enthält nur die bis dahin geprüften Dateien.</summary>
+    public bool WasCancelled { get; set; }
 }
 
 /// <summary>Eine Datei aus dem Preset-Verzeichnis: entweder erfolgreich geladen oder mit Fehlertext.</summary>
