@@ -1,6 +1,6 @@
 # Plan 01 – MediaTaqqer 2: vom Umbenenner zur Medienwerkstatt
 
-> **Status:** Entscheidungen getroffen am 24.12.2026 ([Abschnitt 9](#9-entscheidungen)). M0 (v1.4.0), M1 (v2.0.0), M2 (v2.1.0, ohne Paket 2.9), M3 (v2.2.0), M4 (v2.3.0) und M5 (v2.4.0) sind umgesetzt.
+> **Status:** Entscheidungen getroffen am 24.12.2026 ([Abschnitt 9](#9-entscheidungen)). M0 (v1.4.0), M1 (v2.0.0), M2 (v2.1.0, ohne Paket 2.9), M3 (v2.2.0), M4 (v2.3.0), M5 (v2.4.0) und M6 (v2.5.0) sind umgesetzt.
 > Vorbilder: ComicBäqqer (Architektur, Bedienung) und Sonarr/Radarr/Bazarr (Import, Benennung, Qualitätsregeln). Abschnitt 3.2
 > bis 3.4 beruht auf deren gelesenem Quellcode.
 
@@ -319,7 +319,7 @@ Presets werden übernommen.
 | 5.2 | Abgleich: Was hat Jellyfin nicht oder falsch erkannt? | M |
 | 5.3 | Allgemeiner Webhook für Ereignisse, nutzbar mit Home Assistant | S |
 
-### M6 – Betrieb und Automatik (v2.5.0)
+### M6 – Betrieb und Automatik (v2.5.0) ✅
 
 | Paket | Inhalt | Größe |
 |---|---|---|

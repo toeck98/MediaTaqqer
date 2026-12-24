@@ -84,6 +84,41 @@ public sealed class AppDatabase : IDisposable
         }
     }
 
+    /// <summary>Schreibt den Stand dieses Augenblicks in eine neue Datei. Andere dürfen dabei weiter lesen und schreiben.</summary>
+    /// <returns><c>false</c>, wenn es noch keine Datenbank gibt.</returns>
+    public bool CopyTo(string targetPath)
+    {
+        if (!File.Exists(_filePath)) return false;
+        using var connection = OpenConnection();
+        connection.Execute("VACUUM INTO $target", ("$target", targetPath));
+        return true;
+    }
+
+    /// <summary>Lässt sich die Datei öffnen, und ist ihr Inhalt in sich stimmig?</summary>
+    public static bool IsIntact(string filePath)
+    {
+        try
+        {
+            using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = filePath, Mode = SqliteOpenMode.ReadOnly, Pooling = false }.ToString());
+            connection.Open();
+            return connection.Scalar<string>("PRAGMA integrity_check") == "ok";
+        }
+        catch (SqliteException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Ersetzt die Datenbank. Nur beim Start erlaubt, solange niemand sie benutzt.</summary>
+    public void ReplaceWith(string sourcePath)
+    {
+        Dispose();
+        // Die Begleitdateien gehören zum alten Stand und würden den neuen verfälschen
+        File.Delete(_filePath + "-wal");
+        File.Delete(_filePath + "-shm");
+        File.Move(sourcePath, _filePath, overwrite: true);
+    }
+
     /// <summary>Schließt die Verbindungen im Pool, sonst bliebe die Datei unter Windows gesperrt.</summary>
     public void Dispose()
     {

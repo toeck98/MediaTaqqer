@@ -3,10 +3,11 @@
 @inject InboxSessions Sessions
 @inject LibraryCatalog Catalog
 @inject LibraryTracks Tracks
+@inject UpdateChecker Updates
 @inject ILogger<OverviewPanel> Logger
 
 @* Was gerade auf jemanden wartet. Ohne eingelesenen Eingang und Bestand bleibt der Platz leer. *@
-@if (_waiting > 0 || _titleCount > 0)
+@if (_waiting > 0 || _titleCount > 0 || Updates.Available != null)
 {
     <MudPaper Elevation="2" Class="pa-4 mb-6">
         <MudText Typo="Typo.h6" Class="mb-2">Zu tun</MudText>
@@ -21,7 +22,11 @@
                     @LibraryFilters.GetText(filter) (@count)
                 </MudChip>
             }
-            @if (_waiting == 0 && _problems.Count == 0)
+            @if (Updates.Available is { } update)
+            {
+                <MudChip T="string" Href="/versions" Icon="@Icons.Material.Filled.SystemUpdateAlt" Color="Color.Info">Version @update.VersionText verfügbar</MudChip>
+            }
+            @if (_waiting == 0 && _problems.Count == 0 && _titleCount > 0)
             {
                 <MudText Color="Color.Secondary">Nichts offen. Die Bibliothek mit @_titleCount Titeln ist in Ordnung.</MudText>
             }
@@ -44,6 +49,7 @@
         _sessions = (await SettingsService.GetSettingsAsync()).Inboxes.Select(i => Sessions.Get(i.Path)).Distinct().ToList();
         foreach (var session in _sessions) session.OnChanged += CountWaiting;
         Catalog.OnChanged += CountProblems;
+        Updates.OnChanged += Refresh;
         _waiting = Count();
         await LoadAsync();
     }
@@ -61,6 +67,8 @@
         await LoadAsync();
         StateHasChanged();
     });
+
+    private void Refresh() => InvokeAsync(StateHasChanged);
 
     private async Task LoadAsync()
     {
@@ -81,5 +89,6 @@
     {
         foreach (var session in _sessions) session.OnChanged -= CountWaiting;
         Catalog.OnChanged -= CountProblems;
+        Updates.OnChanged -= Refresh;
     }
 }

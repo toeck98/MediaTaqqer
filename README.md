@@ -25,6 +25,7 @@ Die Anwendung ersetzt und modernisiert den ursprünglichen WinForms-Dateimanager
   - Metadaten- & Zeitstempel-Anpassungen (ExifTool / TagLibSharp).
 - **Quality of Life**: Live-Vorschau aller Änderungen, Drag & Drop Sortierung und Dark Mode (MudBlazor).
 - **Sicherheit**: Zugriff nur auf freigegebene Ordner, dauerhafter Verlauf mit Rückgängig, Papierkorb je Freigabe und optionales Passwort.
+- **Sicherung und Version**: Sichert Einstellungen und Verlauf täglich und vor jedem Versionswechsel, meldet neue Versionen und kann ohne Docker selbst aktualisieren und zurückkehren.
 - **Hintergrundaufträge**: Lange Vorgänge laufen weiter, auch wenn der Browser geschlossen wird.
 
 ---
@@ -61,7 +62,7 @@ MKVToolNix und ExifTool sind im Image enthalten. Einstellungen liegen unter `/da
 `/media` ist im Image bereits freigegeben. Andere Ordner gibst du unter *Einstellungen → Freigaben* frei, nur darauf greift MediaTaqqer zu.
 
 ```bash
-docker run -d --name mediataqqer -p 8080:8080 \
+docker run -d --name mediataqqer --restart unless-stopped -p 8080:8080 \
   -v mediataqqer-data:/data \
   -v /pfad/zu/medien:/media \
   ghcr.io/toeck98/mediataqqer:latest
@@ -73,6 +74,10 @@ Hardlinks sind möglich. Bei getrennten Einbindungen kopiert MediaTaqqer und ent
 Uhrzeiten im Verlauf folgen der Zeitzone des Containers, ohne Angabe ist das UTC. Für deutsche Zeit `-e TZ=Europe/Berlin` ergänzen.
 
 `GET /health` antwortet ohne Anmeldung mit `Healthy` oder `Unhealthy`. Das Image nutzt das bereits als `HEALTHCHECK`.
+
+Compose-Datei, Betrieb ohne Docker, Aktualisieren und Sicherungen beschreibt [docs/HOSTING.md](docs/HOSTING.md).
+
+MediaTaqqer fragt einmal am Tag bei GitHub nach neuen Versionen. Das lässt sich unter *Version & Sicherung* abschalten.
 
 ### Anmeldung
 
@@ -104,7 +109,7 @@ MediaTaqqer schickt nach jedem Auftrag ein JSON wie dieses:
 ```
 
 `state` ist `success`, `warning`, `error` oder `cancelled`. Hat die Überwachung etwas Neues gefunden, das auf deine Entscheidung
-wartet, kommt das Ereignis `inbox_ready`. In der Automation steht der Text zum Beispiel unter `{{ trigger.json.message }}`.
+wartet, kommt das Ereignis `inbox_ready`, bei einer neuen Version von MediaTaqqer `update_available`. In der Automation steht der Text zum Beispiel unter `{{ trigger.json.message }}`.
 
 ### Eingang überwachen
 

@@ -1,12 +1,19 @@
 using MediaTaqqer.Core.FileSystem;
+using MediaTaqqer.Library.Backup;
 using MediaTaqqer.Library.Health;
 using MediaTaqqer.Library.Settings;
+using MediaTaqqer.Library.Updates;
+using MediaTaqqer.Library.Webhooks;
 
 namespace MediaTaqqer.Services;
 
-/// <summary>Prüft das System und räumt auf: beim Start und danach zweimal am Tag.</summary>
-public sealed class MaintenanceService(SettingsService settingsService, RecycleBin recycleBin, SystemCheck systemCheck, ILogger<MaintenanceService> logger) : BackgroundService
+/// <summary>Prüft das System, sichert die Daten, sieht nach neuen Versionen und räumt auf: beim Start und danach zweimal am Tag.</summary>
+public sealed class MaintenanceService(
+    SettingsService settingsService, RecycleBin recycleBin, SystemCheck systemCheck, BackupService backups, UpdateChecker updates, WebhookSender webhook,
+    ILogger<MaintenanceService> logger) : BackgroundService
 {
+    private Version? _announced;
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromHours(12));
@@ -15,6 +22,8 @@ public sealed class MaintenanceService(SettingsService settingsService, RecycleB
             try
             {
                 await CheckSystemAsync(stoppingToken);
+                await CreateBackupAsync();
+                await CheckForUpdatesAsync(stoppingToken);
                 await PurgeRecycleBinAsync();
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -35,6 +44,31 @@ public sealed class MaintenanceService(SettingsService settingsService, RecycleB
         {
             logger.LogWarning("Systemprüfung, {Name}: {Message}", item.Name, item.Message);
         }
+    }
+
+    private async Task CreateBackupAsync()
+    {
+        try
+        {
+            await Task.Run(backups.CreateDaily);
+        }
+        catch (BackupException ex)
+        {
+            logger.LogError(ex, "Die tägliche Sicherung ist gescheitert");
+        }
+    }
+
+    private async Task CheckForUpdatesAsync(CancellationToken ct)
+    {
+        if (!(await settingsService.GetSettingsAsync()).ChecksForUpdates) return;
+
+        await updates.CheckAsync(ct);
+        if (updates.Error is { } error) logger.LogInformation("Suche nach neuen Versionen: {Message}", error);
+        if (updates.Available is not { } release || release.Version == _announced) return;
+
+        _announced = release.Version;
+        logger.LogInformation("Version {Version} ist verfügbar", release.VersionText);
+        webhook.Enqueue(new WebhookEvent("update_available", "success", "Neue Version", $"MediaTaqqer {release.VersionText} ist verfügbar."));
     }
 
     private async Task PurgeRecycleBinAsync()

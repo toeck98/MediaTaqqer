@@ -661,12 +661,13 @@ public record CompliancePreset
 - [x] `Dockerfile` / `.dockerignore` (MKVToolNix + ExifTool im Image, Volumes `/data` und `/media`)
 - [x] Dependabot (`nuget`, `github-actions`, `docker`) und Pull-Request-Template
 
-**Noch offen:**
-- [ ] `ConfigSchemaVersion` in `AppSettings` einführen und in `SettingsService` migrieren
-- [ ] `UpdateService` (GitHub Releases API, Manifest-Prüfung, Download inkl. SHA256-Verifikation)
-- [ ] UI-Menü „Versionen" (Changelog-Anzeige, Update, Rollback)
-- [ ] Update-Helper für nativen Betrieb (systemd / Windows Service)
-- [ ] Docker-Update-Pfad (Image-Tag-Wechsel bzw. Watchtower)
+**Umgesetzt mit v2.5.0** (Anleitung: [docs/HOSTING.md](docs/HOSTING.md)). Die Abschnitte 6.1 bis 6.3 sind der ursprüngliche Entwurf, davon weicht die Umsetzung an einigen Stellen ab:
+- [x] Sicherungen als ZIP mit Einstellungen, Profilen und Datenbank statt nur der Einstellungen, täglich und vor jedem Versionswechsel
+- [x] Schema-Version als Konstante `AppInfo.DataSchema`, abgeglichen mit `release-manifest.json`
+- [x] Suche nach neuen Versionen, Laden mit SHA-256-Prüfung, Umschalten von `current`, Rückkehr zu vorhandenen Versionen
+- [x] Seite „Version & Sicherung“ mit Changelog
+- [x] Neustart über den Dienst (Exit-Code 75) statt eines eigenen Update-Helpers
+- [x] In Docker Hinweis auf das neue Image; kein Zugriff auf den Docker-Socket
 
 #### 6.1 Hosting-Modell (beidseitig)
 

@@ -46,6 +46,9 @@ public class AppSettings
     /// <summary>Damit melden andere Programme neue Dateien im Eingang an. Leer heißt: Schnittstelle aus.</summary>
     public string ApiKey { get; set; } = string.Empty;
 
+    /// <summary>Einmal am Tag bei GitHub nach einer neuen Version sehen.</summary>
+    public bool ChecksForUpdates { get; set; } = true;
+
     /// <summary>
     /// Erzeugt eine unabhängige Kopie (inkl. eigener Listen), damit Änderungen an der
     /// Kopie - z. B. in einem noch nicht gespeicherten Einstellungsformular - die globalen Einstellungen nicht berühren.

@@ -1,0 +1,298 @@
+@page "/versions"
+@inherits JobPage
+@inject AppInfo App
+@inject UpdateChecker Updates
+@inject UpdateJobs UpdateJobs
+@inject ReleaseInstaller Installer
+@inject BackupService Backups
+@inject SettingsService SettingsService
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>Version & Sicherung - MediaTaqqer</PageTitle>
+
+<MudText Typo="Typo.h5" Class="mb-1">
+    <MudIcon Icon="@Icons.Material.Filled.SystemUpdateAlt" Class="mr-2" />
+    Version & Sicherung
+</MudText>
+<MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">Neue Versionen und Sicherungen der Einstellungen und des Verlaufs</MudText>
+
+@if (Backups.StartProblem is { } startProblem)
+{
+    <MudAlert Severity="Severity.Error" Class="mb-4">@startProblem</MudAlert>
+}
+@if (_pending != null)
+{
+    <MudAlert Severity="Severity.Warning" Class="mb-4">
+        Die Sicherung vom @Format(_pending.CreatedAt) wird beim nächsten Start eingespielt.
+        @(Installer.IsSupported ? null : App.IsContainer ? "Starte dafür den Container neu." : "Starte dafür MediaTaqqer neu.")
+        <div class="d-flex flex-wrap gap-2 mt-2">
+            @if (Installer.IsSupported)
+            {
+                <MudButton Size="Size.Small" Variant="Variant.Filled" Color="Color.Warning" Disabled="@(IsBusy || UpdateJobs.IsBlocked)" OnClick="UpdateJobs.Restart">Jetzt neu starten</MudButton>
+            }
+            <MudButton Size="Size.Small" Variant="Variant.Outlined" Disabled="IsBusy" OnClick="CancelRestore">Doch nicht</MudButton>
+        </div>
+    </MudAlert>
+}
+
+<MudPaper Elevation="2" Class="pa-4 mb-4">
+    <div class="d-flex flex-wrap align-center gap-3">
+        <MudText Typo="Typo.h6">Version @App.VersionText</MudText>
+        @if (Updates.Available is { } available)
+        {
+            <MudChip T="string" Color="Color.Primary">@available.VersionText ist verfügbar</MudChip>
+        }
+        else if (Updates.CheckedAt != null)
+        {
+            <MudChip T="string" Color="Color.Success" Variant="Variant.Outlined">Aktuell</MudChip>
+        }
+        <MudSpacer />
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh" Disabled="@_isChecking" OnClick="CheckAsync">
+            @(_isChecking ? "Suche …" : "Nach neuer Version suchen")
+        </MudButton>
+    </div>
+    @if (Updates.CheckedAt is { } checkedAt)
+    {
+        <MudText Typo="Typo.body2" Color="Color.Secondary">Zuletzt gesucht: @Format(checkedAt)</MudText>
+    }
+    @if (Updates.Error is { } error)
+    {
+        <MudText Typo="Typo.body2" Color="Color.Warning">@error</MudText>
+    }
+    <MudSwitch T="bool" Value="_checksForUpdates" ValueChanged="SetCheckingAsync" Color="Color.Primary" Label="Einmal am Tag bei GitHub nachsehen" />
+
+    @if (ActiveJob is { } active)
+    {
+        <MudText Typo="Typo.body2" Class="mt-2">@active.Title …</MudText>
+        <MudProgressLinear Value="@active.Progress" Color="Color.Primary" Class="mt-1" />
+    }
+    else if (_isRestarting)
+    {
+        <MudAlert Severity="Severity.Info" Class="mt-2">MediaTaqqer startet neu. Die Seite verbindet sich gleich wieder.</MudAlert>
+    }
+
+    @if (Newer.Count > 0)
+    {
+        @if (Installer.IsSupported)
+        {
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Class="mt-3" StartIcon="@Icons.Material.Filled.SystemUpdateAlt" Disabled="@(!CanSwitch)" OnClick="UpdateAsync">
+                Auf @Newer[0].VersionText aktualisieren
+            </MudButton>
+            @if (UpdateJobs.IsBlocked)
+            {
+                <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-1">Erst müssen die laufenden Aufträge fertig sein.</MudText>
+            }
+        }
+        else if (App.IsContainer)
+        {
+            <MudText Typo="Typo.body2" Class="mt-3">Im Container wechselst du die Version über das Image, am besten in deiner Compose-Datei:</MudText>
+            <pre style="white-space: pre-wrap; overflow-wrap: anywhere; font-size: .8rem;">ghcr.io/toeck98/mediataqqer:@Newer[0].VersionText</pre>
+        }
+        else
+        {
+            <MudText Typo="Typo.body2" Class="mt-3">
+                Diese Installation kann sich nicht selbst aktualisieren.
+                <MudLink Href="https://github.com/toeck98/MediaTaqqer/blob/master/docs/HOSTING.md" Target="_blank">So richtest du das ein</MudLink>
+            </MudText>
+        }
+
+        @foreach (var release in Newer)
+        {
+            <MudText Typo="Typo.subtitle1" Class="mt-4">@release.VersionText vom @release.PublishedAt.ToLocalTime().ToString("dd.MM.yyyy")</MudText>
+            <ReleaseNotes Text="@release.Notes" />
+        }
+    }
+</MudPaper>
+
+@if (_installed.Count > 1)
+{
+    <MudPaper Elevation="2" Class="pa-4 mb-4">
+        <MudText Typo="Typo.h6">Vorhandene Versionen</MudText>
+        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-2">Bei Problemen kommst du hier zurück. Einstellungen und Verlauf bleiben dabei, wie sie sind.</MudText>
+        @foreach (var release in _installed)
+        {
+            <div class="d-flex align-center gap-3 mb-1">
+                <MudText>@release.VersionText</MudText>
+                @if (release.VersionText == App.VersionText)
+                {
+                    <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Outlined">läuft</MudChip>
+                }
+                else
+                {
+                    <MudButton Size="Size.Small" Variant="Variant.Outlined" Disabled="@(!CanSwitch)" OnClick="@(() => SwitchBackAsync(release))">Zu dieser Version wechseln</MudButton>
+                }
+            </div>
+        }
+    </MudPaper>
+}
+
+<MudPaper Elevation="2" Class="pa-4">
+    <div class="d-flex flex-wrap align-center gap-3 mb-2">
+        <MudText Typo="Typo.h6">Sicherungen</MudText>
+        <MudSpacer />
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Save" Disabled="@_isWorking" OnClick="@(() => RunAsync(() => Backups.Create(BackupReason.Manual), "Sicherung angelegt."))">
+            Jetzt sichern
+        </MudButton>
+    </div>
+    <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-3">
+        MediaTaqqer sichert täglich und vor jedem Versionswechsel Einstellungen, Profile, Bibliothek und Verlauf in den Ordner <code>@BackupService.FolderName</code> im Datenordner.
+        Darin stehen auch deine Schlüssel. Das Passwort gehört nicht dazu. Mediendateien ändert das Wiederherstellen nie.
+    </MudText>
+    @if (_backups == null)
+    {
+        <MudProgressCircular Indeterminate="true" Color="Color.Primary" />
+    }
+    else if (_backups.Count == 0)
+    {
+        <MudText>Noch keine Sicherung vorhanden.</MudText>
+    }
+    else
+    {
+        <div style="overflow-x: auto;">
+            <MudSimpleTable Dense="true" Elevation="0">
+                <thead><tr><th>Zeitpunkt</th><th>Anlass</th><th>Version</th><th>Größe</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var backup in _backups)
+                    {
+                        <tr @key="backup.FileName">
+                            <td>@Format(backup.Manifest.CreatedAt)</td>
+                            <td>@GetText(backup.Manifest.Reason)</td>
+                            <td>@(backup.Manifest.Version.Length == 0 ? "unbekannt" : backup.Manifest.Version)</td>
+                            <td>@FileSizeText.Format(backup.SizeBytes)</td>
+                            <td style="white-space: nowrap; text-align: right;">
+                                <MudButton Size="Size.Small" Disabled="@(_isWorking || IsBusy)" OnClick="@(() => RestoreAsync(backup))">Wiederherstellen</MudButton>
+                                <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" Disabled="@_isWorking" aria-label="Sicherung löschen" OnClick="@(() => DeleteAsync(backup))" />
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </MudSimpleTable>
+        </div>
+    }
+</MudPaper>
+
+@code {
+    protected override string JobKey => UpdateJobs.JobKey;
+
+    private IReadOnlyList<BackupInfo>? _backups;
+    private IReadOnlyList<InstalledRelease> _installed = [];
+    private BackupManifest? _pending;
+    private bool _checksForUpdates;
+    private bool _isChecking;
+    private bool _isRestarting;
+    private bool _isWorking;
+
+    private List<AppRelease> Newer => Updates.Releases.Where(r => r.Version > App.Version).ToList();
+    private bool CanSwitch => !IsBusy && !_isRestarting && !UpdateJobs.IsBlocked;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Updates.OnChanged += Refresh;
+        _checksForUpdates = (await SettingsService.GetSettingsAsync()).ChecksForUpdates;
+        await LoadAsync();
+    }
+
+    public override void Dispose()
+    {
+        Updates.OnChanged -= Refresh;
+        base.Dispose();
+    }
+
+    private void Refresh() => _ = InvokeAsync(StateHasChanged);
+
+    private async Task LoadAsync() => (_backups, _installed, _pending) = await Task.Run(() => (Backups.GetBackups(), Installer.GetInstalled(), Backups.Pending));
+
+    private async Task CheckAsync()
+    {
+        _isChecking = true;
+        await Updates.CheckAsync();
+        _isChecking = false;
+    }
+
+    private async Task SetCheckingAsync(bool value)
+    {
+        _checksForUpdates = value;
+        var settings = await SettingsService.GetSettingsAsync();
+        settings.ChecksForUpdates = value;
+        try
+        {
+            await SettingsService.SaveSettingsAsync(settings);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Snackbar.Add($"Nicht gespeichert: {ex.Message}", Severity.Error);
+        }
+    }
+
+    private async Task UpdateAsync()
+    {
+        var release = Newer[0];
+        if (await ConfirmAsync($"Auf {release.VersionText} aktualisieren?", "MediaTaqqer lädt die Version, prüft sie und startet dann neu. Deine Daten werden vorher gesichert.", "Aktualisieren"))
+        {
+            UpdateJobs.SwitchTo(release.Version, release);
+        }
+    }
+
+    private async Task SwitchBackAsync(InstalledRelease release)
+    {
+        if (await ConfirmAsync($"Zu {release.VersionText} wechseln?", "MediaTaqqer startet dafür neu.", "Wechseln")) UpdateJobs.SwitchTo(release.Version);
+    }
+
+    protected override Task OnJobFinishedAsync(Job job)
+    {
+        _isRestarting = job.State == JobState.Succeeded;
+        if (!_isRestarting) Snackbar.Add(job.Outcome?.Message ?? "Der Wechsel ist gescheitert.", job.State == JobState.Cancelled ? Severity.Info : Severity.Error);
+        return LoadAsync();
+    }
+
+    private async Task RestoreAsync(BackupInfo backup)
+    {
+        if (!await ConfirmAsync($"Stand vom {Format(backup.Manifest.CreatedAt)} wiederherstellen?",
+                "Einstellungen, Profile, Bibliothek und Verlauf bekommen beim nächsten Start diesen Stand. Was seitdem umbenannt oder einsortiert wurde, lässt sich danach nicht mehr über den Verlauf zurücknehmen. Der heutige Stand wird vorher gesichert.",
+                "Vormerken")) return;
+        await RunAsync(() => Backups.ScheduleRestore(backup.FileName), "Vorgemerkt für den nächsten Start.");
+    }
+
+    private Task CancelRestore() => RunAsync(Backups.CancelRestore, "Es bleibt alles, wie es ist.");
+
+    private async Task DeleteAsync(BackupInfo backup)
+    {
+        if (await ConfirmAsync("Sicherung löschen?", $"Die Sicherung vom {Format(backup.Manifest.CreatedAt)} ist danach weg.", "Löschen"))
+        {
+            await RunAsync(() => Backups.Delete(backup.FileName), "Sicherung gelöscht.");
+        }
+    }
+
+    private async Task RunAsync(Action action, string message)
+    {
+        _isWorking = true;
+        try
+        {
+            await Task.Run(action);
+            Snackbar.Add(message, Severity.Success);
+        }
+        catch (BackupException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _isWorking = false;
+            await LoadAsync();
+        }
+    }
+
+    private async Task<bool> ConfirmAsync(string title, string message, string yes) =>
+        await DialogService.ShowMessageBoxAsync(title, message, yesText: yes, cancelText: "Abbrechen") == true;
+
+    private static string Format(DateTimeOffset time) => time.ToLocalTime().ToString("dd.MM.yyyy HH:mm");
+
+    private static string GetText(BackupReason reason) => reason switch
+    {
+        BackupReason.Daily => "Täglich",
+        BackupReason.VersionChange => "Vor Versionswechsel",
+        BackupReason.BeforeRestore => "Vor Wiederherstellung",
+        _ => "Von Hand"
+    };
+}

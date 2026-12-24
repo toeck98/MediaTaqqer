@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.RegularExpressions;
 using MediaTaqqer.Core.FileSystem;
 using MediaTaqqer.Core.Import;
+using MediaTaqqer.Library.Backup;
 using MediaTaqqer.Library.Data;
 using MediaTaqqer.Library.Online;
 using MediaTaqqer.Library.Settings;
@@ -32,6 +33,7 @@ public sealed partial class AccessTests : IDisposable
             // Über eine Factory, damit der Testserver sie beim Beenden schließt. Fertige Objekte gibt er nicht frei.
             services.AddSingleton(_ => new AppDatabase(Path.Combine(directory, AppDatabase.FileName), NullLogger<AppDatabase>.Instance));
             services.AddSingleton(_ => new OnlineCache(Path.Combine(directory, OnlineCache.FileName)));
+            services.AddSingleton(provider => ActivatorUtilities.CreateInstance<BackupService>(provider, directory));
             services.AddSingleton(new AccessPassword(Path.Combine(directory, AccessPassword.FileName), NullLogger<AccessPassword>.Instance));
             services.Configure<KeyManagementOptions>(options => options.XmlRepository =
                 new FileSystemXmlRepository(new DirectoryInfo(Path.Combine(directory, "keys")), NullLoggerFactory.Instance));
