@@ -58,7 +58,7 @@ namespace Filemanager.Funktionen
             string changes;
             textBox1.Clear();
             time = new DateTime(Int32.Parse(year.Text), Int32.Parse(month.Text), Int32.Parse(day.Text), Int32.Parse(hour.Text), Int32.Parse(minute.Text), 0);
-            etoptions.ExifToolPath = @"C:\Users\Toeck\Source\Repos\Filemanager\Filemanager\Filemanager\exiftool.exe";
+            etoptions.ExifToolPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "exiftool.exe");
 
             foreach (string files in Directory.GetFiles(folderdlg.SelectedPath, "*.*", SearchOption.AllDirectories))
             {

@@ -14,6 +14,11 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
   </ItemGroup>
 
+  <!-- Wie die App das Shared Framework nutzen, statt veraltete ASP.NET-Pakete transitiv über MudBlazor zu beziehen (NU1903) -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
   <ItemGroup>
     <Using Include="Xunit" />
   </ItemGroup>
