@@ -3,6 +3,10 @@
 <div class="py-1 pl-6">
     <MudText Typo="Typo.body2" Style="overflow-wrap: anywhere;">@Path.GetRelativePath(File.Path == Folder ? Path.GetDirectoryName(Folder)! : Folder, File.Path).Replace('\\', '/')</MudText>
     <MudText Typo="Typo.caption" Color="Color.Secondary">@Describe()</MudText>
+    @foreach (var violation in Violations ?? [])
+    {
+        <MudText Typo="Typo.caption" Color="Color.Warning" Class="d-block">@violation.Description</MudText>
+    }
 </div>
 
 @code {
@@ -10,6 +14,8 @@
 
     /// <summary>Ordner des Titels, der Pfad steht relativ dazu.</summary>
     [Parameter, EditorRequired] public string Folder { get; set; } = string.Empty;
+
+    [Parameter] public IReadOnlyList<ComplianceViolation>? Violations { get; set; }
 
     private string Describe()
     {

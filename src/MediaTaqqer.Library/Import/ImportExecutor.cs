@@ -140,20 +140,6 @@ public sealed class ImportExecutor(
         }
     }
 
-    /// <summary>Reicht alles weiter und merkt sich die Nummer der Änderung.</summary>
-    private sealed class CapturingJournal(IChangeJournal inner, Action<long> onBegin) : IChangeJournal
-    {
-        public long Begin(FileChange change)
-        {
-            var id = inner.Begin(change);
-            onBegin(id);
-            return id;
-        }
-
-        public void Complete(long changeId) => inner.Complete(changeId);
-        public void Discard(long changeId) => inner.Discard(changeId);
-    }
-
     private static void EnsureUnchanged(ImportPlanItem plan)
     {
         var file = plan.Item.File;

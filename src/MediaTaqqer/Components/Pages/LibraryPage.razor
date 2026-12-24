@@ -3,6 +3,7 @@
 @inject LibraryCatalog Catalog
 @inject LibraryJobs LibraryJobs
 @inject LibraryScanner Scanner
+@inject LibraryTracks Tracks
 @inject SettingsService SettingsService
 @inject IDialogService DialogService
 @inject NavigationManager Navigation
@@ -90,6 +91,12 @@
                     @SelectedSuggestions.Count bestätigen
                 </MudButton>
             }
+            @if (SelectedFixable.Count > 0)
+            {
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small" Disabled="@(IsBusy || _isChanging)" OnClick="FixAsync">Spuren in @SelectedFixable.Count korrigieren</MudButton>
+            }
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small" Disabled="@(IsBusy || _isChanging)"
+                       OnClick="@(() => RemuxDialog.ShowAsync(DialogService, LibraryJobs, _selected.ToList()))">Spuren bereinigen</MudButton>
             <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" Disabled="@(IsBusy || _isChanging)" OnClick="RenameAsync">@_selected.Count umbenennen</MudButton>
         }
         else if (VisibleTitles.Count > 0)
@@ -177,6 +184,7 @@
         All,
         Missing,
         Duplicates,
+        Violations,
         Unmatched,
         Unknown,
         WithoutId
@@ -196,6 +204,8 @@
 
     private List<TitleSummary> VisibleTitles => _titles!.Where(t => MatchesSearch(t) && Matches(t, _filter)).ToList();
     private List<TitleSummary> SelectedSuggestions => _titles!.Where(t => _selected.Contains(t.Title.Id) && t.Title is { MatchState: TitleMatchState.Check, TmdbId: not null }).ToList();
+
+    private List<TitleSummary> SelectedFixable => _titles!.Where(t => _selected.Contains(t.Title.Id) && t.FixableFiles > 0).ToList();
 
     protected override async Task OnInitializedAsync()
     {
@@ -218,7 +228,11 @@
 
     private async Task LoadAsync()
     {
-        var titles = await Task.Run(() => TitleSummary.CreateAll(Catalog.GetEntries(), DateTime.Today));
+        var titles = await Task.Run(async () =>
+        {
+            var profiles = await Tracks.GetProfilesAsync();
+            return TitleSummary.CreateAll(Catalog.GetEntries(), DateTime.Today, e => Tracks.Check(e, profiles));
+        });
         _selected.IntersectWith(titles.Select(t => t.Title.Id));
         _titles = titles;
     }
@@ -231,6 +245,17 @@
     }
 
     private Task RenameAsync() => RenameTitlesDialog.ShowAsync(DialogService, LibraryJobs, _titles!.Select(t => t.Title.Id).Where(_selected.Contains).ToList());
+
+    private async Task FixAsync()
+    {
+        var titles = SelectedFixable;
+        var files = titles.Sum(t => t.FixableFiles);
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Spuren korrigieren?",
+            $"In {files} {(files == 1 ? "Datei" : "Dateien")} werden Standard-Ton und Standard-Untertitel nach dem Profil gesetzt. Das lässt sich im Verlauf zurücknehmen.",
+            yesText: "Korrigieren", cancelText: "Abbrechen");
+        if (confirmed == true) LibraryJobs.Fix(titles.Select(t => t.Title.Id).ToList());
+    }
 
     private async Task ConfirmAsync()
     {
@@ -271,6 +296,7 @@
     {
         Filter.Missing => title.MissingEpisodes > 0,
         Filter.Duplicates => title.Duplicates > 0 || title.SameTitle.Count > 0,
+        Filter.Violations => title.FilesWithViolations > 0,
         Filter.Unmatched => !title.Title.IsMatched,
         Filter.Unknown => title.UnknownFiles > 0,
         Filter.WithoutId => !title.HasId,
@@ -281,6 +307,7 @@
     {
         Filter.Missing => "Fehlende Folgen",
         Filter.Duplicates => "Dubletten",
+        Filter.Violations => "Spuren passen nicht",
         Filter.Unmatched => "Nicht zugeordnet",
         Filter.Unknown => "Unklare Dateien",
         Filter.WithoutId => "Ohne ID im Ordnernamen",

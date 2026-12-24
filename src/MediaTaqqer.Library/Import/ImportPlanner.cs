@@ -3,6 +3,7 @@ using MediaTaqqer.Core.Import;
 using MediaTaqqer.Core.Media;
 using MediaTaqqer.Core.Naming;
 using MediaTaqqer.Core.Parsing;
+using MediaTaqqer.Core.Quality;
 using MediaTaqqer.Library.Catalog;
 using MediaTaqqer.Library.MediaTools;
 using MediaTaqqer.Library.Settings;
@@ -217,6 +218,16 @@ public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy po
     {
         var known = string.Join(", ", existing.Select(e => $"„{Path.GetFileName(e.Path)}“ ({Describe(e.Details, e.SizeBytes)})"));
         var text = $"Schon vorhanden: {known}. Neu: {Describe(item.Candidate.Details, item.File.FileSizeBytes)}.";
+        if (existing.Count == 1 && existing[0].Details is { } old && item.Candidate.Details is { } details)
+        {
+            text += QualityRanking.Compare(details, item.File.FileSizeBytes, old, existing[0].SizeBytes, "de") switch
+            {
+                { Sign: > 0 } better => $" Die neue Datei ist besser ({better.Reason}).",
+                { Sign: < 0 } worse => $" Die vorhandene Datei ist besser ({worse.Reason}).",
+                _ => string.Empty
+            };
+        }
+
         return existing.Count == 1 && !canReplace ? $"{text} Die vorhandene Datei enthält noch weitere Folgen." : text;
     }
 

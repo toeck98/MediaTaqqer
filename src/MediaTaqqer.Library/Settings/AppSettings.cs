@@ -1,6 +1,7 @@
 using MediaTaqqer.Core.FileSystem;
 using MediaTaqqer.Core.Import;
 using MediaTaqqer.Core.Naming;
+using MediaTaqqer.Library.Compliance;
 
 namespace MediaTaqqer.Library.Settings;
 
@@ -28,6 +29,10 @@ public class AppSettings
 
     /// <summary>Vorlagen für Ordner und Dateien der Bibliothek.</summary>
     public LibraryNamingSettings LibraryNaming { get; set; } = new();
+
+    /// <summary>Namen der Profile, nach denen Spuren in der Bibliothek geprüft werden. Einzelne Titel können abweichen.</summary>
+    public string MovieProfile { get; set; } = CompliancePreset.German;
+    public string ShowProfile { get; set; } = CompliancePreset.German;
 
     /// <summary>So viele Tage bleiben Dateien im Papierkorb, 0 heißt für immer.</summary>
     public int RecycleBinRetentionDays { get; set; } = 30;

@@ -22,6 +22,7 @@ public class MkvComplianceService
         Converters = { new JsonStringEnumConverter() }
     };
 
+    private readonly string _presetDirectory;
     private readonly MkvToolService _mkvTool;
     private readonly FileService _fileService;
     private readonly ILogger<MkvComplianceService> _logger;
@@ -29,8 +30,10 @@ public class MkvComplianceService
     public MkvComplianceService(
         MkvToolService mkvTool,
         FileService fileService,
-        ILogger<MkvComplianceService>? logger = null)
+        ILogger<MkvComplianceService>? logger = null,
+        string? presetDirectory = null)
     {
+        _presetDirectory = presetDirectory ?? GetDefaultPresetDirectory();
         _mkvTool = mkvTool;
         _fileService = fileService;
         _logger = logger ?? NullLogger<MkvComplianceService>.Instance;
@@ -90,7 +93,7 @@ public class MkvComplianceService
     {
         ArgumentNullException.ThrowIfNull(preset);
 
-        var path = Path.Combine(directory ?? GetDefaultPresetDirectory(), GetPresetFileName(preset.Name));
+        var path = Path.Combine(directory ?? _presetDirectory, GetPresetFileName(preset.Name));
         await SavePresetAsync(preset, path, ct);
         return path;
     }
@@ -153,7 +156,7 @@ public class MkvComplianceService
     /// </summary>
     public async Task<List<CompliancePresetEntry>> ListPresetsAsync(string? directory = null, CancellationToken ct = default)
     {
-        var folder = directory ?? GetDefaultPresetDirectory();
+        var folder = directory ?? _presetDirectory;
         var entries = new List<CompliancePresetEntry>();
         if (!Directory.Exists(folder)) return entries;
 
@@ -174,6 +177,16 @@ public class MkvComplianceService
         }
 
         return entries;
+    }
+
+    /// <summary>Alle Profile: gespeicherte und die mitgelieferten, die niemand überschrieben hat.</summary>
+    /// <returns>Dazu die Dateien, die sich nicht lesen ließen.</returns>
+    public async Task<(List<CompliancePreset> Profiles, List<CompliancePresetEntry> Invalid)> GetProfilesAsync(string? directory = null, CancellationToken ct = default)
+    {
+        var entries = await ListPresetsAsync(directory, ct);
+        var saved = entries.Where(e => e.Preset != null).Select(e => e.Preset!).ToList();
+        var builtIn = CompliancePreset.CreateBuiltIn().Where(b => !saved.Any(s => s.Name.Equals(b.Name, StringComparison.OrdinalIgnoreCase)));
+        return ([.. builtIn, .. saved], entries.Where(e => !e.IsValid).ToList());
     }
 
     public async Task<ComplianceScanResult> ScanFolderAsync(
@@ -246,10 +259,12 @@ public class MkvComplianceService
     }
 
     /// <param name="externalSubtitles">Untertiteldateien neben dem Video; sie zählen für die Regeln mit.</param>
+    /// <param name="originalLanguage">Ohne diese Angabe entfallen Regeln, die sich auf die Originalsprache beziehen.</param>
     public FileComplianceResult CheckFile(
         MkvFileInfo info,
         IEnumerable<ComplianceRule> rules,
-        IReadOnlyList<ExternalSubtitle>? externalSubtitles = null)
+        IReadOnlyList<ExternalSubtitle>? externalSubtitles = null,
+        string? originalLanguage = null)
     {
         var external = externalSubtitles ?? [];
         var result = new FileComplianceResult
@@ -258,7 +273,7 @@ public class MkvComplianceService
             MkvInfo = info
         };
 
-        var activeRules = rules.Where(r => r.IsEnabled).ToList();
+        var activeRules = rules.Where(r => r.IsEnabled).Select(r => Resolve(r, originalLanguage)).OfType<ComplianceRule>().ToList();
 
         foreach (var rule in activeRules)
         {
@@ -278,6 +293,9 @@ public class MkvComplianceService
                     break;
                 case ComplianceRuleType.NoUndefinedLanguage:
                     CheckNoUndefinedLanguage(info, rule, result);
+                    break;
+                case ComplianceRuleType.UnneededLanguages when originalLanguage != null:
+                    CheckUnneededLanguages(info, rule, originalLanguage, result);
                     break;
             }
         }
@@ -361,13 +379,13 @@ public class MkvComplianceService
 
         var description = defaults.Count switch
         {
-            0 => $"Kein Standard-Audio-Track gesetzt (erwartet: '{rule.Language}')",
-            1 => $"Standard-Audio ist '{defaults[0].Language}' statt '{rule.Language}'",
-            _ => $"{defaults.Count} Audiospuren sind zugleich Standard ({ListLanguages(defaults)}), erwartet: nur '{rule.Language}'"
+            0 => $"Kein Ton ist als Standard gesetzt, erwartet: {Name(rule.Language)}",
+            1 => $"Standard-Ton ist {ListLanguages(defaults)} statt {Name(rule.Language)}",
+            _ => $"{defaults.Count} Audiospuren sind zugleich Standard ({ListLanguages(defaults)}), erwartet: nur {Name(rule.Language)}"
         };
 
         AddViolation(info, rule, result,
-            target != null ? description : $"{description} (Kein Audio-Track in Sprache '{rule.Language}' vorhanden)",
+            target != null ? description : $"{description} (keine Tonspur in dieser Sprache vorhanden)",
             target != null ? MakeOnlyDefault(target, tracks) : []);
     }
 
@@ -377,7 +395,7 @@ public class MkvComplianceService
         var tracks = info.GetSubtitleTracks().ToList();
         if (tracks.Count == 0) return;
 
-        var expected = rule.MustBeForced ? $"{rule.Language} Forced" : rule.Language;
+        var expected = rule.MustBeForced ? $"{Name(rule.Language)} (erzwungen)" : Name(rule.Language);
         var defaults = tracks.Where(t => t.IsDefault).ToList();
 
         // Ohne „nur Forced“ ist der vollständige Untertitel gemeint, nicht der für Hörgeschädigte oder ein Kommentar
@@ -411,20 +429,22 @@ public class MkvComplianceService
             if (defaults.Count == 0) return;
 
             AddViolation(info, rule, result,
-                $"Eingebetteter Standard-Untertitel ({ListLanguages(defaults)}) verdrängt den externen Untertitel '{expected}'",
+                $"Eingebetteter Standard-Untertitel ({ListLanguages(defaults)}) verdrängt die Untertiteldatei {expected}",
                 defaults.Select(t => SetFlag(t, "flag-default", false)).ToList());
             return;
         }
 
+        if (rule.IgnoreMissing) return;
+
         AddViolation(info, rule, result,
-            $"{DescribeDefaultSubtitles(defaults, expected)} (Kein Untertitel '{expected}' in oder neben der Datei gefunden)", []);
+            $"{DescribeDefaultSubtitles(defaults, expected)} (in und neben der Datei nicht vorhanden)", []);
     }
 
     private static string DescribeDefaultSubtitles(List<MkvTrack> defaults, string expected) => defaults.Count switch
     {
-        0 => $"Kein Standard-Untertitel gesetzt (erwartet: '{expected}')",
-        1 => $"Standard-Untertitel ist nicht '{expected}' (aktuell: {ListLanguages(defaults)})",
-        _ => $"{defaults.Count} Untertitel sind zugleich Standard ({ListLanguages(defaults)}), erwartet: nur '{expected}'"
+        0 => $"Kein Untertitel ist als Standard gesetzt, erwartet: {expected}",
+        1 => $"Standard-Untertitel ist {ListLanguages(defaults)} statt {expected}",
+        _ => $"{defaults.Count} Untertitel sind zugleich Standard ({ListLanguages(defaults)}), erwartet: nur {expected}"
     };
 
     private static void CheckOnlyForcedSubDefault(MkvFileInfo info, ComplianceRule rule, FileComplianceResult result)
@@ -432,7 +452,7 @@ public class MkvComplianceService
         foreach (var track in info.GetSubtitleTracks().Where(t => t.IsDefault && !IsForcedSubtitle(t)))
         {
             AddViolation(info, rule, result,
-                $"Volluntertitel '{track.Language}' ({track.Name ?? "Track " + track.Id}) ist als Standard aktiv",
+                $"Vollständiger Untertitel {Name(track.Language)} ({track.Name ?? $"Spur {track.Id}"}) ist als Standard gesetzt",
                 [SetFlag(track, "flag-default", false)]);
         }
     }
@@ -446,8 +466,29 @@ public class MkvComplianceService
 
         if (!exists)
         {
-            AddViolation(info, rule, result, $"Kein Forced-Untertitel in Sprache '{rule.Language}' vorhanden", []);
+            AddViolation(info, rule, result, $"Kein erzwungener Untertitel in {Name(rule.Language)} vorhanden", []);
         }
+    }
+
+    /// <summary>Setzt die Originalsprache ein, <c>null</c>, wenn sie nicht bekannt ist.</summary>
+    private static ComplianceRule? Resolve(ComplianceRule rule, string? originalLanguage)
+    {
+        if (rule.Language != ComplianceRule.OriginalLanguage) return rule;
+        if (originalLanguage == null) return null;
+
+        var resolved = rule.Clone();
+        resolved.Language = originalLanguage;
+        return resolved;
+    }
+
+    /// <summary>Nur melden: Entfernen lässt sich eine Spur nur, indem die Datei neu geschrieben wird.</summary>
+    private static void CheckUnneededLanguages(MkvFileInfo info, ComplianceRule rule, string originalLanguage, FileComplianceResult result)
+    {
+        var unneeded = info.Tracks.Where(t => TrackSelection.IsUnneeded(t, [rule.Language, originalLanguage])).ToList();
+        if (unneeded.Count == 0) return;
+
+        var languages = string.Join(", ", unneeded.Select(t => LanguageCodes.GetName(t.Language)).Distinct());
+        AddViolation(info, rule, result, $"{(unneeded.Count == 1 ? "1 Spur" : $"{unneeded.Count} Spuren")} in weiteren Sprachen: {languages}", []);
     }
 
     private static void CheckNoUndefinedLanguage(MkvFileInfo info, ComplianceRule rule, FileComplianceResult result)
@@ -456,7 +497,7 @@ public class MkvComplianceService
                      t.Type != TrackType.Video && LanguageCodes.AreSame(t.Language, LanguageCodes.Undefined)))
         {
             AddViolation(info, rule, result,
-                $"Track {track.Id} ({track.Type}) hat keine Sprache angegeben ('{track.Language}')", []);
+                $"Spur {track.Id} ({(track.Type == TrackType.Audio ? "Ton" : "Untertitel")}) nennt keine Sprache", []);
         }
     }
 
@@ -465,7 +506,9 @@ public class MkvComplianceService
         track.IsForced || (track.Name?.Contains("forced", StringComparison.OrdinalIgnoreCase) ?? false);
 
     private static string ListLanguages(IEnumerable<MkvTrack> tracks) =>
-        string.Join(", ", tracks.Select(t => $"'{t.Language}{(t.Type == TrackType.Subtitles && IsForcedSubtitle(t) ? " Forced" : "")}'"));
+        string.Join(", ", tracks.Select(t => $"{Name(t.Language)}{(t.Type == TrackType.Subtitles && IsForcedSubtitle(t) ? " (erzwungen)" : "")}"));
+
+    private static string Name(string language) => LanguageCodes.GetName(language);
 
     private static List<TrackEdit> MakeOnlyDefault(MkvTrack target, IEnumerable<MkvTrack> tracks) =>
         tracks.Select(t => SetFlag(t, "flag-default", t == target)).ToList();

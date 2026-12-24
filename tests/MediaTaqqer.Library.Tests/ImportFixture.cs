@@ -3,6 +3,7 @@ using MediaTaqqer.Core.Import;
 using MediaTaqqer.Core.Media;
 using MediaTaqqer.Core.Naming;
 using MediaTaqqer.Library.Catalog;
+using MediaTaqqer.Library.Compliance;
 using MediaTaqqer.Library.Data;
 using MediaTaqqer.Library.History;
 using MediaTaqqer.Library.Import;
@@ -25,6 +26,7 @@ internal sealed class ImportFixture : IDisposable
     private sealed class FakeDetailsReader() : MediaDetailsReader(null!, TestAccess.Everything)
     {
         public Dictionary<string, int> Minutes { get; } = [];
+        public Dictionary<string, List<MkvTrack>> Tracks { get; } = [];
         public System.Collections.Concurrent.ConcurrentQueue<string> Reads { get; } = [];
 
         public override Task<MediaDetails?> ReadAsync(string filePath, CancellationToken ct = default)
@@ -35,6 +37,7 @@ internal sealed class ImportFixture : IDisposable
                 Duration = TimeSpan.FromMinutes(Minutes.GetValueOrDefault(Path.GetFileName(filePath), 50)),
                 Width = filePath.Contains("2160p") ? 3840 : 1920,
                 Height = filePath.Contains("2160p") ? 2160 : 1080,
+                Tracks = Tracks.GetValueOrDefault(Path.GetFileName(filePath), []),
                 AudioTrackCount = 1
             });
         }
@@ -57,6 +60,7 @@ internal sealed class ImportFixture : IDisposable
     private readonly ImportPlanner _planner;
     private readonly ImportExecutor _executor;
     private readonly SettingsService _settings;
+    private readonly MkvToolService _mkvTool;
 
     public ImportFixture()
     {
@@ -79,11 +83,16 @@ internal sealed class ImportFixture : IDisposable
         var access = new TestAccess(Temp.Path);
         var bin = new RecycleBin(access, TestAccess.Operations);
         _volumes = new Volumes(Temp.Path);
-        History = new OperationHistory(_database, TestAccess.Operations, bin, new MkvToolService(_settings, new FakeProcessRunner(), access));
+        _mkvTool = new MkvToolService(_settings, Processes, access);
+        History = new OperationHistory(_database, TestAccess.Operations, bin, _mkvTool);
         History.Initialize();
         _planner = new ImportPlanner(_settings, access, _details, _volumes, Catalog);
         _executor = new ImportExecutor(TestAccess.Operations, new FileTransfer(access, TestAccess.Operations, _volumes), bin, _volumes, History);
         Renamer = new TitleRenamer(_settings, Catalog, Scanner, new RenameService(TestAccess.Operations), TestAccess.Operations, History);
+        Compliance = new MkvComplianceService(_mkvTool, new FileService(TestAccess.Everything), presetDirectory: Temp.Combine("daten", "presets"));
+        Tracks = new LibraryTracks(Catalog, Scanner, Compliance, _mkvTool, _settings, History);
+        Duplicates = new DuplicateAdvisor(Scanner, bin, History);
+        Remuxer = new LibraryRemuxer(Catalog, Scanner, Tracks, _mkvTool, TestAccess.Operations, bin, _volumes, History);
         Session = new InboxSession(Analyzer, _planner, _executor, Catalog, Scanner);
         Tmdb = tmdb;
 
@@ -111,6 +120,21 @@ internal sealed class ImportFixture : IDisposable
     public LibraryCatalog Catalog { get; }
     public LibraryScanner Scanner { get; }
     public TitleRenamer Renamer { get; }
+    public MkvComplianceService Compliance { get; }
+    public LibraryTracks Tracks { get; }
+    public DuplicateAdvisor Duplicates { get; }
+    public LibraryRemuxer Remuxer { get; }
+    public FakeProcessRunner Processes { get; } = new();
+
+    /// <summary>Legt die Spuren einer Datei fest, z. B. „audio:ger*“ für eine deutsche Standardspur und „sub:eng!“ für erzwungene Untertitel.</summary>
+    public void SetTracks(string fileName, List<MkvTrack> tracks) => _details.Tracks[fileName] = tracks;
+
+    /// <inheritdoc cref="SetTracks(string, List{MkvTrack})"/>
+    public void SetTracks(string fileName, params string[] tracks) => _details.Tracks[fileName] = tracks.Select((t, i) => new MkvTrack
+    {
+        Id = i + 1, Uid = (ulong)(100 + i), Type = t.StartsWith("audio") ? TrackType.Audio : TrackType.Subtitles,
+        Language = t.Split(':')[1].TrimEnd('*', '!'), IsDefault = t.Contains('*'), IsForced = t.Contains('!'), Channels = t.StartsWith("audio") ? 2 : null
+    }).ToList();
     public MutableClock Clock { get; } = new();
 
     /// <summary>Namen der Dateien, die seit dem letzten Aufruf geöffnet wurden.</summary>

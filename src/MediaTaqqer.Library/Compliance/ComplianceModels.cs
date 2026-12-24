@@ -9,16 +9,43 @@ public enum ComplianceRuleType
     DefaultSubtitle,         // Ein Sub-Track mit Sprache X (und optional Forced) muss Default sein
     ForcedSubExists,         // Ein Forced-Sub in Sprache X muss existieren
     NoUndefinedLanguage,     // Keine Tracks mit Sprache "und" (undefined)
-    OnlyForcedSubDefault     // Volluntertitel dürfen nicht Default sein, nur Forced
+    OnlyForcedSubDefault,    // Volluntertitel dürfen nicht Default sein, nur Forced
+    UnneededLanguages        // Spuren, die weder Sprache X noch die Originalsprache haben, werden gemeldet
 }
 
 public class ComplianceRule
 {
+    /// <summary>Steht als <see cref="Language"/> für die Originalsprache des Titels.</summary>
+    public const string OriginalLanguage = "original";
+
     public ComplianceRuleType Type { get; set; }
     public string Language { get; set; } = "ger";
     public bool MustBeForced { get; set; } = true;
+
+    /// <summary>Kein Verstoß, wenn es die gewünschte Untertitelspur gar nicht gibt. Gibt es sie, muss sie Standard sein.</summary>
+    public bool IgnoreMissing { get; set; }
     public string Description { get; set; } = string.Empty;
     public bool IsEnabled { get; set; } = true;
+
+    /// <summary>Was die Regel verlangt, für die Oberfläche.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string Summary
+    {
+        get
+        {
+            var language = Language == OriginalLanguage ? "Originalsprache" : LanguageCodes.GetName(Language);
+            return Type switch
+            {
+                ComplianceRuleType.DefaultAudio => $"Standard-Ton: {language}",
+                ComplianceRuleType.DefaultSubtitle => $"Standard-Untertitel: {language}{(MustBeForced ? ", nur erzwungene" : ", vollständige")}{(IgnoreMissing ? " (falls vorhanden)" : "")}",
+                ComplianceRuleType.ForcedSubExists => $"Erzwungene Untertitel vorhanden: {language}",
+                ComplianceRuleType.OnlyForcedSubDefault => "Vollständige Untertitel nie als Standard",
+                ComplianceRuleType.NoUndefinedLanguage => "Jede Spur nennt ihre Sprache",
+                ComplianceRuleType.UnneededLanguages => $"Andere Sprachen als {language} und die Originalsprache melden",
+                _ => Description
+            };
+        }
+    }
 
     /// <summary>Unabhängige Kopie, damit das Bearbeiten (z. B. Schalter in der UI) das gespeicherte Preset nicht verändert.</summary>
     public ComplianceRule Clone() => (ComplianceRule)MemberwiseClone();
@@ -67,6 +94,38 @@ public class CompliancePreset
 {
     public string Name { get; set; } = string.Empty;
     public List<ComplianceRule> Rules { get; set; } = [];
+
+    public const string German = "Deutsch";
+    public const string Anime = "Anime: Originalton mit deutschen Untertiteln";
+
+    /// <summary>Mitgelieferte Profile. Eine gespeicherte Datei mit demselben Namen geht vor.</summary>
+    public static IReadOnlyList<CompliancePreset> CreateBuiltIn() =>
+    [
+        new()
+        {
+            Name = German,
+            Rules =
+            [
+                new ComplianceRule { Type = ComplianceRuleType.DefaultAudio },
+                new ComplianceRule { Type = ComplianceRuleType.DefaultSubtitle, IgnoreMissing = true },
+                new ComplianceRule { Type = ComplianceRuleType.OnlyForcedSubDefault },
+                new ComplianceRule { Type = ComplianceRuleType.NoUndefinedLanguage },
+                new ComplianceRule { Type = ComplianceRuleType.UnneededLanguages }
+            ]
+        },
+        new()
+        {
+            Name = Anime,
+            Rules =
+            [
+                new ComplianceRule { Type = ComplianceRuleType.DefaultAudio, Language = ComplianceRule.OriginalLanguage },
+                new ComplianceRule { Type = ComplianceRuleType.DefaultSubtitle, MustBeForced = false },
+                new ComplianceRule { Type = ComplianceRuleType.NoUndefinedLanguage },
+                new ComplianceRule { Type = ComplianceRuleType.UnneededLanguages }
+            ]
+        },
+        CreateDefault()
+    ];
 
     public static CompliancePreset CreateDefault()
     {

@@ -43,6 +43,9 @@ public static class LanguageCodes
             }
         }
 
+        // TMDb kennt nur „Norwegisch“ und schreibt „cn“ für Kantonesisch, Dateien unterscheiden genauer
+        foreach (var code in (string[])["nb", "nob", "nn", "nno"]) map[code] = "no";
+        foreach (var code in (string[])["cn", "cmn", "yue"]) map[code] = "zh";
         return map;
     }
 
@@ -57,6 +60,23 @@ public static class LanguageCodes
 
         return ToTwoLetter.GetValueOrDefault(primary, primary);
     }
+
+    /// <summary>Deutscher Name für die Oberfläche, bei unbekannten Codes der Code selbst.</summary>
+    public static string GetName(string? language)
+    {
+        var code = Normalize(language);
+        return code == Undefined ? "ohne Angabe" : Names.GetValueOrDefault(code, code);
+    }
+
+    /// <summary>Häufige Sprachen mit deutschem Namen, z. B. für Auswahllisten. Ohne Zugriff auf die Sprachdaten des Systems, die im Container fehlen.</summary>
+    public static IReadOnlyDictionary<string, string> Names { get; } = new Dictionary<string, string>
+    {
+        ["de"] = "Deutsch", ["en"] = "Englisch", ["ja"] = "Japanisch", ["fr"] = "Französisch", ["es"] = "Spanisch", ["it"] = "Italienisch",
+        ["ko"] = "Koreanisch", ["zh"] = "Chinesisch", ["da"] = "Dänisch", ["sv"] = "Schwedisch", ["no"] = "Norwegisch", ["fi"] = "Finnisch",
+        ["is"] = "Isländisch", ["nl"] = "Niederländisch", ["pl"] = "Polnisch", ["cs"] = "Tschechisch", ["ru"] = "Russisch", ["uk"] = "Ukrainisch",
+        ["tr"] = "Türkisch", ["pt"] = "Portugiesisch", ["hu"] = "Ungarisch", ["ro"] = "Rumänisch", ["el"] = "Griechisch", ["ar"] = "Arabisch",
+        ["he"] = "Hebräisch", ["hi"] = "Hindi", ["th"] = "Thailändisch", ["vi"] = "Vietnamesisch", ["id"] = "Indonesisch"
+    };
 
     /// <summary>Ist das einer der bekannten Codes? (ohne „und“)</summary>
     public static bool IsKnown(string code) => ToTwoLetter.ContainsKey(code);

@@ -27,6 +27,9 @@ public sealed class LibraryPageTests : BunitContext, IAsyncLifetime
         Services.AddSingleton(_fixture.Catalog);
         Services.AddSingleton(_fixture.Scanner);
         Services.AddSingleton(_fixture.Renamer);
+        Services.AddSingleton(_fixture.Tracks);
+        Services.AddSingleton(_fixture.Duplicates);
+        Services.AddSingleton(_fixture.Remuxer);
         Services.AddSingleton<LibraryJobs>();
     }
 
