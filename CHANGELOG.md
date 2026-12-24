@@ -9,6 +9,12 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 
 ## [Unreleased]
 
+### Geändert
+- **.NET 11**: App, Docker-Image und CI nutzen .NET 11. Paketversionen stehen zentral in `Directory.Packages.props`, Warnungen gelten als Fehler.
+
+### Behoben
+- **Episodenliste exportieren** ließ die Seite abstürzen, wenn MediaTaqqer im Heimnetz über `http://` geöffnet war.
+
 ## [1.4.0] - 2026-12-24
 
 ### Hinzugefügt

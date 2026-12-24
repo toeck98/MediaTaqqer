@@ -1,10 +1,11 @@
 # syntax=docker/dockerfile:1
 
 # ---- Build stage ----
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0 AS build
 WORKDIR /src
 
 # Restore first to leverage layer caching
+COPY global.json Directory.Build.props Directory.Packages.props ./
 COPY src/MediaTaqqer/MediaTaqqer.csproj src/MediaTaqqer/
 RUN dotnet restore src/MediaTaqqer/MediaTaqqer.csproj
 
@@ -18,7 +19,7 @@ RUN dotnet publish src/MediaTaqqer/MediaTaqqer.csproj \
     && test -f /app/publish/wwwroot/_framework/blazor.web.js
 
 # ---- Runtime stage ----
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
+FROM mcr.microsoft.com/dotnet/aspnet:11.0 AS final
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends mkvtoolnix libimage-exiftool-perl \

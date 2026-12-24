@@ -446,7 +446,6 @@ else if (_scanResult != null)
         _isCancelling = false;
         _isScanning = true;
         _scanProgress = 0;
-        StateHasChanged();
 
         var progress = new Progress<int>(p =>
         {
@@ -485,7 +484,6 @@ else if (_scanResult != null)
         _isCancelling = false;
         _isFixing = true;
         _fixProgress = 0;
-        StateHasChanged();
 
         var progress = new Progress<int>(p =>
         {

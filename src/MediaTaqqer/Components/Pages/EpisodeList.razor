@@ -239,7 +239,6 @@
         }
 
         _isScraping = true;
-        StateHasChanged();
 
         try
         {
@@ -338,9 +337,25 @@
     {
         if (!_episodes.Any()) return;
         var text = ScraperService.ExportToText(_episodes);
-        // Copy to clipboard
-        await JS.InvokeVoidAsync("navigator.clipboard.writeText", text);
-        Snackbar.Add("Episodenliste in die Zwischenablage kopiert!", Severity.Success);
+
+        var copied = false;
+        try
+        {
+            copied = await JS.InvokeAsync<bool>("mediaTaqqer.copyText", text);
+        }
+        catch (JSException)
+        {
+            // z. B. wenn der Browser den Zugriff verweigert; die Meldung folgt unten
+        }
+
+        if (copied)
+        {
+            Snackbar.Add("Episodenliste in die Zwischenablage kopiert!", Severity.Success);
+        }
+        else
+        {
+            Snackbar.Add("Der Browser hat das Kopieren in die Zwischenablage nicht erlaubt.", Severity.Error);
+        }
     }
 
     private async Task OpenTmdbSearch()
