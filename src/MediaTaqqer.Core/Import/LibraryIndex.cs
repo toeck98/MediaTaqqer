@@ -115,6 +115,25 @@ public sealed partial class LibraryIndex
         return isFlat ? showFolder : null;
     }
 
+    /// <summary>
+    /// Name für einen neuen Staffelordner im Stil der vorhandenen: Neben „Staffel 1“ entsteht „Staffel 2“ und nicht „Season 02“.
+    /// <c>null</c>, wenn es kein Vorbild gibt. Für Specials gilt immer die Vorlage, denn „Staffel 0“ erkennt Jellyfin nicht.
+    /// </summary>
+    public static string? GetSeasonFolderLike(string showFolder, int season)
+    {
+        if (season == 0 || !Directory.Exists(showFolder)) return null;
+
+        var model = Directory.EnumerateDirectories(showFolder).Select(d => Path.GetFileName(d))
+            .Where(n => GetSeason(n) > 0)
+            .Order(StringComparer.Ordinal)
+            .FirstOrDefault();
+        if (model == null) return null;
+
+        var number = SeasonFolder().Match(model).Groups["number"];
+        var text = season.ToString(number.Value.StartsWith('0') ? new string('0', number.Length) : "0");
+        return model[..number.Index] + text + model[(number.Index + number.Length)..];
+    }
+
     private static int? GetSeason(string folderName)
     {
         if (folderName.Equals("Specials", StringComparison.OrdinalIgnoreCase)) return 0;

@@ -40,6 +40,26 @@ else
             </MudCard>
         </MudItem>
 
+        <!-- Eingang & Bibliothek -->
+        <MudItem xs="12">
+            <MudCard Elevation="2">
+                <MudCardHeader>
+                    <CardHeaderAvatar>
+                        <MudAvatar Color="Color.Primary">
+                            <MudIcon Icon="@Icons.Material.Filled.MoveToInbox" />
+                        </MudAvatar>
+                    </CardHeaderAvatar>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">Eingang & Bibliothek</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">Woher neue Dateien kommen und wohin sie gehören</MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    <ImportSettingsEditor Settings="_settings" />
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
         <!-- Tool-Pfade -->
         <MudItem xs="12" md="6">
             <MudCard Elevation="2">
@@ -157,7 +177,7 @@ else
                 <MudCardContent>
                     <MudStack Spacing="3">
                         <MudTextField @bind-Value="_settings.JellyfinNamingPattern"
-                                      Label="Namensmuster für Serien und Dokus"
+                                      Label="Namensmuster der Seite „Serien & Filme“"
                                       HelperText="@($"{NamingPatternFormatter.PlaceholderHelp} Standard: {SeriesProfile.DefaultNamingPattern}")"
                                       Error="@(!IsNamingPatternValid)"
                                       ErrorText="@NamingPatternError"
@@ -180,6 +200,26 @@ else
                                    Color="Color.Primary"
                                    Label="Umlaute automatisch ersetzen (ä→ae, ö→oe, ü→ue, ß→ss)" />
                     </MudStack>
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+        <!-- Namen in der Bibliothek -->
+        <MudItem xs="12" md="6">
+            <MudCard Elevation="2">
+                <MudCardHeader>
+                    <CardHeaderAvatar>
+                        <MudAvatar Color="Color.Info">
+                            <MudIcon Icon="@Icons.Material.Filled.DriveFileRenameOutline" />
+                        </MudAvatar>
+                    </CardHeaderAvatar>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">Namen in der Bibliothek</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">Vorlagen für alles, was über den Eingang einsortiert wird</MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    <LibraryNamingEditor Naming="_settings.LibraryNaming" ReplaceUmlauts="_settings.ReplaceUmlauts" />
                 </MudCardContent>
             </MudCard>
         </MudItem>
@@ -313,6 +353,12 @@ else
             if (rootProblem != null)
             {
                 Snackbar.Add($"Freigabe ungültig: {rootProblem.Message}", Severity.Error);
+                return;
+            }
+
+            if (ImportSettingsValidator.GetProblem(_settings) is { } importProblem)
+            {
+                Snackbar.Add(importProblem, Severity.Error);
                 return;
             }
 

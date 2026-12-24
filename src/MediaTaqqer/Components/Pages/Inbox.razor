@@ -1,0 +1,402 @@
+@page "/inbox"
+@inherits JobPage
+@inject InboxSession Session
+@inject SettingsService SettingsService
+@inject IFileAccessPolicy Policy
+@inject IDialogService DialogService
+@inject ISnackbar Snackbar
+
+<PageTitle>Eingang - MediaTaqqer</PageTitle>
+
+<MudText Typo="Typo.h5" Class="mb-1">
+    <MudIcon Icon="@Icons.Material.Filled.MoveToInbox" Class="mr-2" />
+    Eingang
+</MudText>
+<MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">
+    Neue Filme und Folgen erkennen und in die Bibliothek einsortieren
+</MudText>
+
+@if (_settings == null)
+{
+    <MudProgressCircular Indeterminate="true" Color="Color.Primary" />
+    return;
+}
+
+@if (_settings.Inboxes.Count == 0 || _settings.Libraries.Count == 0 || string.IsNullOrWhiteSpace(_settings.TmdbApiKey))
+{
+    <MudAlert Severity="Severity.Info" Class="mb-4">
+        Für den Eingang fehlt noch: @string.Join(", ", MissingSettings()). Das stellst du in den <MudLink Href="/settings">Einstellungen</MudLink> ein.
+    </MudAlert>
+    return;
+}
+
+<MudPaper Class="pa-4 mb-4" Elevation="1">
+    <div class="d-flex flex-wrap align-center gap-3">
+        @if (_settings.Inboxes.Count > 1)
+        {
+            <MudSelect T="string" @bind-Value="_inboxPath" Label="Eingangsordner" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="IsBusy" Style="max-width: 420px;">
+                @foreach (var inbox in _settings.Inboxes)
+                {
+                    <MudSelectItem Value="@inbox.Path">@Policy.ToDisplayPath(inbox.Path)</MudSelectItem>
+                }
+            </MudSelect>
+        }
+        else
+        {
+            <MudText>@Policy.ToDisplayPath(_inboxPath)</MudText>
+        }
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh" Disabled="IsBusy" OnClick="Read">
+            @(Session.ReadAt == null ? "Einlesen" : "Neu einlesen")
+        </MudButton>
+        @if (Session is { ReadAt: { } readAt, Inbox: { } current })
+        {
+            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                @(_settings.Inboxes.Count > 1 ? $"{Policy.ToDisplayPath(current.Path)}, " : "")Stand @readAt.ToLocalTime().ToString("HH:mm"), einsortiert wird durch @ModeText(current.Mode)
+            </MudText>
+        }
+    </div>
+    <JobProgress Job="ActiveJob" Class="mt-3" />
+</MudPaper>
+
+@foreach (var problem in Session.Problems)
+{
+    <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-2">@problem.Path: @problem.Reason</MudAlert>
+}
+
+@if (Session.ReadAt != null)
+{
+    <div class="d-flex flex-wrap align-center gap-2 mb-3">
+        @foreach (var view in Enum.GetValues<View>())
+        {
+            var count = Session.Rows.Count(r => Matches(r, view));
+            if (count == 0 && view != View.All) continue;
+            <MudChip T="string"
+                     Variant="@(_view == view ? Variant.Filled : Variant.Outlined)"
+                     Color="@ViewColor(view)"
+                     OnClick="@(() => _view = view)">
+                @ViewText(view) (@count)
+            </MudChip>
+        }
+        <MudSpacer />
+        @if (Undecided.Count > 1)
+        {
+            <MudMenu Label="@($"Alle {Undecided.Count} Vorhandenen")" Variant="Variant.Outlined" Color="Color.Primary" Disabled="IsBlocked" EndIcon="@Icons.Material.Filled.ArrowDropDown">
+                <MudMenuItem OnClick="@(() => ChooseAsync(Undecided, ExistingFileChoice.Skip))">Überspringen</MudMenuItem>
+                <MudMenuItem OnClick="@(() => ChooseAsync(Undecided.Where(r => r.Plan.CanReplace).ToList(), ExistingFileChoice.Replace))">Ersetzen</MudMenuItem>
+            </MudMenu>
+        }
+        <MudButton Variant="Variant.Filled"
+                   Color="Color.Success"
+                   StartIcon="@Icons.Material.Filled.DriveFileMove"
+                   Disabled="@(IsBlocked || SelectedCount == 0)"
+                   OnClick="Import">
+            @(SelectedCount == 1 ? "1 Datei einsortieren" : $"{SelectedCount} Dateien einsortieren")
+        </MudButton>
+    </div>
+
+    <MudTable Items="VisibleRows" Dense="true" Hover="true" Elevation="1" RowsPerPage="50" Breakpoint="Breakpoint.Md">
+        <HeaderContent>
+            <MudTh Style="width: 48px;">
+                <MudCheckBox T="bool?" Value="AreAllSelected" ValueChanged="@(value => ToggleVisible(value == true))" TriState="false" Dense="true"
+                             Disabled="IsBlocked" aria-label="Alle auswählen" />
+            </MudTh>
+            <MudTh Style="width: 32%;">Datei</MudTh>
+            <MudTh Style="width: 32%;">Ziel</MudTh>
+            <MudTh>Hinweise</MudTh>
+            <MudTh Style="width: 56px;"></MudTh>
+        </HeaderContent>
+        <RowTemplate>
+            <MudTd DataLabel="Auswahl">
+                <MudCheckBox T="bool"
+                             Value="context.IsSelected"
+                             ValueChanged="@(value => Session.SetChecked([context.Path], value))"
+                             Dense="true"
+                             Disabled="@(IsBlocked || !context.Plan.CanExecute)"
+                             aria-label="@($"{context.Plan.Item.File.FileName} auswählen")" />
+            </MudTd>
+            <MudTd DataLabel="Datei">
+                <div>
+                    <MudText Typo="Typo.body2" Style="overflow-wrap: anywhere;">@context.Plan.Item.File.FileName</MudText>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary" Style="overflow-wrap: anywhere;">@DescribeFile(context.Plan)</MudText>
+                </div>
+            </MudTd>
+            <MudTd DataLabel="Ziel">
+                <div>
+                    @if (context.Plan.Item.IsClutter)
+                    {
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">@(context.Plan.Item.Name.IsSample ? "Beispielvideo" : "Bonusmaterial"), wird nicht einsortiert</MudText>
+                    }
+                    else if (context.Plan.Item.Candidate.Title is { } title)
+                    {
+                        <MudText Typo="Typo.body2" Class="font-weight-bold">
+                            <MudIcon Icon="@(title.Kind == MediaKind.Movie ? Icons.Material.Filled.Movie : Icons.Material.Filled.Tv)" Size="Size.Small" Class="mr-1" />
+                            @title.DisplayName @DescribeEpisodes(context.Plan)
+                        </MudText>
+                        @if (context.Plan.TargetPath is { } target)
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Secondary" Style="overflow-wrap: anywhere;">
+                                @Policy.ToDisplayPath(target)@(context.Plan.IsNewTitleFolder ? " (neuer Ordner)" : "")
+                            </MudText>
+                        }
+                    }
+                    else
+                    {
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">nicht erkannt</MudText>
+                    }
+                </div>
+            </MudTd>
+            <MudTd DataLabel="Hinweise">
+                <div>
+                    @if (context.Error != null)
+                    {
+                        <MudText Typo="Typo.body2" Color="Color.Error">Nicht einsortiert: @context.Error</MudText>
+                    }
+                    @if (context.Plan.IsAlreadyImported)
+                    {
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">Liegt schon in der Bibliothek.</MudText>
+                    }
+                    else
+                    {
+                        @foreach (var issue in context.Plan.Issues)
+                        {
+                            <MudText Typo="Typo.body2" Color="@LevelColor(issue.Level)" Style="overflow-wrap: anywhere;">@issue.Message</MudText>
+                        }
+                        @if (context.Plan.IsDuplicate || context.Plan.Existing.Count > 0)
+                        {
+                            <MudSelect T="ExistingFileChoice"
+                                       Value="context.Plan.Selection.Choice"
+                                       ValueChanged="@(choice => ChooseAsync([context], choice))"
+                                       Disabled="IsBlocked"
+                                       Dense="true"
+                                       Margin="Margin.Dense"
+                                       Variant="Variant.Outlined"
+                                       Class="mt-1"
+                                       aria-label="Umgang mit der vorhandenen Datei">
+                                <MudSelectItem Value="ExistingFileChoice.Ask">Bitte wählen</MudSelectItem>
+                                <MudSelectItem Value="ExistingFileChoice.Skip">Überspringen</MudSelectItem>
+                                @if (context.Plan.CanReplace)
+                                {
+                                    <MudSelectItem Value="ExistingFileChoice.Replace">Ersetzen, alte in den Papierkorb</MudSelectItem>
+                                }
+                                @if (context.Plan.CanAddVersion)
+                                {
+                                    <MudSelectItem Value="ExistingFileChoice.AddVersion">Als weitere Fassung ablegen</MudSelectItem>
+                                }
+                            </MudSelect>
+                        }
+                    }
+                </div>
+            </MudTd>
+            <MudTd>
+                @if (!context.Plan.Item.IsClutter)
+                {
+                    <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" Disabled="IsBlocked" aria-label="Zuordnung ändern" OnClick="@(() => EditAsync(context))" />
+                }
+            </MudTd>
+        </RowTemplate>
+        <NoRecordsContent>
+            <MudText Class="py-4" Color="Color.Secondary">@(Session.Rows.Count == 0 ? "Der Eingang ist leer." : "Hier ist nichts.")</MudText>
+        </NoRecordsContent>
+        <PagerContent>
+            @if (VisibleRows.Count > 50)
+            {
+                <MudTablePager PageSizeOptions="[50, 200]" RowsPerPageString="Zeilen" />
+            }
+        </PagerContent>
+    </MudTable>
+}
+
+@code {
+    private enum View
+    {
+        All,
+        Ready,
+        Check,
+        Open,
+        Done
+    }
+
+    protected override string JobKey => "inbox";
+
+    private AppSettings? _settings;
+    private string _inboxPath = string.Empty;
+    private View _view;
+    private bool _isChanging;
+
+    /// <summary>Während eines Auftrags oder einer Änderung ist die Liste nur zum Ansehen da.</summary>
+    private bool IsBlocked => IsBusy || _isChanging;
+    private int SelectedCount => Session.Rows.Count(r => r.IsSelected);
+    private List<InboxRow> VisibleRows => Session.Rows.Where(r => Matches(r, _view)).ToList();
+    private List<InboxRow> Undecided => Session.Rows.Where(r => r.Plan.NeedsChoice).ToList();
+
+    private bool? AreAllSelected
+    {
+        get
+        {
+            var rows = VisibleRows.Where(r => r.Plan.CanExecute).ToList();
+            var selected = rows.Count(r => r.IsSelected);
+            return selected == 0 ? false : selected == rows.Count ? true : null;
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        Session.OnChanged += Refresh;
+        _settings = await SettingsService.GetSettingsAsync();
+        _inboxPath = (_settings.Inboxes.Find(i => i.Path == Session.Inbox?.Path) ?? _settings.Inboxes.FirstOrDefault())?.Path ?? string.Empty;
+    }
+
+    public override void Dispose()
+    {
+        Session.OnChanged -= Refresh;
+        base.Dispose();
+    }
+
+    private void Refresh() => InvokeAsync(StateHasChanged);
+
+    private IEnumerable<string> MissingSettings()
+    {
+        if (_settings!.Inboxes.Count == 0) yield return "ein Eingangsordner";
+        if (_settings.Libraries.Count == 0) yield return "ein Zielordner";
+        if (string.IsNullOrWhiteSpace(_settings.TmdbApiKey)) yield return "der API-Key für TMDb";
+    }
+
+    private void Read()
+    {
+        var inbox = _settings!.Inboxes.First(i => i.Path == _inboxPath).Clone();
+        var session = Session;
+        StartJob("Eingang einlesen", JobLane.Background, async (progress, ct) =>
+        {
+            await session.ReadAsync(inbox, progress, ct);
+            var ready = session.Rows.Count(r => r.IsSelected);
+            return new JobOutcome($"{session.Rows.Count} {(session.Rows.Count == 1 ? "Datei" : "Dateien")} im Eingang, {ready} bereit zum Einsortieren.");
+        });
+    }
+
+    private void Import()
+    {
+        var session = Session;
+        StartJob($"{SelectedCount} {(SelectedCount == 1 ? "Datei" : "Dateien")} einsortieren", JobLane.Foreground, async (progress, ct) =>
+        {
+            var results = await session.ExecuteAsync(progress, ct);
+            var done = results.Count(r => r.Outcome == ImportOutcome.Success);
+            return new JobOutcome(
+                $"{done} {(done == 1 ? "Datei" : "Dateien")} einsortiert.",
+                results.Where(r => r.Outcome == ImportOutcome.Failed).Select(r => (r.Plan.Item.File.FileName, r.Error ?? string.Empty)).ToList(),
+                results.Any(r => r.Outcome == ImportOutcome.Cancelled));
+        });
+    }
+
+    private void ToggleVisible(bool isChecked) => Session.SetChecked(VisibleRows.Where(r => r.Plan.CanExecute).Select(r => r.Path), isChecked);
+
+    private Task ChooseAsync(IReadOnlyCollection<InboxRow> rows, ExistingFileChoice choice) =>
+        ChangeAsync(() => Session.SetChoiceAsync(rows.Select(r => r.Path).ToHashSet(), choice));
+
+    private async Task EditAsync(InboxRow row)
+    {
+        var plan = row.Plan;
+        var similar = Session.Rows
+            .Where(r => r.Path != row.Path && !r.Plan.Item.IsClutter && plan.Item.Name.Title.Length > 0 && TitleComparer.AreEqual(r.Plan.Item.Name.Title, plan.Item.Name.Title))
+            .Select(r => r.Path)
+            .ToList();
+        var kind = plan.Item.Candidate.Title?.Kind;
+        var parameters = new DialogParameters<AssignTitleDialog>
+        {
+            { d => d.Plan, plan },
+            { d => d.SimilarCount, similar.Count },
+            { d => d.Libraries, _settings!.Libraries.Where(l => l.Kind == kind).Select(l => l.Path).ToList() }
+        };
+        var dialog = await DialogService.ShowAsync<AssignTitleDialog>(null, parameters);
+        if (await dialog.Result is not { Canceled: false, Data: AssignTitleDialog.Assignment assignment }) return;
+
+        if (assignment.Choice is { } choice)
+        {
+            await ChangeAsync(() => Session.AssignAsync([row.Path, .. assignment.IncludeSimilar ? similar : []], choice));
+            return;
+        }
+
+        // Ein anderer Ordner gilt für den ganzen Titel, sonst landen Folgen verstreut
+        var sameTitle = Session.Rows
+            .Where(r => r.Plan.Item.Candidate.Title is { } title && title.Kind == kind && title.TmdbId == plan.Item.Candidate.Title!.TmdbId)
+            .Select(r => r.Path)
+            .ToHashSet();
+        var isExisting = plan.FolderAlternatives.Contains(assignment.Folder!);
+        await ChangeAsync(() => Session.SetFolderAsync(sameTitle, isExisting ? assignment.Folder : null, isExisting ? null : assignment.Folder));
+    }
+
+    private async Task ChangeAsync(Func<Task> change)
+    {
+        _isChanging = true;
+        try
+        {
+            await change();
+        }
+        catch (Exception ex) when (ex is TmdbException or IOException or UnauthorizedAccessException or ExternalToolException)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _isChanging = false;
+        }
+    }
+
+    private static bool Matches(InboxRow row, View view)
+    {
+        var plan = row.Plan;
+        var isDone = plan.Item.IsClutter || plan.IsAlreadyImported || plan.Selection.Choice == ExistingFileChoice.Skip;
+        return view switch
+        {
+            View.Ready => !isDone && plan.IsPreselected,
+            View.Check => !isDone && plan.Level == ImportLevel.Check,
+            View.Open => !isDone && plan.Level > ImportLevel.Check,
+            View.Done => isDone,
+            _ => true
+        };
+    }
+
+    private static string ViewText(View view) => view switch
+    {
+        View.Ready => "Sicher",
+        View.Check => "Zu prüfen",
+        View.Open => "Offen",
+        View.Done => "Bleibt liegen",
+        _ => "Alle"
+    };
+
+    private static Color ViewColor(View view) => view switch
+    {
+        View.Ready => Color.Success,
+        View.Check => Color.Warning,
+        View.Open => Color.Error,
+        View.All => Color.Primary,
+        _ => Color.Default
+    };
+
+    private static Color LevelColor(ImportLevel level) => level == ImportLevel.Check ? Color.Warning : Color.Error;
+
+    private static string ModeText(TransferMode mode) => mode switch
+    {
+        TransferMode.Copy => "Kopieren",
+        TransferMode.Hardlink => "Hardlinks",
+        _ => "Verschieben"
+    };
+
+    private string DescribeFile(ImportPlanItem plan)
+    {
+        var folder = Path.GetRelativePath(Session.Inbox!.Path, plan.Item.File.DirectoryPath);
+        var resolution = plan.Item.Candidate.Details?.Resolution;
+        var parts = new[]
+        {
+            folder == "." ? null : folder.Replace('\\', '/'),
+            plan.Item.File.FormattedSize,
+            resolution == null ? null : $"{resolution}p",
+            plan.Companions.Count switch { 0 => null, 1 => "1 Untertitel", var n => $"{n} Untertitel" }
+        };
+        return string.Join(" · ", parts.Where(p => p != null));
+    }
+
+    private static string DescribeEpisodes(ImportPlanItem plan) => plan.Item.Candidate.Episodes is { Count: > 0 } episodes
+        ? $"S{episodes[0].Season:00}{string.Concat(episodes.Select(e => $"E{e.Number:00}"))} {episodes[0].Title}"
+        : string.Empty;
+}

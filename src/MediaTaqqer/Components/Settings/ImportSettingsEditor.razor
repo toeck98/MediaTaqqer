@@ -1,0 +1,75 @@
+@* Eingangsordner und Bibliotheken bearbeiten. Gespeichert wird zusammen mit den übrigen Einstellungen. *@
+<MudStack Spacing="3">
+    <MudText Typo="Typo.subtitle1">Zielordner</MudText>
+    @foreach (var library in Settings.Libraries)
+    {
+        <MudGrid @key="library" Spacing="2" Class="align-center">
+            <MudItem xs="12" sm="3">
+                <MudSelect @bind-Value="library.Kind" Label="Inhalt" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    <MudSelectItem Value="MediaKind.Show">Serien</MudSelectItem>
+                    <MudSelectItem Value="MediaKind.Movie">Filme</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="10" sm="8">
+                <FolderField @bind-Value="library.Path" Label="Ordner" DialogTitle="Zielordner auswählen" />
+            </MudItem>
+            <MudItem xs="2" sm="1">
+                <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" aria-label="Zielordner entfernen" OnClick="@(() => Settings.Libraries.Remove(library))" />
+            </MudItem>
+        </MudGrid>
+    }
+    <MudText Typo="Typo.caption" Color="Color.Secondary">
+        Neue Titel kommen in den ersten passenden Ordner. Vorhandene Serien und Filme findet MediaTaqqer in allen.
+    </MudText>
+    <div>
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="AddLibrary">Zielordner hinzufügen</MudButton>
+    </div>
+
+    <MudDivider />
+
+    <MudText Typo="Typo.subtitle1">Eingangsordner</MudText>
+    @foreach (var inbox in Settings.Inboxes)
+    {
+        <MudGrid @key="inbox" Spacing="2" Class="align-center">
+            <MudItem xs="12" sm="5">
+                <FolderField @bind-Value="inbox.Path" Label="Ordner" DialogTitle="Eingangsordner auswählen" />
+            </MudItem>
+            <MudItem xs="12" sm="3">
+                <MudSelect @bind-Value="inbox.Mode" Label="Einsortieren durch" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    <MudSelectItem Value="TransferMode.Move">Verschieben</MudSelectItem>
+                    <MudSelectItem Value="TransferMode.Copy">Kopieren</MudSelectItem>
+                    <MudSelectItem Value="TransferMode.Hardlink">Hardlink</MudSelectItem>
+                </MudSelect>
+            </MudItem>
+            <MudItem xs="10" sm="3">
+                <MudCheckBox @bind-Value="inbox.DiscardLeftovers"
+                             Disabled="@(inbox.Mode != TransferMode.Move)"
+                             Label="Reste in den Papierkorb"
+                             Color="Color.Primary"
+                             Dense="true" />
+            </MudItem>
+            <MudItem xs="2" sm="1">
+                <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" aria-label="Eingangsordner entfernen" OnClick="@(() => Settings.Inboxes.Remove(inbox))" />
+            </MudItem>
+        </MudGrid>
+    }
+    <MudText Typo="Typo.caption" Color="Color.Secondary">
+        Ein Hardlink braucht keinen zusätzlichen Platz, geht aber nur innerhalb derselben Netzwerkfreigabe. Reste sind Beispielvideos,
+        Bilder und Textdateien im Ordner eines Downloads, sobald alle Videos darin einsortiert sind.
+    </MudText>
+    <div>
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="@(() => Settings.Inboxes.Add(new InboxSettings()))">
+            Eingangsordner hinzufügen
+        </MudButton>
+    </div>
+</MudStack>
+
+@code {
+    /// <summary>Wird direkt bearbeitet.</summary>
+    [Parameter, EditorRequired] public AppSettings Settings { get; set; } = null!;
+
+    private void AddLibrary() => Settings.Libraries.Add(new LibrarySettings
+    {
+        Kind = Settings.Libraries.Any(l => l.Kind == MediaKind.Show) ? MediaKind.Movie : MediaKind.Show
+    });
+}

@@ -5,6 +5,7 @@ using MediaTaqqer.Library.Data;
 using MediaTaqqer.Library.History;
 using MediaTaqqer.Library.Import;
 using MediaTaqqer.Library.MediaTools;
+using MediaTaqqer.Library.Online;
 using MediaTaqqer.Library.Settings;
 
 namespace MediaTaqqer.Library.Tests;
@@ -64,6 +65,8 @@ internal sealed class ImportFixture : IDisposable
         History.Initialize();
         _planner = new ImportPlanner(_settings, access, _details, _volumes);
         _executor = new ImportExecutor(TestAccess.Operations, new FileTransfer(access, TestAccess.Operations, _volumes), bin, _volumes, History);
+        Session = new InboxSession(Analyzer, _planner, _executor);
+        Tmdb = tmdb;
 
         Server.BodyFor = new TmdbCatalog()
             .AddShow(1, "Dark", 2017, new() { [1] = TmdbCatalog.Episodes(10), [2] = TmdbCatalog.Episodes(8), [3] = TmdbCatalog.Episodes(8) }, runtime: 50)
@@ -83,6 +86,9 @@ internal sealed class ImportFixture : IDisposable
     public StubTmdbServer Server { get; } = new();
     public ImportAnalyzer Analyzer { get; }
     public OperationHistory History { get; }
+    public InboxSession Session { get; }
+    public TMDbService Tmdb { get; }
+    public SettingsService Settings => _settings;
     public InboxSettings Inbox { get; }
 
     /// <summary>Film- und Serienordner liegen auf einem anderen Laufwerk als der Eingang.</summary>

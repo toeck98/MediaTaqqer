@@ -1,0 +1,203 @@
+@inject TMDbService TmdbService
+@inject EpisodeResolver EpisodeResolver
+@inject IFileAccessPolicy Policy
+
+@* Titel, Folge und Ordner einer Datei von Hand festlegen *@
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6" Style="overflow-wrap: anywhere;">@Plan.Item.File.FileName</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudStack Spacing="3">
+            <div class="d-flex flex-wrap gap-3 align-center">
+                <MudToggleGroup T="MediaKind" Value="_kind" ValueChanged="ChangeKindAsync" Color="Color.Primary" Size="Size.Small">
+                    <MudToggleItem Value="MediaKind.Show">Serie</MudToggleItem>
+                    <MudToggleItem Value="MediaKind.Movie">Film</MudToggleItem>
+                </MudToggleGroup>
+                <MudTextField @bind-Value="_query" Label="Titel suchen" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true" Class="flex-grow-1"
+                              OnKeyDown="@(async e => { if (e.Key == "Enter") await SearchAsync(); })" />
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_isBusy" OnClick="SearchAsync">Suchen</MudButton>
+            </div>
+
+            @if (_isBusy)
+            {
+                <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+            }
+            @if (_error != null)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true">@_error</MudAlert>
+            }
+
+            @if (_chosen is { } chosen)
+            {
+                <MudAlert Severity="Severity.Success" Dense="true" Icon="@Icons.Material.Filled.CheckCircle">@chosen.Name</MudAlert>
+            }
+            @if (_hits.Count > 0)
+            {
+                <MudPaper Outlined="true" Style="max-height: 260px; overflow-y: auto;">
+                    <MudList T="string" Dense="true">
+                        @foreach (var hit in _hits)
+                        {
+                            <MudListItem @key="hit.Id" OnClick="@(() => ChooseAsync(hit))">
+                                <MudText Typo="Typo.body2" Class="font-weight-bold">@hit.Name</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">@hit.OriginalName</MudText>
+                            </MudListItem>
+                        }
+                    </MudList>
+                </MudPaper>
+            }
+            else if (_hasSearched && !_isBusy && _error == null && _chosen == null)
+            {
+                <MudText Typo="Typo.body2" Color="Color.Secondary">TMDb findet dazu nichts.</MudText>
+            }
+
+            @if (_chosen != null && _kind == MediaKind.Show)
+            {
+                <MudGrid Spacing="2">
+                    <MudItem xs="12" sm="4">
+                        <MudSelect T="int?" Value="_season" ValueChanged="ChangeSeasonAsync" Label="Staffel" Variant="Variant.Outlined" Margin="Margin.Dense">
+                            <MudSelectItem T="int?" Value="null">laut Dateiname</MudSelectItem>
+                            @foreach (var season in _seasons)
+                            {
+                                <MudSelectItem T="int?" Value="season.SeasonNumber">@(season.SeasonNumber == 0 ? "Specials" : $"Staffel {season.SeasonNumber}")</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </MudItem>
+                    @if (_season != null)
+                    {
+                        <MudItem xs="12" sm="8">
+                            <MudSelect T="int" @bind-SelectedValues="_episodes" MultiSelection="true" Label="Folge, bei Doppelfolgen mehrere" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                       MultiSelectionTextFunc="@(values => string.Join(", ", (values ?? []).Order()))">
+                                @foreach (var episode in _available)
+                                {
+                                    <MudSelectItem Value="episode.Number">@($"{episode.Number:00} {episode.Title}")</MudSelectItem>
+                                }
+                            </MudSelect>
+                        </MudItem>
+                    }
+                </MudGrid>
+            }
+
+            @if (_chosen != null && SimilarCount > 0 && _season == null)
+            {
+                <MudCheckBox @bind-Value="_includeSimilar" Color="Color.Primary" Dense="true"
+                             Label="@($"Auch für {SimilarCount} weitere {(SimilarCount == 1 ? "Datei" : "Dateien")} mit dem Namen „{Plan.Item.Name.Title}“")" />
+            }
+
+            @if (_chosen == null && Folders.Count > 1)
+            {
+                <MudSelect @bind-Value="_folder" Label="@(Plan.FolderAlternatives.Count > 1 ? "Vorhandener Ordner" : "Zielordner für den neuen Titel")" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var folder in Folders)
+                    {
+                        <MudSelectItem Value="@folder">@Policy.ToDisplayPath(folder)</MudSelectItem>
+                    }
+                </MudSelect>
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => MudDialog.Cancel())">Abbrechen</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(!CanApply)" OnClick="Apply">Übernehmen</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    /// <summary>Entweder ein neuer Titel oder ein anderer Ordner.</summary>
+    public sealed record Assignment(ManualChoice? Choice, bool IncludeSimilar, string? Folder);
+
+    private sealed record Hit(int Id, string Name, string OriginalName);
+
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    [Parameter, EditorRequired] public ImportPlanItem Plan { get; set; } = null!;
+
+    /// <summary>So viele andere Dateien tragen denselben Titel im Namen.</summary>
+    [Parameter] public int SimilarCount { get; set; }
+
+    /// <summary>Bibliotheken, die für einen neuen Titel in Frage kommen.</summary>
+    [Parameter] public IReadOnlyList<string> Libraries { get; set; } = [];
+
+    private MediaKind _kind;
+    private string _query = string.Empty;
+    private bool _isBusy;
+    private bool _hasSearched;
+    private string? _error;
+    private List<Hit> _hits = [];
+    private Hit? _chosen;
+    private IReadOnlyList<TmdbSeasonItem> _seasons = [];
+    private IReadOnlyList<EpisodeInfo> _available = [];
+    private int? _season;
+    private IReadOnlyCollection<int> _episodes = [];
+    private bool _includeSimilar = true;
+    private string? _folder;
+
+    private IReadOnlyList<string> Folders => Plan.FolderAlternatives.Count > 1 ? Plan.FolderAlternatives : Plan.IsNewTitleFolder ? Libraries : [];
+    private bool CanApply => !_isBusy && (_chosen != null ? _season == null || _episodes.Count > 0 : _folder != null);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var candidate = Plan.Item.Candidate;
+        _kind = candidate.Title?.Kind ?? (Plan.Item.Name.IsEpisode ? MediaKind.Show : MediaKind.Movie);
+        _query = Plan.Item.Name.Title;
+        if (_query.Length > 0) await SearchAsync();
+    }
+
+    private async Task ChangeKindAsync(MediaKind kind)
+    {
+        _kind = kind;
+        await SearchAsync();
+    }
+
+    private Task SearchAsync() => RunAsync(async () =>
+    {
+        _chosen = null;
+        _hits = [];
+        _season = null;
+        if (string.IsNullOrWhiteSpace(_query)) return;
+
+        _hits = _kind == MediaKind.Show
+            ? (await TmdbService.SearchTvShowsAsync(_query)).Select(s => new Hit(s.Id, s.DisplayTitle, s.OriginalName)).ToList()
+            : (await TmdbService.SearchMoviesAsync(_query)).Select(m => new Hit(m.Id, m.DisplayTitle, m.OriginalTitle)).ToList();
+        _hasSearched = true;
+    });
+
+    private Task ChooseAsync(Hit hit) => RunAsync(async () =>
+    {
+        _seasons = _kind == MediaKind.Show ? (await TmdbService.GetTvShowAsync(hit.Id)).Seasons.Where(s => s.EpisodeCount > 0).ToList() : [];
+        _chosen = hit;
+        _hits = [];
+    });
+
+    private Task ChangeSeasonAsync(int? season) => RunAsync(async () =>
+    {
+        _available = season == null ? [] : await EpisodeResolver.GetSeasonAsync(_chosen!.Id, season.Value);
+        _season = season;
+        _episodes = Plan.Item.Name.Episodes.Where(n => _available.Any(e => e.Number == n)).ToList();
+    });
+
+    private async Task RunAsync(Func<Task> action)
+    {
+        _isBusy = true;
+        _error = null;
+        try
+        {
+            await action();
+        }
+        catch (TmdbException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private void Apply()
+    {
+        var choice = _chosen == null
+            ? null
+            : new ManualChoice(_kind, _chosen.Id, _season, _season == null ? null : _episodes.Order().ToList());
+        MudDialog.Close(DialogResult.Ok(new Assignment(choice, _includeSimilar && _season == null, _folder)));
+    }
+}

@@ -1,7 +1,7 @@
 namespace MediaTaqqer.Core.FileSystem;
 
 /// <summary>Kleine Pfadhelfer für die Prüfung von Freigaben. Nach dem Vorbild von ComicBäqqer (PathText).</summary>
-internal static class PathText
+public static class PathText
 {
     /// <summary>Unter Windows ist die Groß-/Kleinschreibung egal, sonst nicht.</summary>
     public static StringComparison Comparison { get; } =

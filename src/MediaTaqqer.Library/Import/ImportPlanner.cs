@@ -65,7 +65,8 @@ public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy po
         var targetFolder = isMovie
             ? folder
             : LibraryIndex.FindSeasonFolder(folder, item.Candidate.Episodes[0].Season)
-              ?? Path.Combine(folder, naming.GetSeasonFolder(title, item.Candidate.Episodes[0].Season));
+              ?? Path.Combine(folder, LibraryIndex.GetSeasonFolderLike(folder, item.Candidate.Episodes[0].Season)
+                                      ?? naming.GetSeasonFolder(title, item.Candidate.Episodes[0].Season));
 
         var existing = await FindExistingAsync(targetFolder, item, snapshot, ct);
         var isAlreadyImported = existing.Any(e => e.SizeBytes == item.File.FileSizeBytes);

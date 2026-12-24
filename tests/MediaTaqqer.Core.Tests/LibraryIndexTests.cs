@@ -94,6 +94,18 @@ public sealed class LibraryIndexTests : IDisposable
         Assert.Equal(isFound ? _temp.Combine(folder) : null, LibraryIndex.FindSeasonFolder(_temp.Path, season));
     }
 
+    [Theory]
+    [InlineData("Staffel 1", 2, "Staffel 2")]
+    [InlineData("Season 01", 12, "Season 12")]
+    [InlineData("1. Staffel", 2, "2. Staffel")]
+    [InlineData("Staffel 1", 0, null)]
+    [InlineData("Specials", 1, null)]
+    public void NewSeasonFolders_FollowTheExistingStyle(string existing, int season, string? expected)
+    {
+        Directory.CreateDirectory(_temp.Combine(existing));
+        Assert.Equal(expected, LibraryIndex.GetSeasonFolderLike(_temp.Path, season));
+    }
+
     [Fact]
     public void FlatShows_StayFlat()
     {
