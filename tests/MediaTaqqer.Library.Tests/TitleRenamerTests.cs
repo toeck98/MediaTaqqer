@@ -127,7 +127,7 @@ public sealed class TitleRenamerTests : IDisposable
     public async Task EarlierOperation_WaitsForTheFolderToMoveBack()
     {
         Add("serien/dark/Staffel 1/dark.s01e01.mkv");
-        var path = _fixture.Temp.Combine("serien/dark/Staffel 1/dark.s01e01.mkv");
+        var path = Path.GetFullPath(_fixture.Temp.Combine("serien/dark/Staffel 1/dark.s01e01.mkv"));
         using (var recording = _fixture.History.Begin("Vorher")) TestAccess.Operations.MoveFile(path, path.Replace("dark.s", "Dark - S"), recording);
         var earlier = _fixture.History.LatestUndoable!.Id;
         await RenameAsync();
