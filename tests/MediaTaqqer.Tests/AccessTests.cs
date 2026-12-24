@@ -25,7 +25,8 @@ public sealed partial class AccessTests : IDisposable
         protected override void ConfigureWebHost(IWebHostBuilder builder) => builder.ConfigureTestServices(services =>
         {
             services.AddSingleton(new SettingsService(Path.Combine(directory, "settings.json")));
-            services.AddSingleton(new AppDatabase(Path.Combine(directory, AppDatabase.FileName), NullLogger<AppDatabase>.Instance));
+            // Über eine Factory, damit der Testserver sie beim Beenden schließt. Fertige Objekte gibt er nicht frei.
+            services.AddSingleton(_ => new AppDatabase(Path.Combine(directory, AppDatabase.FileName), NullLogger<AppDatabase>.Instance));
             services.AddSingleton(new AccessPassword(Path.Combine(directory, AccessPassword.FileName), NullLogger<AccessPassword>.Instance));
             services.Configure<KeyManagementOptions>(options => options.XmlRepository =
                 new FileSystemXmlRepository(new DirectoryInfo(Path.Combine(directory, "keys")), NullLoggerFactory.Instance));
