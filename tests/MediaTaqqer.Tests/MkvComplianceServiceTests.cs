@@ -4,18 +4,21 @@ using Xunit;
 
 namespace MediaTaqqer.Tests;
 
-public class MkvComplianceServiceTests
+public sealed class MkvComplianceServiceTests : IDisposable
 {
+    private readonly TempDirectory _settingsDir = new();
     private readonly FakeProcessRunner _runner = new();
     private readonly MkvComplianceService _compliance;
 
     public MkvComplianceServiceTests()
     {
-        var settings = new SettingsService();
+        var settings = new SettingsService(_settingsDir.Combine("settings.json"));
         var mkvTool = new MkvToolService(settings, _runner);
         var fileService = new FileService();
         _compliance = new MkvComplianceService(mkvTool, fileService);
     }
+
+    public void Dispose() => _settingsDir.Dispose();
 
     private static FileComplianceResult FixableResult(string path) => new()
     {

@@ -21,7 +21,7 @@ public class SettingsService
 
     public event Action? OnSettingsChanged;
 
-    /// <summary>Standard: %APPDATA%/MediaTaqqer/settings.json</summary>
+    /// <summary>Standard: settings.json in <see cref="AppDataPaths.GetBaseDirectory"/></summary>
     public SettingsService(ILogger<SettingsService>? logger = null)
         : this(GetDefaultSettingsFilePath(), logger)
     {
@@ -42,8 +42,7 @@ public class SettingsService
 
     private static string GetDefaultSettingsFilePath()
     {
-        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-        return Path.Combine(appData, "MediaTaqqer", "settings.json");
+        return Path.Combine(AppDataPaths.GetBaseDirectory(), "settings.json");
     }
 
     /// <summary>
