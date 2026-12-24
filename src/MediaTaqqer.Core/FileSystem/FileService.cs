@@ -6,6 +6,12 @@ public class FileService(IFileAccessPolicy policy)
 {
     private static readonly string[] DefaultVideoExtensions = [".mkv", ".mp4", ".avi", ".mov", ".m4v", ".wmv"];
 
+    /// <summary>Alles, was in Eingang und Bibliothek als Video gilt.</summary>
+    public static readonly IReadOnlyList<string> AllVideoExtensions =
+        [.. DefaultVideoExtensions, ".ts", ".m2ts", ".mpg", ".mpeg", ".webm"];
+
+    public static bool IsVideo(string path) => AllVideoExtensions.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
+
     /// <summary>
     /// Sucht Videodateien. Nicht lesbare Unterordner oder Dateien brechen den Scan nicht ab, sondern stehen in
     /// <see cref="DirectoryScan.Problems"/>; das gilt auch für den Startordner selbst.

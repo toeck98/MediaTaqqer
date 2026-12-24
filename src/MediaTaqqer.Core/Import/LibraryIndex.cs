@@ -1,0 +1,128 @@
+using System.Text.RegularExpressions;
+using MediaTaqqer.Core.FileSystem;
+using MediaTaqqer.Core.Matching;
+using MediaTaqqer.Core.Parsing;
+
+namespace MediaTaqqer.Core.Import;
+
+/// <param name="Path"><c>null</c>, wenn es noch keinen Ordner gibt.</param>
+/// <param name="Issue">Grund zur Nachfrage, z. B. zwei passende Ordner.</param>
+public sealed record FolderMatch(string? Path, ImportIssue? Issue = null);
+
+/// <summary>
+/// Die Titelordner einer Film- oder Serienbibliothek. Findet zu einem Titel den vorhandenen Ordner, auch wenn er anders
+/// heißt, als MediaTaqqer ihn anlegen würde. Gilt für einen Durchlauf, danach neu einlesen.
+/// </summary>
+public sealed partial class LibraryIndex
+{
+    private sealed record Folder(string Path, ReleaseName Name)
+    {
+        private readonly Lazy<NfoIds?> _nfo = new(() => ReadNfo(Path));
+        public NfoIds? Nfo => _nfo.Value;
+    }
+
+    private readonly List<Folder> _folders;
+
+    private LibraryIndex(List<Folder> folders) => _folders = folders;
+
+    /// <exception cref="FileAccessDeniedException">Der Ordner liegt außerhalb der Freigaben.</exception>
+    /// <exception cref="IOException">Der Ordner ist nicht lesbar.</exception>
+    public static LibraryIndex Read(string libraryPath, IFileAccessPolicy policy)
+    {
+        policy.EnsureAllowed(libraryPath, FileAccessKind.Read);
+        return new LibraryIndex(new DirectoryInfo(libraryPath).EnumerateDirectories()
+            .Where(d => !d.Name.StartsWith('.') && policy.GetDenialReason(d.FullName, FileAccessKind.Read) == null)
+            .Select(d => new Folder(d.FullName, ReleaseNameParser.Parse(d.Name)))
+            .ToList());
+    }
+
+    public FolderMatch Find(TitleInfo title)
+    {
+        var byId = _folders.Where(f => HasSameId(title, f.Name.TmdbId, f.Name.ImdbId, f.Name.TvdbId) == true).ToList();
+        if (byId.Count > 0) return Choose(byId, null);
+
+        // Der Name kann auch zu einer gleichnamigen Serie gehören, eine andere ID im Namen oder in der NFO schließt das aus
+        var byName = _folders
+            .Where(f => title.AllTitles.Any(t => TitleComparer.AreEqual(t, f.Name.Title)))
+            .Where(f => f.Name.Year == null || title.Year == null || f.Name.Year == title.Year)
+            .Where(f => (HasSameId(title, f.Name.TmdbId, f.Name.ImdbId, f.Name.TvdbId) ?? HasSameNfo(title, f)) != false)
+            .ToList();
+        if (byName.Count > 1 && byName.Where(f => f.Name.Year != null && f.Name.Year == title.Year).ToList() is { Count: 1 } sameYear) byName = sameYear;
+        if (byName.Count > 0)
+        {
+            var isCertain = byName[0].Name.Year != null || HasSameNfo(title, byName[0]) == true;
+            return Choose(byName, isCertain
+                ? null
+                : new ImportIssue(ImportLevel.Check, $"Der vorhandene Ordner „{Path.GetFileName(byName[0].Path)}“ nennt kein Jahr. Gehört er zu {title.DisplayName}?"));
+        }
+
+        // Zuletzt Ordner mit ganz anderem Namen, das liest beim ersten Mal jede NFO-Datei
+        return Choose(_folders.Where(f => HasSameNfo(title, f) == true).ToList(), null);
+    }
+
+    /// <summary>Merkt einen Ordner vor, den dieser Durchlauf anlegen wird.</summary>
+    public void Add(string path) => _folders.Add(new Folder(path, ReleaseNameParser.Parse(Path.GetFileName(path))));
+
+    private static FolderMatch Choose(List<Folder> folders, ImportIssue? issue) => folders.Count switch
+    {
+        0 => new FolderMatch(null),
+        1 => new FolderMatch(folders[0].Path, issue),
+        _ => new FolderMatch(folders[0].Path, new ImportIssue(ImportLevel.Check,
+            $"Mehrere Ordner passen: {string.Join(", ", folders.Select(f => $"„{Path.GetFileName(f.Path)}“"))}. Vorgeschlagen ist der erste."))
+    };
+
+    private static bool? HasSameNfo(TitleInfo title, Folder folder) =>
+        folder.Nfo is { } nfo ? HasSameId(title, nfo.TmdbId, nfo.ImdbId, nfo.TvdbId) : null;
+
+    /// <summary><c>null</c>, wenn sich keine gemeinsame ID vergleichen lässt.</summary>
+    private static bool? HasSameId(TitleInfo title, int? tmdbId, string? imdbId, int? tvdbId)
+    {
+        if (tmdbId != null) return tmdbId == title.TmdbId;
+        if (imdbId != null && title.ImdbId != null) return imdbId.Equals(title.ImdbId, StringComparison.OrdinalIgnoreCase);
+        return tvdbId != null && title.TvdbId != null ? tvdbId == title.TvdbId : null;
+    }
+
+    private static NfoIds? ReadNfo(string folder)
+    {
+        if (NfoIds.Read(Path.Combine(folder, "tvshow.nfo")) is { } show) return show;
+        if (NfoIds.Read(Path.Combine(folder, "movie.nfo")) is { } movie) return movie;
+
+        try
+        {
+            // Bei Filmen heißt die NFO oft wie der Film. Mehrere gehören eher zu Folgen.
+            return Directory.EnumerateFiles(folder, "*.nfo").Take(2).ToList() is [var single] ? NfoIds.Read(single) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Der vorhandene Ordner einer Staffel, egal ob „Season 1“ oder „Staffel 01“. Liegen alle Folgen ohne Staffelordner
+    /// direkt im Serienordner, ist es dieser. <c>null</c>, wenn ein Ordner anzulegen ist.
+    /// </summary>
+    public static string? FindSeasonFolder(string showFolder, int season)
+    {
+        if (!Directory.Exists(showFolder)) return null;
+
+        var seasons = Directory.EnumerateDirectories(showFolder)
+            .Select(d => (Path: d, Season: GetSeason(Path.GetFileName(d))))
+            .Where(d => d.Season != null)
+            .ToList();
+        if (seasons.Where(d => d.Season == season).Select(d => d.Path).Order(StringComparer.Ordinal).FirstOrDefault() is { } existing) return existing;
+
+        var isFlat = seasons.Count == 0 && Directory.EnumerateFiles(showFolder).Any(f => FileService.IsVideo(f));
+        return isFlat ? showFolder : null;
+    }
+
+    private static int? GetSeason(string folderName)
+    {
+        if (folderName.Equals("Specials", StringComparison.OrdinalIgnoreCase)) return 0;
+        var match = SeasonFolder().Match(folderName);
+        return match.Success ? int.Parse(match.Groups["number"].Value) : null;
+    }
+
+    [GeneratedRegex(@"^(?:(?:season|staffel|s)[\s._-]*(?<number>\d{1,4})|(?<number>\d{1,3})\.\s*staffel)$", RegexOptions.IgnoreCase)]
+    private static partial Regex SeasonFolder();
+}

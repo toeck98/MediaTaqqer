@@ -35,15 +35,12 @@ public sealed class ImportAnalyzer(
 {
     private readonly IReadOnlyList<IImportRule> _rules = ImportRules.Default(timeProvider);
 
-    /// <summary>Endungen, die im Eingang als Video gelten.</summary>
-    public static readonly string[] VideoExtensions = [".mkv", ".mp4", ".avi", ".mov", ".m4v", ".wmv", ".ts", ".m2ts", ".mpg", ".mpeg", ".webm"];
-
     /// <exception cref="TmdbException">TMDb ist nicht nutzbar. Ohne Titeldaten hat ein Vorschlag keinen Sinn.</exception>
     /// <exception cref="ExternalToolException">mkvmerge fehlt.</exception>
     public async Task<(List<ImportItem> Items, List<ScanProblem> Problems)> AnalyzeAsync(
         string inboxPath, IProgress<(int Done, int Total, string FileName)>? progress = null, CancellationToken ct = default)
     {
-        var scan = await fileService.ScanDirectoryAsync(inboxPath, recursive: true, VideoExtensions, ct);
+        var scan = await fileService.ScanDirectoryAsync(inboxPath, recursive: true, FileService.AllVideoExtensions, ct);
         var items = new List<ImportItem>();
 
         // Alle Folgen einer Serie fragen denselben Titel an, einmal suchen genügt
