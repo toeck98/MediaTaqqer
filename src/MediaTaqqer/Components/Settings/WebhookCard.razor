@@ -1,0 +1,62 @@
+@inject WebhookSender Webhook
+@inject ISnackbar Snackbar
+
+@* Gespeichert wird zusammen mit den übrigen Einstellungen. *@
+<MudCard Elevation="2" Style="height: 100%;">
+    <MudCardHeader>
+        <CardHeaderAvatar>
+            <MudAvatar Color="Color.Info">
+                <MudIcon Icon="@Icons.Material.Filled.Webhook" />
+            </MudAvatar>
+        </CardHeaderAvatar>
+        <CardHeaderContent>
+            <MudText Typo="Typo.h6">Webhook</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">Beendete Aufträge weitermelden, zum Beispiel an Home Assistant</MudText>
+        </CardHeaderContent>
+    </MudCardHeader>
+    <MudCardContent>
+        <MudStack Spacing="3">
+            <MudTextField @bind-Value="Settings.WebhookUrl" Label="Adresse" Placeholder="http://homeassistant:8123/api/webhook/…" InputType="@(_isVisible ? InputType.Text : InputType.Password)"
+                          Immediate="true" Variant="Variant.Outlined" Error="@(Problem != null)" ErrorText="@Problem"
+                          Adornment="Adornment.End" AdornmentIcon="@(_isVisible ? Icons.Material.Filled.VisibilityOff : Icons.Material.Filled.Visibility)"
+                          AdornmentAriaLabel="Adresse anzeigen oder verbergen" OnAdornmentClick="@(() => _isVisible = !_isVisible)"
+                          HelperText="Leer heißt aus. Wer die Adresse kennt, kann den Webhook auslösen." />
+            <MudText Typo="Typo.body2" Color="Color.Secondary">
+                Gesendet wird JSON per POST mit <code>event</code>, <code>state</code>, <code>title</code>, <code>message</code>, <code>errors</code> und <code>time</code>.
+            </MudText>
+            <div>
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Send"
+                           Disabled="@(_isSending || string.IsNullOrWhiteSpace(Settings.WebhookUrl) || Problem != null)" OnClick="TestAsync">
+                    @(_isSending ? "Sende …" : "Test senden")
+                </MudButton>
+            </div>
+        </MudStack>
+    </MudCardContent>
+</MudCard>
+
+@code {
+    /// <summary>Wird direkt bearbeitet.</summary>
+    [Parameter, EditorRequired] public AppSettings Settings { get; set; } = null!;
+
+    private bool _isVisible;
+    private bool _isSending;
+    private string? Problem => WebhookSender.GetProblem(Settings.WebhookUrl);
+
+    private async Task TestAsync()
+    {
+        _isSending = true;
+        try
+        {
+            await Webhook.SendAsync(Settings.WebhookUrl, new WebhookEvent("test", "success", "Test von MediaTaqqer", "Der Webhook funktioniert."));
+            Snackbar.Add("Der Empfänger hat das Ereignis angenommen. Mit 'Einstellungen speichern' übernehmen.", Severity.Success);
+        }
+        catch (WebhookException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _isSending = false;
+        }
+    }
+}

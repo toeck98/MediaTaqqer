@@ -11,6 +11,7 @@ Die Anwendung ersetzt und modernisiert den ursprünglichen WinForms-Dateimanager
 - **Eingang**: Erkennt neue Filme und Folgen, nennt bei Zweifeln den Grund und sortiert sie nach Bestätigung in die Bibliothek ein.
 - **Bibliothek**: Zeigt den Bestand mit Postern und Spuren, findet fehlende Folgen und Dubletten und benennt Titel auf Wunsch einheitlich um.
 - **Spuren nach Profil**: Prüft Sprachen und Standardspuren im ganzen Bestand, korrigiert sie gesammelt und schreibt MKV-Dateien auf Wunsch ohne überflüssige Sprachen neu.
+- **Jellyfin-Anbindung**: Meldet Jellyfin geänderte Dateien und zeigt, was dort falsch oder gar nicht erkannt wurde.
 - **Serien- & Film-Umbenennung**: Direkte Konvertierung in das offizielle Jellyfin-Format (`S01E01`, Multi-Episodes `S01E01-E02`).
 - **Episodenguides**: Scraping von wunschliste.de, TMDb-API-Anbindung sowie manuelle Listen.
 - **Sidecar-Sync**: Synchrones Mit-Umbenennen externer Untertitel (`.ger.forced.srt`), `.nfo` und Vorschaubilder.
@@ -79,6 +80,29 @@ Auch damit gehört MediaTaqqer ins Heimnetz und nicht ins Internet: Über `http:
 
 Passwort vergessen? Lösche `password.json` im Datenordner und starte MediaTaqqer neu. Der Datenordner ist im Container
 `/data/MediaTaqqer`, unter Windows `%APPDATA%\MediaTaqqer`, unter Linux `~/.config/MediaTaqqer`.
+
+### Jellyfin und Home Assistant
+
+**Jellyfin:** Lege in Jellyfin unter *Dashboard → API-Schlüssel* einen Schlüssel an und trage ihn mit der Adresse unter
+*Einstellungen → Jellyfin* ein. „Verbindung prüfen“ schlägt vor, welcher Ordner in Jellyfin zu welchem Ordner in MediaTaqqer gehört.
+Danach meldet MediaTaqqer jede Änderung an der Bibliothek. Geprüft ist das mit Jellyfin 12.4.
+
+**Home Assistant:** Lege eine Automation mit einem Webhook-Auslöser an und trage dessen Adresse unter *Einstellungen → Webhook* ein.
+MediaTaqqer schickt nach jedem Auftrag ein JSON wie dieses:
+
+```json
+{
+  "event": "job_finished",
+  "state": "warning",
+  "title": "3 Dateien einsortieren",
+  "message": "2 Dateien einsortiert.",
+  "errors": ["Film.mkv: Die Datei ist gesperrt."],
+  "time": "2026-12-24T18:00:00+01:00",
+  "app": "MediaTaqqer"
+}
+```
+
+`state` ist `success`, `warning`, `error` oder `cancelled`. In der Automation steht der Text zum Beispiel unter `{{ trigger.json.message }}`.
 
 ### Tests
 

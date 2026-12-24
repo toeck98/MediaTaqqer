@@ -2,6 +2,7 @@ using MediaTaqqer.Core.FileSystem;
 using MediaTaqqer.Core.Import;
 using MediaTaqqer.Core.Naming;
 using MediaTaqqer.Library.Compliance;
+using MediaTaqqer.Library.Jellyfin;
 
 namespace MediaTaqqer.Library.Settings;
 
@@ -37,6 +38,11 @@ public class AppSettings
     /// <summary>So viele Tage bleiben Dateien im Papierkorb, 0 heißt für immer.</summary>
     public int RecycleBinRetentionDays { get; set; } = 30;
 
+    public JellyfinSettings Jellyfin { get; set; } = new();
+
+    /// <summary>Dorthin gehen Ereignisse als JSON, zum Beispiel an Home Assistant. Leer heißt aus.</summary>
+    public string WebhookUrl { get; set; } = string.Empty;
+
     /// <summary>
     /// Erzeugt eine unabhängige Kopie (inkl. eigener Listen), damit Änderungen an der
     /// Kopie - z. B. in einem noch nicht gespeicherten Einstellungsformular - die globalen Einstellungen nicht berühren.
@@ -48,6 +54,7 @@ public class AppSettings
         copy.Roots = Roots?.Select(r => r.Clone()).ToList();
         copy.Inboxes = Inboxes.Select(i => i.Clone()).ToList();
         copy.Libraries = Libraries.Select(l => l.Clone()).ToList();
+        copy.Jellyfin = Jellyfin.Clone();
         copy.LibraryNaming = LibraryNaming with { };
         return copy;
     }

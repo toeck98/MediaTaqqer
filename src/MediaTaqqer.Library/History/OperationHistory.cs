@@ -54,6 +54,9 @@ public sealed class OperationHistory(
 
     public event Action? OnChanged;
 
+    /// <summary>Ein Vorgang ist fertig oder zurückgenommen und hat diese Dateien und Ordner geändert.</summary>
+    public event Action<IReadOnlyList<FileChange>>? OnFilesChanged;
+
     /// <summary>Der jüngste Vorgang, der sich ganz zurücknehmen lässt. Bereits teilweise zurückgenommene bietet nur der Verlauf an.</summary>
     public Operation? LatestUndoable => _latestUndoable;
 
@@ -110,6 +113,13 @@ public sealed class OperationHistory(
 
         RefreshLatest();
         OnChanged?.Invoke();
+        NotifyFilesChanged(steps.Select(s => s.Change));
+    }
+
+    private void NotifyFilesChanged(IEnumerable<FileChange> changes)
+    {
+        // Umwege über Zwischennamen gehen niemanden etwas an
+        if (GetNetChanges(changes) is { Count: > 0 } net) OnFilesChanged?.Invoke(net);
     }
 
     /// <summary>Die jüngsten Vorgänge, neueste zuerst.</summary>
@@ -228,6 +238,7 @@ public sealed class OperationHistory(
                 ("$status", (isComplete ? OperationStatus.Undone : OperationStatus.PartlyUndone).ToString()), ("$id", operationId));
         }
 
+        NotifyFilesChanged(undone);
         result.RestoredCount = CountFiles(undone);
         result.Message = $"{result.RestoredCount} {(result.RestoredCount == 1 ? "Datei" : "Dateien")} zurückgesetzt";
         if (result.Errors.Count > 0) result.Message += $", {result.Errors.Count} Fehler: {result.Errors[0].Error}";

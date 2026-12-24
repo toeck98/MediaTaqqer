@@ -1,5 +1,6 @@
 using MediaTaqqer.Core.FileSystem;
 using MediaTaqqer.Library.Health;
+using MediaTaqqer.Library.Jellyfin;
 using MediaTaqqer.Library.MediaTools;
 using MediaTaqqer.Library.Online;
 using MediaTaqqer.Library.Settings;
@@ -32,7 +33,8 @@ public sealed class SystemCheckTests : IDisposable
         var mkvTools = new MkvToolService(settings, _runner, _policy);
         return new SystemCheck(
             _policy, new FakeDiskSpace(getFree ?? (() => Plenty)), _runner, mkvTools,
-            new MetadataService(settings, mkvTools, _runner, _policy), settings, new TMDbService(settings, new StubHttpClientFactory()), _temp.Path)
+            new MetadataService(settings, mkvTools, _runner, _policy), settings, new TMDbService(settings, new StubHttpClientFactory()),
+            new JellyfinClient(new StubHttpClientFactory()), _temp.Path)
         {
             FolderTimeout = folderTimeout ?? TimeSpan.FromSeconds(15)
         };

@@ -244,6 +244,16 @@ else
             </MudCard>
         </MudItem>
 
+        <!-- Jellyfin -->
+        <MudItem xs="12" md="6">
+            <JellyfinCard Value="_settings.Jellyfin" Libraries="_settings.Libraries" />
+        </MudItem>
+
+        <!-- Webhook -->
+        <MudItem xs="12" md="6">
+            <WebhookCard Settings="_settings" />
+        </MudItem>
+
         <!-- Papierkorb -->
         <MudItem xs="12" md="6">
             <RecycleBinCard Settings="_settings" />
@@ -379,6 +389,12 @@ else
             if (ImportSettingsValidator.GetProblem(_settings) is { } importProblem)
             {
                 Snackbar.Add(importProblem, Severity.Error);
+                return;
+            }
+
+            if ((_settings.Jellyfin.GetProblem() ?? WebhookSender.GetProblem(_settings.WebhookUrl)) is { } connectionProblem)
+            {
+                Snackbar.Add(connectionProblem, Severity.Error);
                 return;
             }
 
