@@ -28,4 +28,9 @@
     <ProjectReference Include="..\..\src\MediaTaqqer\MediaTaqqer.csproj" />
   </ItemGroup>
 
+  <!-- Der Aufbau für den Eingang gehört zur Bibliothek, die Seite nutzt ihn mit -->
+  <ItemGroup>
+    <Compile Include="../MediaTaqqer.Library.Tests/ImportFixture.cs;../MediaTaqqer.Library.Tests/TmdbCatalog.cs;../MediaTaqqer.Library.Tests/StubTmdbServer.cs;../MediaTaqqer.Library.Tests/TestHelpers.cs" LinkBase="Library" />
+  </ItemGroup>
+
 </Project>

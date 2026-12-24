@@ -10,6 +10,10 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 ## [Unreleased]
 
 ### Hinzugefügt
+- **Eingang**: Neue Seite für alles, was frisch angekommen ist. MediaTaqqer erkennt Serien und Filme gemischt, schlägt Titel, Folge und Ziel vor und nennt bei jedem Zweifel den Grund. Vorausgewählt ist nur, was sicher passt. Korrekturen von Hand merkt sich MediaTaqqer für die nächsten Folgen.
+- **Einsortieren in die Bibliothek**: Verschieben, Kopieren oder Hardlink, je Eingangsordner einstellbar. Vorhandene Serien- und Filmordner werden über ID, NFO-Datei oder Titel und Jahr wiedergefunden, auch „Staffel 1“ oder Serien ohne Staffelordner. Untertitel ziehen mit um, Beispielvideos und Reste kommen auf Wunsch in den Papierkorb.
+- **Schon vorhanden?** MediaTaqqer vergleicht Auflösung und Größe und fragt: überspringen, ersetzen oder bei Filmen als weitere Fassung ablegen.
+- **Namensvorlagen**: Ordner und Dateien der Bibliothek lassen sich einstellen, Vorgabe ist das Schema von Jellyfin mit `[tmdbid-…]`.
 - **Zwischenspeicher für Online-Daten**: Antworten von TMDb und wunschliste.de gelten einen Tag. Das spart Anfragen und Wartezeit, in den Einstellungen lässt er sich leeren.
 
 ### Geändert

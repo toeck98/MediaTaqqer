@@ -1,0 +1,159 @@
+using MediaTaqqer.Core.FileSystem;
+using MediaTaqqer.Core.Import;
+
+namespace MediaTaqqer.Library.Import;
+
+/// <param name="Error">Warum das letzte Einsortieren dieser Datei gescheitert ist.</param>
+public sealed record InboxRow(ImportPlanItem Plan, bool IsSelected, string? Error)
+{
+    public string Path => Plan.Item.File.FullPath;
+}
+
+/// <summary>
+/// Der eingelesene Eingang mit allen Entscheidungen. Er lebt unabhängig von der Seite, damit nach einem Seitenwechsel oder
+/// im zweiten Browserfenster nichts verloren ist.
+/// </summary>
+public sealed class InboxSession(ImportAnalyzer analyzer, ImportPlanner planner, ImportExecutor executor)
+{
+    private readonly SemaphoreSlim _lock = new(1, 1);
+
+    /// <summary>Von Hand gesetzte oder entfernte Haken, sonst gilt der Vorschlag.</summary>
+    private readonly Dictionary<string, bool> _checked = [];
+    private readonly Dictionary<string, string> _errors = [];
+    private List<ImportSelection> _selections = [];
+    private List<ImportPlanItem> _plan = [];
+    private LibrarySnapshot _snapshot = new();
+
+    public event Action? OnChanged;
+
+    /// <summary>Der Eingang mit den Einstellungen, die beim Einlesen galten.</summary>
+    public InboxSettings? Inbox { get; private set; }
+    public DateTimeOffset? ReadAt { get; private set; }
+    public IReadOnlyList<InboxRow> Rows { get; private set; } = [];
+    public IReadOnlyList<ScanProblem> Problems { get; private set; } = [];
+
+    /// <summary>Liest den Ordner neu ein. Bei Fehler oder Abbruch bleibt der bisherige Stand.</summary>
+    public async Task ReadAsync(InboxSettings inbox, IProgress<int>? progress = null, CancellationToken ct = default)
+    {
+        await _lock.WaitAsync(ct);
+        try
+        {
+            var settings = inbox.Clone();
+            var percent = progress == null ? null : new PercentProgress(progress);
+            var (items, problems) = await analyzer.AnalyzeAsync(settings.Path, percent, ct);
+            var selections = items.Select(i => new ImportSelection(i)).ToList();
+            var snapshot = new LibrarySnapshot();
+            var plan = await planner.PlanAsync(selections, settings.Mode, snapshot, ct);
+
+            (Inbox, ReadAt, Problems) = (settings, DateTimeOffset.Now, problems);
+            (_selections, _snapshot, _plan) = (selections, snapshot, plan);
+            _checked.Clear();
+            _errors.Clear();
+            Publish();
+        }
+        finally
+        {
+            _lock.Release();
+        }
+    }
+
+    private sealed class PercentProgress(IProgress<int> progress) : IProgress<(int Done, int Total, string FileName)>
+    {
+        public void Report((int Done, int Total, string FileName) value) => progress.Report(value.Total == 0 ? 100 : value.Done * 100 / value.Total);
+    }
+
+    public void SetChecked(IEnumerable<string> paths, bool isChecked)
+    {
+        foreach (var path in paths) _checked[path] = isChecked;
+        Publish();
+    }
+
+    /// <summary>Entscheidet für Dateien, was mit dem schon Vorhandenen geschieht.</summary>
+    public Task SetChoiceAsync(IReadOnlyCollection<string> paths, ExistingFileChoice choice, CancellationToken ct = default) =>
+        ChangeAsync(paths, s => Task.FromResult(s with { Choice = choice }), ct);
+
+    /// <summary>Legt für einen Titel den Ordner oder für einen neuen Titel die Bibliothek fest.</summary>
+    public Task SetFolderAsync(IReadOnlyCollection<string> paths, string? folderPath, string? libraryPath, CancellationToken ct = default) =>
+        ChangeAsync(paths, s => Task.FromResult(s with { FolderPath = folderPath, LibraryPath = libraryPath }), ct);
+
+    /// <summary>Ordnet Dateien einem anderen Titel zu.</summary>
+    /// <exception cref="Online.TmdbException">TMDb ist nicht erreichbar.</exception>
+    public Task AssignAsync(IReadOnlyCollection<string> paths, ManualChoice choice, CancellationToken ct = default) =>
+        ChangeAsync(paths, async s => new ImportSelection(await analyzer.ApplyChoiceAsync(s.Item, choice, ct)), ct);
+
+    private async Task ChangeAsync(IReadOnlyCollection<string> paths, Func<ImportSelection, Task<ImportSelection>> change, CancellationToken ct)
+    {
+        await _lock.WaitAsync(ct);
+        try
+        {
+            var selections = new List<ImportSelection>();
+            foreach (var selection in _selections)
+            {
+                selections.Add(paths.Contains(selection.Item.File.FullPath) ? await change(selection) : selection);
+            }
+
+            _plan = await planner.PlanAsync(selections, Inbox!.Mode, _snapshot, ct);
+            _selections = selections;
+            // Der alte Haken galt einem anderen Vorschlag
+            foreach (var path in paths)
+            {
+                _checked.Remove(path);
+                _errors.Remove(path);
+            }
+
+            Publish();
+        }
+        finally
+        {
+            _lock.Release();
+        }
+    }
+
+    /// <summary>Sortiert die angehakten Dateien ein. Was gelungen ist, verschwindet aus der Liste.</summary>
+    /// <exception cref="IOException">Der Speicherplatz reicht nicht, es wurde nichts geändert.</exception>
+    public async Task<List<ImportFileResult>> ExecuteAsync(IProgress<int>? progress = null, CancellationToken ct = default)
+    {
+        await _lock.WaitAsync(ct);
+        try
+        {
+            if (Inbox == null) return [];
+
+            var results = await executor.ExecuteAsync(Rows.Where(r => r.IsSelected).Select(r => r.Plan).ToList(), Inbox, progress, ct);
+            foreach (var result in results)
+            {
+                var path = result.Plan.Item.File.FullPath;
+                _checked.Remove(path);
+                if (result.Error == null) _errors.Remove(path);
+                else _errors[path] = result.Error;
+            }
+
+            // Beim Aufräumen können auch Beispielvideos verschwunden sein
+            var done = results.Where(r => r.Outcome == ImportOutcome.Success).Select(r => r.Plan.Item.File.FullPath).ToHashSet();
+            _selections = _selections.Where(s => !done.Contains(s.Item.File.FullPath) && File.Exists(s.Item.File.FullPath)).ToList();
+            _snapshot = new LibrarySnapshot();
+            _plan = await planner.PlanAsync(_selections, Inbox.Mode, _snapshot, CancellationToken.None);
+            Publish();
+            return results;
+        }
+        finally
+        {
+            _lock.Release();
+        }
+    }
+
+    private void Publish()
+    {
+        Rows = _plan
+            .Select(p => new InboxRow(
+                p,
+                p.CanExecute && _checked.GetValueOrDefault(p.Item.File.FullPath, p.IsPreselected),
+                _errors.GetValueOrDefault(p.Item.File.FullPath)))
+            .OrderBy(r => r.Plan.Item.IsClutter)
+            .ThenBy(r => r.Plan.Item.Candidate.Title?.Title ?? r.Plan.Item.Name.Title, StringComparer.CurrentCultureIgnoreCase)
+            .ThenBy(r => r.Plan.Item.Candidate.Episodes.FirstOrDefault()?.Season ?? r.Plan.Item.Name.Season)
+            .ThenBy(r => r.Plan.Item.Candidate.Episodes.FirstOrDefault()?.Number ?? r.Plan.Item.Name.Episodes.FirstOrDefault())
+            .ThenBy(r => r.Path, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        OnChanged?.Invoke();
+    }
+}

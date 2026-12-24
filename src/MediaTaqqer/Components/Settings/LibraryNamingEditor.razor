@@ -1,0 +1,50 @@
+@* Vorlagen der Bibliothek mit Beispiel. Gespeichert wird zusammen mit den übrigen Einstellungen. *@
+<MudStack Spacing="3">
+    <MudTextField @bind-Value="Naming.Movie" Label="Film (Ordner und Datei)" Immediate="true" Variant="Variant.Outlined"
+                  Error="@(LibraryNaming.GetMovieProblem(Naming.Movie) != null)" ErrorText="@LibraryNaming.GetMovieProblem(Naming.Movie)"
+                  HelperText="@Help(LibraryNaming.MoviePlaceholders)" />
+    <MudTextField @bind-Value="Naming.ShowFolder" Label="Serienordner" Immediate="true" Variant="Variant.Outlined"
+                  Error="@(LibraryNaming.GetShowFolderProblem(Naming.ShowFolder) != null)" ErrorText="@LibraryNaming.GetShowFolderProblem(Naming.ShowFolder)"
+                  HelperText="@Help(LibraryNaming.ShowPlaceholders)" />
+    <MudTextField @bind-Value="Naming.SeasonFolder" Label="Staffelordner" Immediate="true" Variant="Variant.Outlined"
+                  Error="@(LibraryNaming.GetSeasonFolderProblem(Naming.SeasonFolder) != null)" ErrorText="@LibraryNaming.GetSeasonFolderProblem(Naming.SeasonFolder)"
+                  HelperText="@Help(LibraryNaming.SeasonPlaceholders)" />
+    <MudTextField @bind-Value="Naming.Episode" Label="Folge" Immediate="true" Variant="Variant.Outlined"
+                  Error="@(LibraryNaming.GetEpisodeProblem(Naming.Episode) != null)" ErrorText="@LibraryNaming.GetEpisodeProblem(Naming.Episode)"
+                  HelperText="@Help(LibraryNaming.EpisodePlaceholders)" />
+
+    @if (LibraryNaming.GetProblem(Naming) == null)
+    {
+        var naming = new LibraryNaming(Naming, ReplaceUmlauts);
+        <div>
+            <MudText Typo="Typo.caption" Color="Color.Secondary">Beispiel</MudText>
+            <MudText Typo="Typo.body2" Style="overflow-wrap: anywhere;">
+                @($"{naming.GetMovieFolder(SampleMovie)}/{LibraryNaming.GetMovieFile(naming.GetMovieFolder(SampleMovie))}.mkv")
+            </MudText>
+            <MudText Typo="Typo.body2" Style="overflow-wrap: anywhere;">
+                @($"{naming.GetShowFolder(SampleShow)}/{naming.GetSeasonFolder(SampleShow, 1)}/{naming.GetEpisodeFile(SampleShow, SampleEpisodes)}.mkv")
+            </MudText>
+        </div>
+    }
+    <div>
+        <MudButton Variant="Variant.Text" Color="Color.Primary" Size="Size.Small" OnClick="Reset">Jellyfin-Vorgaben wiederherstellen</MudButton>
+    </div>
+</MudStack>
+
+@code {
+    /// <summary>Wird direkt bearbeitet.</summary>
+    [Parameter, EditorRequired] public LibraryNamingSettings Naming { get; set; } = null!;
+    [Parameter] public bool ReplaceUmlauts { get; set; }
+
+    private static readonly TitleInfo SampleMovie = new() { Kind = MediaKind.Movie, TmdbId = 387, Title = "Das Boot", OriginalTitle = "Das Boot", Year = 1981, ImdbId = "tt0082096" };
+    private static readonly TitleInfo SampleShow = new() { Kind = MediaKind.Show, TmdbId = 12345, Title = "Löwenzahn", OriginalTitle = "Löwenzahn", Year = 1981, ImdbId = "tt0000001", TvdbId = 54321 };
+    private static readonly EpisodeInfo[] SampleEpisodes = [new(1, 5, "Titel der Folge")];
+
+    private static string Help(IEnumerable<string> placeholders) => $"Platzhalter: {string.Join(", ", placeholders.Select(p => $"{{{p}}}"))}";
+
+    private void Reset()
+    {
+        var defaults = new LibraryNamingSettings();
+        (Naming.Movie, Naming.ShowFolder, Naming.SeasonFolder, Naming.Episode) = (defaults.Movie, defaults.ShowFolder, defaults.SeasonFolder, defaults.Episode);
+    }
+}
