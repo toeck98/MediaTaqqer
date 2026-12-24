@@ -1,9 +1,10 @@
 using System.Text.RegularExpressions;
+using MediaTaqqer.Core.FileSystem;
 using MediaTaqqer.Core.Results;
 
 namespace MediaTaqqer.Core.Naming;
 
-public partial class GoProRenameService
+public partial class GoProRenameService(FileOperations fileOperations, IFileAccessPolicy policy)
 {
     // Erkennt GoPro-Dateinamen aller Generationen:
     //   GOPR1234.mp4              - Hero 3 bis Hero 5: erstes Kapitel (Kapitel 0)
@@ -16,7 +17,7 @@ public partial class GoProRenameService
     public List<GoProRenameItem> PlanGoProRename(string folderPath, string baseName)
     {
         var result = new List<GoProRenameItem>();
-        if (!Directory.Exists(folderPath) || string.IsNullOrWhiteSpace(baseName))
+        if (!policy.IsAccessibleFolder(folderPath) || string.IsNullOrWhiteSpace(baseName))
             return result;
 
         // "*" + Endungsfilter statt "*.mp4": GoPro schreibt '.MP4' in Großbuchstaben,
@@ -85,8 +86,8 @@ public partial class GoProRenameService
                     }
                     else if (!item.OriginalPath.Equals(item.NewPath, StringComparison.OrdinalIgnoreCase))
                     {
-                        // File.Move überschreibt nie: existiert das Ziel bereits, wird eine IOException gemeldet.
-                        File.Move(item.OriginalPath, item.NewPath);
+                        // MoveFile überschreibt nie: existiert das Ziel bereits, wird eine IOException gemeldet.
+                        fileOperations.MoveFile(item.OriginalPath, item.NewPath);
                         result.RenamedFiles.Add((item.OriginalPath, item.NewPath));
                         result.SuccessCount++;
                     }

@@ -2,7 +2,7 @@ using MediaTaqqer.Core.Media;
 
 namespace MediaTaqqer.Core.FileSystem;
 
-public class FileService
+public class FileService(IFileAccessPolicy policy)
 {
     private static readonly string[] DefaultVideoExtensions = [".mkv", ".mp4", ".avi", ".mov", ".m4v", ".wmv"];
 
@@ -23,7 +23,7 @@ public class FileService
         return Task.Run(() => Scan(directoryPath, recursive, allowedExtensions, ct), ct);
     }
 
-    private static DirectoryScan Scan(string rootPath, bool recursive, HashSet<string> allowedExtensions, CancellationToken ct)
+    private DirectoryScan Scan(string rootPath, bool recursive, HashSet<string> allowedExtensions, CancellationToken ct)
     {
         var files = new List<MediaFile>();
         var problems = new List<ScanProblem>();
@@ -37,6 +37,12 @@ public class FileService
         while (pending.TryPop(out var directory))
         {
             ct.ThrowIfCancellationRequested();
+
+            if (policy.GetDenialReason(directory.FullName, FileAccessKind.Read) is { } denied)
+            {
+                problems.Add(new ScanProblem(policy.ToDisplayPath(directory.FullName), denied));
+                continue;
+            }
 
             try
             {
@@ -63,7 +69,7 @@ public class FileService
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                problems.Add(new ScanProblem(directory.FullName, DescribeAccessError(ex)));
+                problems.Add(new ScanProblem(policy.ToDisplayPath(directory.FullName), DescribeAccessError(ex)));
             }
         }
 
@@ -72,15 +78,18 @@ public class FileService
         return new DirectoryScan(files.OrderBy(f => f.FileName, StringComparer.OrdinalIgnoreCase).ToList(), problems);
     }
 
-    private static void AddFile(FileInfo file, List<MediaFile> files, List<ScanProblem> problems)
+    private void AddFile(FileInfo file, List<MediaFile> files, List<ScanProblem> problems)
     {
         try
         {
             // Bei Verknüpfungen zählen Größe und Zeiten des Ziels; ein fehlendes Ziel meldet .NET nicht von selbst
             var content = file.ResolveLinkTarget(returnFinalTarget: true) as FileInfo ?? file;
-            if (!content.Exists)
+            var reason = content.Exists
+                ? policy.GetDenialReason(file.FullName, FileAccessKind.Read)
+                : "Ziel der Verknüpfung fehlt";
+            if (reason != null)
             {
-                problems.Add(new ScanProblem(file.FullName, "Ziel der Verknüpfung fehlt"));
+                problems.Add(new ScanProblem(policy.ToDisplayPath(file.FullName), reason));
                 return;
             }
 
@@ -98,7 +107,7 @@ public class FileService
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // z. B. eine während des Scans gelöschte Datei
-            problems.Add(new ScanProblem(file.FullName, DescribeAccessError(ex)));
+            problems.Add(new ScanProblem(policy.ToDisplayPath(file.FullName), DescribeAccessError(ex)));
         }
     }
 
@@ -115,7 +124,7 @@ public class FileService
     /// Pro Verzeichnis wird nur einmal aufgelistet; eine Begleitdatei gehört dem Video mit dem
     /// längsten passenden Basisnamen (Trennzeichen-Regel siehe <see cref="SidecarMatcher"/>).
     /// </summary>
-    private static void AssignSidecars(List<MediaFile> mediaFiles, List<ScanProblem> problems, CancellationToken ct)
+    private void AssignSidecars(List<MediaFile> mediaFiles, List<ScanProblem> problems, CancellationToken ct)
     {
         var videoPaths = new HashSet<string>(mediaFiles.Select(f => f.FullPath), StringComparer.OrdinalIgnoreCase);
 
@@ -140,7 +149,7 @@ public class FileService
             {
                 // Die Videos bleiben nutzbar, fehlende Begleitdateien müssen aber auffallen: sie blieben sonst
                 // beim Umbenennen unbemerkt zurück.
-                problems.Add(new ScanProblem(group.Key, $"Begleitdateien nicht lesbar ({DescribeAccessError(ex)})"));
+                problems.Add(new ScanProblem(policy.ToDisplayPath(group.Key), $"Begleitdateien nicht lesbar ({DescribeAccessError(ex)})"));
                 continue;
             }
 
@@ -163,26 +172,12 @@ public class FileService
         }
     }
 
-    public List<DriveInfo> GetLocalDrives()
-    {
-        try
-        {
-            return DriveInfo.GetDrives()
-                .Where(d => d.IsReady)
-                .ToList();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Laufwerke sind nur Abkürzungen im Ordnerdialog, der Pfad lässt sich weiter eintippen
-            return [];
-        }
-    }
-
     /// <summary>Unterordner, alphabetisch sortiert.</summary>
     /// <exception cref="IOException">Der Ordner fehlt oder ist nicht lesbar.</exception>
     /// <exception cref="UnauthorizedAccessException">Der Zugriff wurde verweigert.</exception>
     public List<string> GetSubdirectories(string currentPath)
     {
+        policy.EnsureAllowed(currentPath, FileAccessKind.Read);
         return Directory.GetDirectories(currentPath)
             .OrderBy(d => d, StringComparer.OrdinalIgnoreCase)
             .ToList();

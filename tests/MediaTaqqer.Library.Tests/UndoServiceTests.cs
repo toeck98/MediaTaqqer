@@ -5,7 +5,7 @@ namespace MediaTaqqer.Library.Tests;
 
 public class UndoServiceTests : IDisposable
 {
-    private readonly UndoService _service = new();
+    private readonly UndoService _service = new(TestAccess.Operations);
     private readonly string _tempDir;
 
     public UndoServiceTests()

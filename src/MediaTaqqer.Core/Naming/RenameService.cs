@@ -5,7 +5,7 @@ using MediaTaqqer.Core.Media;
 
 namespace MediaTaqqer.Core.Naming;
 
-public partial class RenameService
+public partial class RenameService(FileOperations fileOperations)
 {
     // Wortgrenzen per Lookaround statt \b: '_' zählt bei \b als Wortzeichen, sodass Tags in
     // 'Show_1080p_x264' nicht erkannt würden. Hier begrenzen nur Buchstaben/Ziffern ein Tag,
@@ -235,7 +235,7 @@ public partial class RenameService
     /// Führt einen Job oder einen Ring aus mehreren Jobs ganz oder gar nicht aus: Scheitert ein Schritt,
     /// werden die bereits erledigten Schritte der Gruppe zurückgenommen.
     /// </summary>
-    private static void ExecuteGroup(IReadOnlyList<RenameJob> group, RenameExecutionResult result)
+    private void ExecuteGroup(IReadOnlyList<RenameJob> group, RenameExecutionResult result)
     {
         var done = new List<(string OldPath, string NewPath)>();
         var createdDirectories = new List<string>();
@@ -265,8 +265,8 @@ public partial class RenameService
                 {
                     var (job, source, target) = moves[i];
                     currentJob = job;
-                    var parked = FileMoveHelper.GetFreeTempPath(source);
-                    File.Move(source, parked);
+                    var parked = FileOperations.GetFreeTempPath(source);
+                    fileOperations.MoveFile(source, parked);
                     done.Add((source, parked));
                     moves[i] = (job, parked, target);
                 }
@@ -278,11 +278,11 @@ public partial class RenameService
                 if (!Directory.Exists(job.TargetDirectory))
                 {
                     // Neu angelegte Ordner merken: ein späteres Undo räumt genau diese wieder auf
-                    FileMoveHelper.CreateDirectoryTracked(job.TargetDirectory, createdDirectories);
+                    fileOperations.CreateDirectoryTracked(job.TargetDirectory, createdDirectories);
                 }
 
-                // Reine Groß-/Kleinschreibungs-Änderungen übernimmt FileMoveHelper zweistufig.
-                FileMoveHelper.MoveFile(source, target);
+                // Reine Groß-/Kleinschreibungs-Änderungen übernimmt FileOperations zweistufig.
+                fileOperations.MoveFile(source, target);
                 done.Add((source, target));
             }
 
@@ -320,7 +320,7 @@ public partial class RenameService
     }
 
     /// <summary>Nimmt erledigte Schritte in umgekehrter Reihenfolge zurück und liefert die, bei denen das misslang.</summary>
-    private static List<(string OldPath, string NewPath)> RollBack(
+    private List<(string OldPath, string NewPath)> RollBack(
         List<(string OldPath, string NewPath)> done,
         List<string> createdDirectories)
     {
@@ -329,7 +329,7 @@ public partial class RenameService
         {
             try
             {
-                FileMoveHelper.MoveFile(step.NewPath, step.OldPath);
+                fileOperations.MoveFile(step.NewPath, step.OldPath);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -341,11 +341,11 @@ public partial class RenameService
         {
             try
             {
-                Directory.Delete(directory, recursive: false);
+                fileOperations.DeleteDirectoryIfEmpty(directory);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // Nicht leer oder gesperrt: Der Ordner bleibt stehen, es geht nichts verloren.
+                // Gesperrt: Der Ordner bleibt stehen, es geht nichts verloren.
             }
         }
 

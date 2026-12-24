@@ -1,0 +1,109 @@
+@* Freigaben bearbeiten. Gespeichert wird zusammen mit den übrigen Einstellungen. *@
+<MudStack Spacing="3">
+    @if (Roots.Count == 0)
+    {
+        <MudAlert Severity="Severity.Warning" Dense="true">
+            Ohne Freigabe kann MediaTaqqer keine Dateien öffnen. Lege mindestens einen Ordner an.
+        </MudAlert>
+    }
+
+    @for (var i = 0; i < Roots.Count; i++)
+    {
+        var root = Roots[i];
+        var check = _checks[i];
+        <MudGrid @key="root" Spacing="2" Class="align-center">
+            <MudItem xs="12" sm="3">
+                <MudTextField T="string"
+                              Value="@root.Name"
+                              ValueChanged="@(value => Change(() => root.Name = value ?? string.Empty))"
+                              Label="Name"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="12" sm="5">
+                <MudTextField T="string"
+                              Value="@root.Path"
+                              ValueChanged="@(value => Change(() => root.Path = value?.Trim() ?? string.Empty))"
+                              Label="Ordner auf dem Server"
+                              Placeholder="@(OperatingSystem.IsWindows() ? @"D:\Serien" : "/media/serien")"
+                              Variant="Variant.Outlined"
+                              Margin="Margin.Dense" />
+            </MudItem>
+            <MudItem xs="9" sm="3">
+                <MudCheckBox T="bool"
+                             Value="@root.ReadOnly"
+                             ValueChanged="@(value => Change(() => root.ReadOnly = value))"
+                             Label="Schreibgeschützt"
+                             Color="Color.Primary"
+                             Dense="true" />
+            </MudItem>
+            <MudItem xs="3" sm="1">
+                <MudIconButton Icon="@Icons.Material.Filled.Delete"
+                               Color="Color.Error"
+                               aria-label="@($"Freigabe {root.Name} entfernen")"
+                               OnClick="@(() => Change(() => Roots.Remove(root)))" />
+            </MudItem>
+            @if (check.Message != null)
+            {
+                <MudItem xs="12">
+                    <MudText Typo="Typo.caption" Color="@(check.IsBlocking ? Color.Error : Color.Warning)">@check.Message</MudText>
+                </MudItem>
+            }
+        </MudGrid>
+    }
+
+    <div>
+        <MudButton Variant="Variant.Outlined"
+                   Color="Color.Primary"
+                   StartIcon="@Icons.Material.Filled.Add"
+                   OnClick="@(() => Change(() => Roots.Add(new FileRootSettings())))">
+            Freigabe hinzufügen
+        </MudButton>
+    </div>
+
+    @if (_suggestions.Count > 0)
+    {
+        <div>
+            <MudText Typo="Typo.caption" Color="Color.Secondary">Zuletzt benutzt, zum Übernehmen anklicken:</MudText>
+            @foreach (var suggestion in _suggestions)
+            {
+                <MudChip T="string"
+                         Size="Size.Small"
+                         Variant="Variant.Outlined"
+                         Color="Color.Primary"
+                         Icon="@Icons.Material.Filled.Add"
+                         OnClick="@(() => Change(() => Roots.Add(suggestion)))">
+                    @suggestion.Path
+                </MudChip>
+            }
+        </div>
+    }
+</MudStack>
+
+@code {
+    /// <summary>Wird direkt bearbeitet.</summary>
+    [Parameter, EditorRequired] public List<FileRootSettings> Roots { get; set; } = [];
+
+    /// <summary>Stand der zuletzt gespeicherten Einstellungen.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<FileRootSettings> SavedRoots { get; set; } = [];
+
+    [Parameter] public IReadOnlyList<string> RecentFolders { get; set; } = [];
+
+    private List<FileRootCheck> _checks = [];
+    private List<FileRootSettings> _suggestions = [];
+
+    protected override void OnParametersSet() => Refresh();
+
+    private void Change(Action change)
+    {
+        change();
+        Refresh();
+    }
+
+    private void Refresh()
+    {
+        var dataDirectory = AppDataPaths.GetBaseDirectory();
+        _checks = FileRootValidator.Check(Roots, SavedRoots, dataDirectory);
+        _suggestions = FileRootValidator.Suggest(RecentFolders, Roots, dataDirectory);
+    }
+}

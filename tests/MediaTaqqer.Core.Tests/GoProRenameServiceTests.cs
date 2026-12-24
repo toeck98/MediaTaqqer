@@ -5,7 +5,7 @@ namespace MediaTaqqer.Core.Tests;
 
 public class GoProRenameServiceTests
 {
-    private readonly GoProRenameService _service = new();
+    private readonly GoProRenameService _service = new(TestAccess.Operations, TestAccess.Everything);
 
     [Fact]
     public void PlanGoProRename_EmptyFolder_ReturnsEmptyList()

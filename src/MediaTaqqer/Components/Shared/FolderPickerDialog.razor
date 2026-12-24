@@ -1,5 +1,6 @@
 @inject FileService FileService
 @inject SettingsService SettingsService
+@inject IFileAccessPolicy Policy
 
 <MudDialog>
     <TitleContent>
@@ -10,27 +11,21 @@
     </TitleContent>
     <DialogContent>
         <MudStack Spacing="3">
-            <MudTextField @bind-Value="_currentPath"
-                          Label="Aktueller Pfad"
-                          Variant="Variant.Outlined"
-                          Adornment="Adornment.End"
-                          AdornmentIcon="@Icons.Material.Filled.Refresh"
-                          OnAdornmentClick="LoadCurrentFolder"
-                          Immediate="false" />
-
-            <!-- Schnellauswahl: Laufwerke -->
-            <MudStack Row="true" AlignItems="AlignItems.Center" Wrap="Wrap.Wrap">
-                <MudText Typo="Typo.caption" Class="mr-2">Laufwerke:</MudText>
-                @foreach (var drive in _drives)
+            <MudStack Row="true" AlignItems="AlignItems.Center">
+                <MudText Typo="Typo.body1" Class="font-weight-bold text-truncate flex-grow-1" title="@CurrentDisplayPath">@CurrentDisplayPath</MudText>
+                @if (_currentPath != null)
                 {
-                    <MudChip T="string"
-                             Size="Size.Small"
-                             Variant="Variant.Outlined"
-                             Color="Color.Primary"
-                             OnClick="@(() => NavigateTo(drive.RootDirectory.FullName))">
-                        @drive.Name.TrimEnd('\\') (@drive.VolumeLabel)
-                    </MudChip>
+                    <MudButton Size="Size.Small"
+                               Variant="Variant.Text"
+                               StartIcon="@Icons.Material.Filled.Storage"
+                               OnClick="ShowRoots">
+                        Alle Freigaben
+                    </MudButton>
                 }
+                <MudIconButton Icon="@Icons.Material.Filled.Refresh"
+                               Size="Size.Small"
+                               aria-label="Neu laden"
+                               OnClick="LoadCurrentFolder" />
             </MudStack>
 
             <!-- Kürzlich verwendet -->
@@ -41,11 +36,11 @@
                     @foreach (var recent in _recentFolders.Take(4))
                     {
                         var folderName = Path.GetFileName(recent);
-                        if (string.IsNullOrEmpty(folderName)) folderName = recent;
                         <MudChip T="string"
                                  Size="Size.Small"
                                  Variant="Variant.Text"
                                  Color="Color.Secondary"
+                                 title="@Policy.ToDisplayPath(recent)"
                                  OnClick="@(() => NavigateTo(recent))">
                             @folderName
                         </MudChip>
@@ -55,7 +50,7 @@
 
             <MudDivider />
 
-            @if (AllowMultiSelect)
+            @if (AllowMultiSelect && _currentPath != null)
             {
                 <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween">
                     <MudText Typo="Typo.caption" Color="Color.Secondary">
@@ -72,14 +67,32 @@
             <!-- Unterordner-Liste -->
             <MudPaper Elevation="0" Outlined="true" Style="max-height: 280px; overflow-y: auto;">
                 <MudList T="string" Dense="true">
-                    @if (CanGoUp())
+                    @if (_currentPath != null)
                     {
                         <MudListItem Icon="@Icons.Material.Filled.ArrowUpward"
                                      Text=".. (Ebene nach oben)"
                                      OnClick="GoUp" />
                     }
 
-                    @if (_loadError != null)
+                    @if (_currentPath == null)
+                    {
+                        @foreach (var root in Policy.Roots)
+                        {
+                            var isAvailable = root.IsAvailable;
+                            <MudListItem Icon="@Icons.Material.Filled.Storage"
+                                         Text="@root.Name"
+                                         SecondaryText="@(!isAvailable ? "Nicht erreichbar" : root.ReadOnly ? "Schreibgeschützt" : null)"
+                                         Disabled="@(!isAvailable)"
+                                         OnClick="@(() => NavigateTo(root.FullPath))" />
+                        }
+                        @if (Policy.Roots.Count == 0)
+                        {
+                            <MudAlert Severity="Severity.Info" Dense="true">
+                                Es ist noch kein Ordner freigegeben. Freigaben legst du in den Einstellungen an.
+                            </MudAlert>
+                        }
+                    }
+                    else if (_loadError != null)
                     {
                         <MudAlert Severity="Severity.Error" Dense="true">@_loadError</MudAlert>
                     }
@@ -159,13 +172,13 @@
         <MudButton OnClick="Cancel">Abbrechen</MudButton>
         @if (AllowMultiSelect)
         {
-            <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SelectCurrent">
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SelectCurrent" Disabled="@(_currentPath == null && _selectedSubdirs.Count == 0)">
                 @(_selectedSubdirs.Count > 0 ? $"Auswählen ({_selectedSubdirs.Count} Ordner)" : "Aktuellen Ordner wählen")
             </MudButton>
         }
         else
         {
-            <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SelectCurrent">Auswählen</MudButton>
+            <MudButton Color="Color.Primary" Variant="Variant.Filled" OnClick="SelectCurrent" Disabled="@(_currentPath == null)">Auswählen</MudButton>
         }
     </DialogActions>
 </MudDialog>
@@ -180,8 +193,8 @@
     [Parameter]
     public bool AllowMultiSelect { get; set; } = false;
 
-    private string _currentPath = string.Empty;
-    private List<DriveInfo> _drives = [];
+    /// <summary><c>null</c>: Übersicht der Freigaben.</summary>
+    private string? _currentPath;
     private List<string> _recentFolders = [];
     private List<string> _subdirectories = [];
     private string? _loadError;
@@ -192,27 +205,30 @@
 
     protected override async Task OnInitializedAsync()
     {
-        _drives = FileService.GetLocalDrives();
         var settings = await SettingsService.GetSettingsAsync();
-        _recentFolders = settings.RecentFolders;
+        _recentFolders = settings.RecentFolders.Where(Policy.IsAccessibleFolder).ToList();
 
-        if (!string.IsNullOrWhiteSpace(InitialPath) && Directory.Exists(InitialPath))
-        {
-            _currentPath = InitialPath;
-        }
-        else if (_recentFolders.Any() && Directory.Exists(_recentFolders.First()))
-        {
-            _currentPath = _recentFolders.First();
-        }
-        else if (_drives.Any())
-        {
-            _currentPath = _drives.First().RootDirectory.FullName;
-        }
-        else
-        {
-            _currentPath = @"C:\";
-        }
+        // Ohne brauchbaren Startordner: bei nur einer Freigabe gleich hinein, sonst die Übersicht
+        _currentPath = Policy.IsAccessibleFolder(InitialPath) ? InitialPath
+            : _recentFolders.FirstOrDefault() ?? (Policy.Roots is [{ IsAvailable: true } onlyRoot] ? onlyRoot.FullPath : null);
 
+        LoadCurrentFolder();
+    }
+
+    /// <summary>Öffnet den Dialog für einen einzelnen Ordner. <c>null</c>, wenn abgebrochen wurde.</summary>
+    public static async Task<string?> PickFolderAsync(IDialogService dialogService, string title, string? initialPath)
+    {
+        var parameters = new DialogParameters<FolderPickerDialog> { { x => x.InitialPath, initialPath } };
+        var dialog = await dialogService.ShowAsync<FolderPickerDialog>(title, parameters);
+        var result = await dialog.Result;
+        return result is { Canceled: false, Data: string folder } ? folder : null;
+    }
+
+    private string CurrentDisplayPath => _currentPath == null ? "Freigaben" : Policy.ToDisplayPath(_currentPath);
+
+    private void ShowRoots()
+    {
+        _currentPath = null;
         LoadCurrentFolder();
     }
 
@@ -221,6 +237,7 @@
         _anchorIndex = null;
         _loadError = null;
         _subdirectories = [];
+        if (_currentPath == null) return;
 
         try
         {
@@ -238,20 +255,14 @@
         LoadCurrentFolder();
     }
 
-    private bool CanGoUp()
-    {
-        if (string.IsNullOrWhiteSpace(_currentPath)) return false;
-        var parent = Directory.GetParent(_currentPath);
-        return parent != null;
-    }
-
+    /// <summary>Über den Ordner einer Freigabe geht es nur zur Übersicht hinaus.</summary>
     private void GoUp()
     {
-        var parent = Directory.GetParent(_currentPath);
-        if (parent != null)
-        {
-            NavigateTo(parent.FullName);
-        }
+        if (_currentPath == null) return;
+
+        var parent = Path.GetDirectoryName(_currentPath);
+        _currentPath = Policy.IsAccessibleFolder(parent) ? parent : null;
+        LoadCurrentFolder();
     }
 
     private void HandleItemClick(int index, MouseEventArgs e)
@@ -297,7 +308,7 @@
         if (AllowMultiSelect)
         {
             var result = _selectedSubdirs.ToList();
-            if (result.Count == 0 && Directory.Exists(_currentPath))
+            if (result.Count == 0 && _currentPath != null && Policy.IsAccessibleFolder(_currentPath))
             {
                 result.Add(_currentPath);
             }
@@ -305,7 +316,7 @@
         }
         else
         {
-            if (Directory.Exists(_currentPath))
+            if (Policy.IsAccessibleFolder(_currentPath))
             {
                 MudDialog.Close(DialogResult.Ok(_currentPath));
             }

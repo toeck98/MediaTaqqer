@@ -14,7 +14,7 @@ public sealed class MetadataServiceTests : IDisposable
     public MetadataServiceTests()
     {
         var settings = new SettingsService(_settingsDir.Combine("settings.json"));
-        _service = new MetadataService(settings, new MkvToolService(settings, _runner), _runner);
+        _service = new MetadataService(settings, new MkvToolService(settings, _runner, TestAccess.Everything), _runner, TestAccess.Everything);
     }
 
     public void Dispose() => _settingsDir.Dispose();

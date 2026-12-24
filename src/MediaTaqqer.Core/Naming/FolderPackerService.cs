@@ -14,12 +14,14 @@ public class FolderPackerService
         [".mkv", ".mp4", ".avi", ".mov", ".m4v", ".wmv", ".ts", ".m2ts", ".webm", ".flv"],
         StringComparer.OrdinalIgnoreCase);
 
-    private readonly FileService _fileService;
+    private readonly FileOperations _fileOperations;
+    private readonly IFileAccessPolicy _policy;
     private readonly ILogger<FolderPackerService> _logger;
 
-    public FolderPackerService(FileService fileService, ILogger<FolderPackerService>? logger = null)
+    public FolderPackerService(FileOperations fileOperations, IFileAccessPolicy policy, ILogger<FolderPackerService>? logger = null)
     {
-        _fileService = fileService;
+        _fileOperations = fileOperations;
+        _policy = policy;
         _logger = logger ?? NullLogger<FolderPackerService>.Instance;
     }
 
@@ -47,6 +49,12 @@ public class FolderPackerService
 
         foreach (var folder in sourceFolders.Distinct(StringComparer.OrdinalIgnoreCase).Where(Directory.Exists))
         {
+            if (_policy.GetDenialReason(folder, FileAccessKind.Read) is { } denied)
+            {
+                errors?.Add($"{_policy.ToDisplayPath(folder)}: {denied}");
+                continue;
+            }
+
             try
             {
                 var files = EnumerateFilesRecursive(folder)
@@ -104,7 +112,7 @@ public class FolderPackerService
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 _logger.LogWarning(ex, "Quellordner {Folder} konnte nicht vollständig gelesen werden", folder);
-                errors?.Add($"{folder}: {ex.Message}");
+                errors?.Add($"{_policy.ToDisplayPath(folder)}: {ex.Message}");
             }
         }
 
@@ -218,14 +226,14 @@ public class FolderPackerService
                         if (!string.IsNullOrEmpty(targetDir) && !Directory.Exists(targetDir))
                         {
                             // Neu angelegte Ordner (z. B. trash, Film-Unterordner) merken: Undo räumt genau diese wieder auf
-                            FileMoveHelper.CreateDirectoryTracked(targetDir, result.CreatedDirectories);
+                            _fileOperations.CreateDirectoryTracked(targetDir, result.CreatedDirectories);
                         }
 
                         if (!item.SourcePath.Equals(item.DestinationPath, StringComparison.OrdinalIgnoreCase))
                         {
                             // Falls Zieldatei schon existiert, nicht überschreiben sondern umbenennen
                             var finalDest = GetUniqueFilePath(item.DestinationPath);
-                            File.Move(item.SourcePath, finalDest);
+                            _fileOperations.MoveFile(item.SourcePath, finalDest);
                             result.MovedFiles.Add((item.SourcePath, finalDest));
                         }
 
@@ -259,17 +267,15 @@ public class FolderPackerService
     {
         try
         {
-            if (!Directory.Exists(path)) return;
+            // Verknüpfungen nicht folgen: Was dahinter liegt, gehört nicht zum Quellordner
+            if (!Directory.Exists(path) || new DirectoryInfo(path).LinkTarget != null) return;
 
             foreach (var directory in Directory.GetDirectories(path))
             {
                 TryDeleteEmptyDirectories(directory);
             }
 
-            if (!Directory.EnumerateFileSystemEntries(path).Any())
-            {
-                Directory.Delete(path, false);
-            }
+            _fileOperations.DeleteDirectoryIfEmpty(path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

@@ -3,7 +3,6 @@
 @inject SettingsService SettingsService
 @inject FileService FileService
 @inject UndoService UndoService
-@inject IDialogService DialogService
 @inject ISnackbar Snackbar
 @using System.Diagnostics
 
@@ -37,13 +36,9 @@
             <MudCardContent>
                 <MudGrid Class="align-center">
                     <MudItem xs="12" sm="7">
-                        <MudTextField @bind-Value="_goproFolder"
-                                      Label="GoPro Ordner"
-                                      Variant="Variant.Outlined"
-                                      Margin="Margin.Dense"
-                                      Adornment="Adornment.End"
-                                      AdornmentIcon="@Icons.Material.Filled.FolderOpen"
-                                      OnAdornmentClick="BrowseGoProFolder" />
+                        <FolderField @bind-Value="_goproFolder"
+                                     Label="GoPro Ordner"
+                                     DialogTitle="GoPro Ordner wählen" />
                     </MudItem>
                     <MudItem xs="12" sm="5">
                         <MudTextField @bind-Value="_goproBaseName"
@@ -145,22 +140,6 @@
     private string _goproBaseName = string.Empty;
     private List<GoProRenameItem> _goproPlan = [];
     private bool _isProcessing = false;
-
-    private async Task BrowseGoProFolder()
-    {
-        var parameters = new DialogParameters<FolderPickerDialog>
-        {
-            { x => x.InitialPath, _goproFolder }
-        };
-
-        var dialog = await DialogService.ShowAsync<FolderPickerDialog>("GoPro Ordner wählen", parameters);
-        var result = await dialog.Result;
-
-        if (result != null && !result.Canceled && result.Data is string folder)
-        {
-            _goproFolder = folder;
-        }
-    }
 
     private void PlanGoPro()
     {

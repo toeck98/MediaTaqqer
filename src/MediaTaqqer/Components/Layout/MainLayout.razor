@@ -2,6 +2,7 @@
 @implements IDisposable
 @inject SettingsService SettingsService
 @inject UndoService UndoService
+@inject IFileAccessPolicy Policy
 @inject ISnackbar Snackbar
 
 <MudThemeProvider Theme="_theme" @bind-IsDarkMode="_isDarkMode" />
@@ -41,6 +42,13 @@
 
     <MudMainContent Class="pa-4">
         <MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="mt-2 mb-6">
+            @if (Policy.Roots.Count == 0)
+            {
+                <MudAlert Severity="Severity.Warning" Class="mb-4">
+                    Es ist noch kein Ordner freigegeben. Lege in den <MudLink Href="/settings">Einstellungen</MudLink> fest,
+                    auf welche Ordner MediaTaqqer zugreifen darf.
+                </MudAlert>
+            }
             @Body
         </MudContainer>
     </MudMainContent>
@@ -82,19 +90,21 @@
 
     protected override async Task OnInitializedAsync()
     {
-        UndoService.OnHistoryChanged += OnHistoryChanged;
+        UndoService.OnHistoryChanged += Refresh;
+        SettingsService.OnSettingsChanged += Refresh;
         var settings = await SettingsService.GetSettingsAsync();
         _isDarkMode = settings.IsDarkMode;
     }
 
-    private void OnHistoryChanged()
+    private void Refresh()
     {
         InvokeAsync(StateHasChanged);
     }
 
     public void Dispose()
     {
-        UndoService.OnHistoryChanged -= OnHistoryChanged;
+        UndoService.OnHistoryChanged -= Refresh;
+        SettingsService.OnSettingsChanged -= Refresh;
     }
 
     private async Task UndoAsync()

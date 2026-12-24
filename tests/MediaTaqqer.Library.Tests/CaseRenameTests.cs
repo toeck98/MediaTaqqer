@@ -13,7 +13,7 @@ namespace MediaTaqqer.Library.Tests;
 /// </summary>
 public class CaseRenameTests
 {
-    private readonly RenameService _service = new();
+    private readonly RenameService _service = new(TestAccess.Operations);
 
     private static SeriesProfile ShowProfile() => new()
     {
@@ -135,7 +135,7 @@ public class CaseRenameTests
         var jobs = _service.GeneratePreview(EpisodeMatcher.AssignInOrder([ToMediaFile(video)], PilotEpisode()), ShowProfile());
         var result = await _service.ExecuteRenamesAsync(jobs);
 
-        var undo = new UndoService();
+        var undo = new UndoService(TestAccess.Operations);
         undo.RecordOperation("Case-Rename", result.SuccessfulRenames);
         var undoResult = await undo.UndoAsync();
 
@@ -148,11 +148,11 @@ public class CaseRenameTests
     [Fact]
     public void IsCaseOnlyChange_DistinguishesCaseFromRealChanges()
     {
-        Assert.True(FileMoveHelper.IsCaseOnlyChange("/x/show.mkv", "/x/Show.mkv"));
-        Assert.False(FileMoveHelper.IsCaseOnlyChange("/x/show.mkv", "/x/show.mkv"));
-        Assert.False(FileMoveHelper.IsCaseOnlyChange("/x/show.mkv", "/x/other.mkv"));
+        Assert.True(FileOperations.IsCaseOnlyChange("/x/show.mkv", "/x/Show.mkv"));
+        Assert.False(FileOperations.IsCaseOnlyChange("/x/show.mkv", "/x/show.mkv"));
+        Assert.False(FileOperations.IsCaseOnlyChange("/x/show.mkv", "/x/other.mkv"));
         // anderes Verzeichnis ist mehr als eine reine Schreibweisen-Änderung
-        Assert.False(FileMoveHelper.IsCaseOnlyChange("/x/show.mkv", "/y/Show.mkv"));
+        Assert.False(FileOperations.IsCaseOnlyChange("/x/show.mkv", "/y/Show.mkv"));
     }
 
     [Fact]
@@ -162,7 +162,7 @@ public class CaseRenameTests
         var source = temp.CreateFile("movie.mkv", "inhalt");
         var destination = temp.Combine("Movie.mkv");
 
-        FileMoveHelper.MoveFile(source, destination);
+        TestAccess.Operations.MoveFile(source, destination);
 
         Assert.Equal(new[] { "Movie.mkv" }, FileNamesIn(temp.Path));
         Assert.Equal("inhalt", File.ReadAllText(destination));
@@ -177,7 +177,7 @@ public class CaseRenameTests
         var source = temp.CreateFile("movie.mkv", "quelle");
         var blocker = temp.CreateFile("Movie.mkv", "bestehendes-ziel");
 
-        Assert.ThrowsAny<IOException>(() => FileMoveHelper.MoveFile(source, blocker));
+        Assert.ThrowsAny<IOException>(() => TestAccess.Operations.MoveFile(source, blocker));
 
         // Nichts verloren, nichts überschrieben, keine temporäre Datei zurückgelassen
         Assert.Equal(new[] { "Movie.mkv", "movie.mkv" }, FileNamesIn(temp.Path));
@@ -191,7 +191,7 @@ public class CaseRenameTests
         using var temp = new TempDirectory();
         var source = temp.CreateFile("a.mkv");
 
-        FileMoveHelper.MoveFile(source, temp.Combine("b.mkv"));
+        TestAccess.Operations.MoveFile(source, temp.Combine("b.mkv"));
 
         Assert.Equal(new[] { "b.mkv" }, FileNamesIn(temp.Path));
     }

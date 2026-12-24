@@ -8,7 +8,7 @@ namespace MediaTaqqer.Core.Tests;
 /// <summary>Konfigurierbares Jellyfin-Namensmuster (<see cref="SeriesProfile.NamingPattern"/>).</summary>
 public class NamingPatternTests
 {
-    private static readonly RenameService Service = new();
+    private static readonly RenameService Service = new(TestAccess.Operations);
 
     private static RenameJob Preview(string? pattern, Episode episode, Action<SeriesProfile>? configure = null)
     {

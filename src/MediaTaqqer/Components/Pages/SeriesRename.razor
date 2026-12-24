@@ -4,6 +4,7 @@
 @inject RenameService RenameService
 @inject EpisodeScraperService ScraperService
 @inject SettingsService SettingsService
+@inject IFileAccessPolicy Policy
 @inject TMDbService TmdbService
 @inject UndoService UndoService
 @inject IDialogService DialogService
@@ -121,8 +122,8 @@
                     <MudText Typo="Typo.subtitle1" Class="font-weight-bold">
                         1. Dateien auswählen (@_files.Count)
                     </MudText>
-                    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="text-truncate d-block" Style="max-width: 280px;" title="@_selectedFolder">
-                        @(string.IsNullOrEmpty(_selectedFolder) ? "Kein Ordner gewählt" : _selectedFolder)
+                    <MudText Typo="Typo.caption" Color="Color.Secondary" Class="text-truncate d-block" Style="max-width: 280px;" title="@Policy.ToDisplayPath(_selectedFolder)">
+                        @(string.IsNullOrEmpty(_selectedFolder) ? "Kein Ordner gewählt" : Policy.ToDisplayPath(_selectedFolder))
                     </MudText>
                 </CardHeaderContent>
                 <CardHeaderActions>
@@ -535,24 +536,16 @@
         _profile.ReplaceUmlauts = settings.ReplaceUmlauts;
         _profile.NamingPattern = settings.JellyfinNamingPattern;
 
-        if (settings.RecentFolders.Any())
+        if (settings.RecentFolders.FirstOrDefault(Policy.IsAccessibleFolder) is { } recentFolder)
         {
-            _selectedFolder = settings.RecentFolders.First();
+            _selectedFolder = recentFolder;
             await LoadFolderFiles();
         }
     }
 
     private async Task BrowseFolder()
     {
-        var parameters = new DialogParameters<FolderPickerDialog>
-        {
-            { x => x.InitialPath, _selectedFolder }
-        };
-
-        var dialog = await DialogService.ShowAsync<FolderPickerDialog>("Ordner auswählen", parameters);
-        var result = await dialog.Result;
-
-        if (result != null && !result.Canceled && result.Data is string folder)
+        if (await FolderPickerDialog.PickFolderAsync(DialogService, "Ordner auswählen", _selectedFolder) is { } folder)
         {
             _selectedFolder = folder;
             await SettingsService.AddRecentFolderAsync(folder);
@@ -562,7 +555,7 @@
 
     private async Task LoadFolderFiles()
     {
-        if (Directory.Exists(_selectedFolder))
+        if (Policy.IsAccessibleFolder(_selectedFolder))
         {
             var scan = await FileService.ScanDirectoryAsync(_selectedFolder, recursive: false);
             _files = scan.Files;

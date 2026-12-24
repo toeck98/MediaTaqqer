@@ -1,7 +1,7 @@
 @page "/"
 @inject SettingsService SettingsService
+@inject IFileAccessPolicy Policy
 @inject FileService FileService
-@inject IDialogService DialogService
 @inject ISnackbar Snackbar
 
 <PageTitle>Dashboard - MediaTaqqer</PageTitle>
@@ -160,12 +160,10 @@
     <MudCardContent>
         <MudGrid Class="align-center">
             <MudItem xs="12" md="8">
-                <MudTextField @bind-Value="_selectedFolder"
-                              Label="Zu prüfender Ordner"
-                              Variant="Variant.Outlined"
-                              Adornment="Adornment.End"
-                              AdornmentIcon="@Icons.Material.Filled.FolderOpen"
-                              OnAdornmentClick="BrowseFolder" />
+                <FolderField Value="@_selectedFolder"
+                             ValueChanged="OnFolderPicked"
+                             Label="Zu prüfender Ordner"
+                             Margin="Margin.Normal" />
             </MudItem>
             <MudItem xs="6" md="2">
                 <MudCheckBox @bind-Value="_scanRecursive" Label="Unterordner" Color="Color.Primary" />
@@ -263,34 +261,23 @@
         _exifToolOk = SettingsService.IsExifToolInstalled(settings.ExifToolPath);
         _tmdbOk = !string.IsNullOrWhiteSpace(settings.TmdbApiKey);
 
-        if (settings.RecentFolders.Any())
+        if (settings.RecentFolders.FirstOrDefault(Policy.IsAccessibleFolder) is { } recentFolder)
         {
-            _selectedFolder = settings.RecentFolders.First();
+            _selectedFolder = recentFolder;
         }
     }
 
-    private async Task BrowseFolder()
+    private async Task OnFolderPicked(string folder)
     {
-        var parameters = new DialogParameters<FolderPickerDialog>
-        {
-            { x => x.InitialPath, _selectedFolder }
-        };
-
-        var dialog = await DialogService.ShowAsync<FolderPickerDialog>("Ordner auswählen", parameters);
-        var result = await dialog.Result;
-
-        if (result != null && !result.Canceled && result.Data is string folder)
-        {
-            _selectedFolder = folder;
-            await ScanFolder();
-        }
+        _selectedFolder = folder;
+        await ScanFolder();
     }
 
     private async Task ScanFolder()
     {
-        if (string.IsNullOrWhiteSpace(_selectedFolder) || !Directory.Exists(_selectedFolder))
+        if (!Policy.IsAccessibleFolder(_selectedFolder))
         {
-            Snackbar.Add("Bitte einen gültigen Ordner angeben.", Severity.Warning);
+            Snackbar.Add("Bitte einen Ordner aus den Freigaben wählen.", Severity.Warning);
             return;
         }
 

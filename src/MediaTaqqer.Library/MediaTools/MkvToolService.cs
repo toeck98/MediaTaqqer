@@ -1,4 +1,5 @@
 using System.Text.Json;
+using MediaTaqqer.Core.FileSystem;
 using MediaTaqqer.Core.Media;
 using MediaTaqqer.Library.Settings;
 
@@ -10,11 +11,13 @@ public class MkvToolService
 
     private readonly SettingsService _settingsService;
     private readonly IProcessRunner _processRunner;
+    private readonly IFileAccessPolicy _policy;
 
-    public MkvToolService(SettingsService settingsService, IProcessRunner processRunner)
+    public MkvToolService(SettingsService settingsService, IProcessRunner processRunner, IFileAccessPolicy policy)
     {
         _settingsService = settingsService;
         _processRunner = processRunner;
+        _policy = policy;
     }
 
     /// <summary>
@@ -46,6 +49,7 @@ public class MkvToolService
 
     public async Task<MkvFileInfo> GetFileInfoAsync(string filePath, CancellationToken ct = default)
     {
+        _policy.EnsureAllowed(filePath, FileAccessKind.Read);
         if (!File.Exists(filePath))
             throw new FileNotFoundException("Die MKV-Datei wurde nicht gefunden.", filePath);
 
@@ -157,6 +161,7 @@ public class MkvToolService
     {
         var editList = edits.ToList();
         if (!editList.Any()) return;
+        _policy.EnsureAllowed(filePath, FileAccessKind.Write);
 
         var mkvpropeditPath = await GetMkvPropEditPathAsync();
         var arguments = BuildPropEditArguments(filePath, editList);

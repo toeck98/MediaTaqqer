@@ -9,7 +9,14 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 
 ## [Unreleased]
 
+### Wichtig beim Umstieg
+- **Freigaben**: MediaTaqqer greift nur noch auf Ordner zu, die in den Einstellungen freigegeben sind. Ohne Freigabe lassen sich keine Dateien öffnen. Zuletzt benutzte Ordner werden zum Übernehmen vorgeschlagen, im Docker-Image ist `/media` bereits freigegeben.
+
+### Hinzugefügt
+- **Schreibgeschützte Freigaben**: Solche Ordner lassen sich ansehen und prüfen, aber nicht verändern.
+
 ### Geändert
+- **Ordnerauswahl**: Der Dialog beginnt bei den Freigaben statt bei den Laufwerken des Servers, Pfade erscheinen als „Freigabe:/Ordner“. Verknüpfungen, die aus einer Freigabe herausführen, werden abgelehnt.
 - **.NET 11**: App, Docker-Image und CI nutzen .NET 11. Paketversionen stehen zentral in `Directory.Packages.props`, Warnungen gelten als Fehler.
 
 ### Behoben

@@ -50,7 +50,7 @@ public class CancellationTests
     public async Task ExecuteRenamesAsync_WithoutCancellation_RunsAllJobsAndIsNotMarkedCancelled()
     {
         using var temp = new TempDirectory();
-        var service = new RenameService();
+        var service = new RenameService(TestAccess.Operations);
         var jobs = CreateRenameJobs(temp, service);
 
         var result = await service.ExecuteRenamesAsync(jobs);
@@ -64,7 +64,7 @@ public class CancellationTests
     public async Task ExecuteRenamesAsync_AlreadyCancelled_RenamesNothingAndDoesNotThrow()
     {
         using var temp = new TempDirectory();
-        var service = new RenameService();
+        var service = new RenameService(TestAccess.Operations);
         var jobs = CreateRenameJobs(temp, service);
         using var cts = new CancellationTokenSource();
         cts.Cancel();
@@ -81,7 +81,7 @@ public class CancellationTests
     public async Task ExecuteRenamesAsync_CancelledAfterFirstJob_ReturnsPartialResultForUndo()
     {
         using var temp = new TempDirectory();
-        var service = new RenameService();
+        var service = new RenameService(TestAccess.Operations);
         var jobs = CreateRenameJobs(temp, service);
         using var cts = new CancellationTokenSource();
         var progress = new SyncProgress<int>(_ => cts.Cancel()); // nach dem ersten abgeschlossenen Job
@@ -104,7 +104,7 @@ public class CancellationTests
     public async Task ExecuteRenamesAsync_ReportsProgressAfterEveryJob()
     {
         using var temp = new TempDirectory();
-        var service = new RenameService();
+        var service = new RenameService(TestAccess.Operations);
         var jobs = CreateRenameJobs(temp, service);
         var reported = new List<int>();
 
@@ -135,7 +135,7 @@ public class CancellationTests
         using var temp = new TempDirectory();
         var destination = temp.Combine("ziel");
         var plan = CreatePackPlan(temp, destination);
-        var service = new FolderPackerService(new FileService());
+        var service = new FolderPackerService(TestAccess.Operations, TestAccess.Everything);
         using var cts = new CancellationTokenSource();
         cts.Cancel();
 
@@ -153,7 +153,7 @@ public class CancellationTests
         using var temp = new TempDirectory();
         var destination = temp.Combine("ziel");
         var plan = CreatePackPlan(temp, destination);
-        var service = new FolderPackerService(new FileService());
+        var service = new FolderPackerService(TestAccess.Operations, TestAccess.Everything);
         using var cts = new CancellationTokenSource();
         var progress = new SyncProgress<int>(_ => cts.Cancel());
 
@@ -172,7 +172,7 @@ public class CancellationTests
         using var temp = new TempDirectory();
         var destination = temp.Combine("ziel");
         var plan = CreatePackPlan(temp, destination);
-        var service = new FolderPackerService(new FileService());
+        var service = new FolderPackerService(TestAccess.Operations, TestAccess.Everything);
 
         var result = await service.ExecutePackingAsync(plan, deleteEmptySourceFolders: false);
 

@@ -16,8 +16,8 @@ public sealed class MkvComplianceServiceTests : IDisposable
     public MkvComplianceServiceTests()
     {
         var settings = new SettingsService(_settingsDir.Combine("settings.json"));
-        var mkvTool = new MkvToolService(settings, _runner);
-        var fileService = new FileService();
+        var mkvTool = new MkvToolService(settings, _runner, TestAccess.Everything);
+        var fileService = new FileService(TestAccess.Everything);
         _compliance = new MkvComplianceService(mkvTool, fileService);
     }
 

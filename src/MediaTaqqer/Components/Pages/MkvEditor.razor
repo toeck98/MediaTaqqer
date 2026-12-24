@@ -2,7 +2,7 @@
 @inject MkvToolService MkvTool
 @inject FileService FileService
 @inject SettingsService SettingsService
-@inject IDialogService DialogService
+@inject IFileAccessPolicy Policy
 @inject ISnackbar Snackbar
 
 <PageTitle>MKV-Editor - MediaTaqqer</PageTitle>
@@ -20,13 +20,9 @@
     <MudCardContent>
         <MudGrid Class="align-center">
             <MudItem xs="12" md="5">
-                <MudTextField @bind-Value="_selectedFolder"
-                              Label="Ordner mit MKV-Dateien"
-                              Variant="Variant.Outlined"
-                              Margin="Margin.Dense"
-                              Adornment="Adornment.End"
-                              AdornmentIcon="@Icons.Material.Filled.FolderOpen"
-                              OnAdornmentClick="BrowseFolder" />
+                <FolderField Value="@_selectedFolder"
+                             ValueChanged="OnFolderPicked"
+                             Label="Ordner mit MKV-Dateien" />
             </MudItem>
             <MudItem xs="12" md="7">
                 <MudSelect T="MediaFile"
@@ -206,34 +202,23 @@ else if (!_mkvFiles.Any() && !string.IsNullOrEmpty(_selectedFolder))
     protected override async Task OnInitializedAsync()
     {
         var settings = await SettingsService.GetSettingsAsync();
-        if (settings.RecentFolders.Any())
+        if (settings.RecentFolders.FirstOrDefault(Policy.IsAccessibleFolder) is { } recentFolder)
         {
-            _selectedFolder = settings.RecentFolders.First();
+            _selectedFolder = recentFolder;
             await LoadFolderMkvs();
         }
     }
 
-    private async Task BrowseFolder()
+    private async Task OnFolderPicked(string folder)
     {
-        var parameters = new DialogParameters<FolderPickerDialog>
-        {
-            { x => x.InitialPath, _selectedFolder }
-        };
-
-        var dialog = await DialogService.ShowAsync<FolderPickerDialog>("Ordner auswählen", parameters);
-        var result = await dialog.Result;
-
-        if (result != null && !result.Canceled && result.Data is string folder)
-        {
-            _selectedFolder = folder;
-            await SettingsService.AddRecentFolderAsync(folder);
-            await LoadFolderMkvs();
-        }
+        _selectedFolder = folder;
+        await SettingsService.AddRecentFolderAsync(folder);
+        await LoadFolderMkvs();
     }
 
     private async Task LoadFolderMkvs()
     {
-        if (Directory.Exists(_selectedFolder))
+        if (Policy.IsAccessibleFolder(_selectedFolder))
         {
             var scan = await FileService.ScanDirectoryAsync(_selectedFolder, recursive: false, [".mkv"]);
             _mkvFiles = scan.Files;

@@ -13,7 +13,7 @@ public class CompliancePresetTests
     private static MkvComplianceService CreateService(TempDirectory temp)
     {
         var settings = new SettingsService(temp.Combine("settings.json"));
-        return new MkvComplianceService(new MkvToolService(settings, new FakeProcessRunner()), new FileService());
+        return new MkvComplianceService(new MkvToolService(settings, new FakeProcessRunner(), TestAccess.Everything), new FileService(TestAccess.Everything));
     }
 
     private static CompliancePreset CustomPreset() => new()
