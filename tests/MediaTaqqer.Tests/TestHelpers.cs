@@ -9,6 +9,9 @@ public sealed class FakeProcessRunner : IProcessRunner
 {
     public List<(string FileName, IReadOnlyList<string> Arguments)> Calls { get; } = [];
 
+    /// <summary>Das Abbruch-Token jedes Aufrufs.</summary>
+    public List<CancellationToken> Tokens { get; } = [];
+
     /// <summary>Bestimmt das Ergebnis je Aufruf. Standard: Exitcode 0, keine Ausgabe.</summary>
     public Func<string, IReadOnlyList<string>, ProcessResult> Handler { get; set; } =
         (_, _) => new ProcessResult(0, string.Empty, string.Empty);
@@ -21,6 +24,7 @@ public sealed class FakeProcessRunner : IProcessRunner
     {
         var copy = arguments.ToList();
         Calls.Add((fileName, copy));
+        Tokens.Add(ct);
         return Task.FromResult(Handler(fileName, copy));
     }
 }

@@ -10,10 +10,14 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 ## [Unreleased]
 
 ### Hinzugefügt
+- **Compliance-Check abbrechen**: Scan und Auto-Fix lassen sich abbrechen. Die gerade bearbeitete Datei wird dabei immer fertig geschrieben.
 - **TMDb-Key prüfen**: Die Einstellungen testen den eingetragenen API-Key auf Knopfdruck.
 - **Lizenz**: MediaTaqqer steht jetzt unter der MIT-Lizenz.
 
 ### Behoben
+- **Compliance-Check, Standardspuren**: Sind mehrere Audio- oder Untertitelspuren zugleich Standard, wird das jetzt erkannt und auf eine Spur korrigiert. Kommentarspuren werden dabei nicht mehr zum Standard.
+- **Compliance-Check, externe Untertitel**: Untertiteldateien neben dem Video (z. B. `Film.de.forced.srt`) zählen mit und lösen keine falsche Meldung mehr aus.
+- **Compliance-Check, Sprachen**: Alle Schreibweisen nach ISO 639 (`fr`/`fra`/`fre`, `de-AT` …) werden als dieselbe Sprache erkannt, nicht mehr nur Deutsch und Englisch.
 - **TMDb-Fehler sind sichtbar**: Ein abgelehnter API-Key, ein erreichtes Anfragelimit oder eine fehlende Verbindung sahen bisher aus wie „keine Treffer“. Der Dialog nennt jetzt den Grund.
 - **Ordner einlesen**: Ein gesperrter Unterordner oder eine defekte Verknüpfung beendete den Scan stillschweigend. Jetzt wird der Rest gelesen und das Übersprungene angezeigt, auch im Compliance-Check und im Ordnerdialog.
 - **Einstellungspfad unter Linux**: Fehlt `~/.config` (frische Benutzer, Container, CI-Runner), wurde der Pfad relativ zum Arbeitsverzeichnis gebildet und die App brach mit `IOException` ab. Einstellungen und Presets nutzen jetzt immer einen absoluten Pfad (`AppDataPaths`).

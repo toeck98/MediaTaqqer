@@ -9,6 +9,9 @@ public class BatchResult
     public int SuccessCount { get; set; }
     public List<(string File, string Error)> Errors { get; set; } = [];
 
+    /// <summary>Der Lauf wurde abgebrochen; bereits bearbeitete Dateien bleiben geändert.</summary>
+    public bool WasCancelled { get; set; }
+
     public bool HasErrors => Errors.Count > 0;
 
     /// <summary>Kurze, für Snackbars geeignete Zusammenfassung der Fehler (maximal drei Dateien).</summary>
