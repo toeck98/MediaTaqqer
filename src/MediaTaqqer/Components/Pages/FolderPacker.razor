@@ -120,8 +120,8 @@
                                  DialogTitle="Zielordner wählen"
                                  Class="mb-3" />
 
-                    <MudCheckBox @bind-Value="_moveNonVideosToTrash"
-                                 Label="Nicht-Video-Dateien in Unterordner 'trash/' auslagern"
+                    <MudCheckBox @bind-Value="_discardOtherFiles"
+                                 Label="Übrige Dateien in den Papierkorb (Untertitel und NFO bleiben)"
                                  Color="Color.Primary"
                                  Dense="true" />
                     <MudCheckBox @bind-Value="_deleteEmptySourceFolders"
@@ -170,12 +170,12 @@
                         }
                         else
                         {
-                            <MudChip T="string" Size="Size.Small" Color="Color.Default" Variant="Variant.Outlined">Trash</MudChip>
+                            <MudChip T="string" Size="Size.Small" Color="Color.Default" Variant="Variant.Outlined">@(context.DestinationPath == null ? "Papierkorb" : "Begleitdatei")</MudChip>
                         }
                     </MudTd>
                     <MudTd Class="text-truncate" Style="max-width: 320px;" title="@Policy.ToDisplayPath(context.SourcePath)">@context.SourceFileName</MudTd>
                     <MudTd Style="text-align: center;"><MudIcon Icon="@Icons.Material.Filled.ArrowForward" Size="Size.Small" Color="Color.Secondary" /></MudTd>
-                    <MudTd Class="text-truncate font-weight-bold" Style="max-width: 380px;" title="@Policy.ToDisplayPath(context.DestinationPath)">@Policy.ToDisplayPath(context.DestinationPath)</MudTd>
+                    <MudTd Class="text-truncate font-weight-bold" Style="max-width: 380px;" title="@DescribeTarget(context)">@DescribeTarget(context)</MudTd>
                     <MudTd>@context.FormattedSize</MudTd>
                 </RowTemplate>
             </MudTable>
@@ -245,7 +245,7 @@
                     </MudTd>
                     <MudTd Class="text-truncate" Style="max-width: 320px;" title="@Policy.ToDisplayPath(context.SourcePath)">@context.SourceFileName</MudTd>
                     <MudTd Style="text-align: center;"><MudIcon Icon="@Icons.Material.Filled.ArrowForward" Size="Size.Small" Color="Color.Secondary" /></MudTd>
-                    <MudTd Class="text-truncate font-weight-bold" Style="max-width: 380px;" title="@Policy.ToDisplayPath(context.DestinationPath)">@Policy.ToDisplayPath(context.DestinationPath)</MudTd>
+                    <MudTd Class="text-truncate font-weight-bold" Style="max-width: 380px;" title="@DescribeTarget(context)">@DescribeTarget(context)</MudTd>
                     <MudTd>@context.FormattedSize</MudTd>
                 </RowTemplate>
             </MudTable>
@@ -268,7 +268,7 @@
     // Modus 1: Staffelordner packen
     private List<string> _sourceFolders = [];
     private string _destinationFolder = string.Empty;
-    private bool _moveNonVideosToTrash = true;
+    private bool _discardOtherFiles = true;
     private bool _deleteEmptySourceFolders = true;
     private List<PackerPlanItem> _consolidationPlan = [];
 
@@ -322,6 +322,8 @@
             }
         }
     }
+
+    private string DescribeTarget(PackerPlanItem item) => item.DestinationPath == null ? "Papierkorb" : Policy.ToDisplayPath(item.DestinationPath);
 
     /// <summary>Schlägt den Ordner über dem ersten Quellordner als Ziel vor, sofern er in einer Freigabe liegt.</summary>
     private void SuggestDestinationFolder()
@@ -419,7 +421,7 @@
     private void PlanConsolidation()
     {
         var planErrors = new List<string>();
-        _consolidationPlan = PackerService.PlanConsolidation(_sourceFolders, _destinationFolder, _moveNonVideosToTrash, planErrors);
+        _consolidationPlan = PackerService.PlanConsolidation(_sourceFolders, _destinationFolder, _discardOtherFiles, planErrors);
         if (planErrors.Any())
         {
             Snackbar.Add($"{planErrors.Count} Ordner konnten nicht gelesen werden: {string.Join(" | ", planErrors.Take(3))}", Severity.Warning);

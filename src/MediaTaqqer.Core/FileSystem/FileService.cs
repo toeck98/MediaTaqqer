@@ -52,7 +52,7 @@ public class FileService(IFileAccessPolicy policy)
 
                 if (recursive)
                 {
-                    foreach (var subdirectory in directory.EnumerateDirectories())
+                    foreach (var subdirectory in directory.EnumerateDirectories().Where(d => !RecycleBin.IsRecycleBin(d.FullName)))
                     {
                         pending.Push(subdirectory);
                     }
@@ -179,6 +179,7 @@ public class FileService(IFileAccessPolicy policy)
     {
         policy.EnsureAllowed(currentPath, FileAccessKind.Read);
         return Directory.GetDirectories(currentPath)
+            .Where(d => !RecycleBin.IsRecycleBin(d))
             .OrderBy(d => d, StringComparer.OrdinalIgnoreCase)
             .ToList();
     }

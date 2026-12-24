@@ -1,0 +1,98 @@
+@inject RecycleBin RecycleBin
+@inject JobService Jobs
+@inject IDialogService DialogService
+
+<MudCard Elevation="2">
+    <MudCardHeader>
+        <CardHeaderAvatar>
+            <MudAvatar Color="Color.Dark">
+                <MudIcon Icon="@Icons.Material.Filled.DeleteOutline" />
+            </MudAvatar>
+        </CardHeaderAvatar>
+        <CardHeaderContent>
+            <MudText Typo="Typo.h6">Papierkorb</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">Entferntes bleibt erst einmal in der jeweiligen Freigabe liegen</MudText>
+        </CardHeaderContent>
+    </MudCardHeader>
+    <MudCardContent>
+        <MudStack Spacing="3">
+            <MudNumericField T="int"
+                             Value="Settings.RecycleBinRetentionDays"
+                             ValueChanged="@(days => Settings.RecycleBinRetentionDays = days)"
+                             Label="Aufbewahrung in Tagen"
+                             HelperText="Danach wird endgültig gelöscht. 0 = nie automatisch löschen."
+                             Min="0"
+                             Max="3650"
+                             Variant="Variant.Outlined" />
+            @if (_contents == null)
+            {
+                <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+            }
+            else if (_contents.Count == 0)
+            {
+                <MudText Typo="Typo.body2" Color="Color.Secondary">Der Papierkorb ist leer.</MudText>
+            }
+            else
+            {
+                <div>
+                    @foreach (var content in _contents)
+                    {
+                        <MudText Typo="Typo.body2">
+                            @content.Root.Name: @content.FileCount @(content.FileCount == 1 ? "Datei" : "Dateien"), @FileSizeText.Format(content.Bytes)
+                        </MudText>
+                    }
+                </div>
+                <div>
+                    <MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.DeleteForever" Disabled="_isEmptying" OnClick="EmptyAsync">
+                        Papierkorb leeren
+                    </MudButton>
+                </div>
+            }
+        </MudStack>
+    </MudCardContent>
+</MudCard>
+
+@code {
+    /// <summary>Wird direkt bearbeitet und mit den übrigen Einstellungen gespeichert.</summary>
+    [Parameter, EditorRequired] public AppSettings Settings { get; set; } = null!;
+
+    private List<RecycleBinContent>? _contents;
+    private bool _isEmptying;
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            _contents = await Task.Run(RecycleBin.GetContents);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _contents = [];
+        }
+    }
+
+    private async Task EmptyAsync()
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Papierkorb leeren?",
+            $"Alle Dateien im Papierkorb ({FileSizeText.Format(_contents!.Sum(c => c.Bytes))}) werden endgültig gelöscht. Das lässt sich nicht zurücknehmen.",
+            yesText: "Endgültig löschen",
+            cancelText: "Abbrechen");
+        if (confirmed != true) return;
+
+        _isEmptying = true;
+        try
+        {
+            var job = Jobs.Enqueue(new JobRequest("recycle-bin", "Papierkorb leeren", JobLane.Background,
+                (_, _) => Task.FromResult(new JobOutcome($"{RecycleBin.Empty()} Dateien endgültig gelöscht"))));
+            await job.Completion;
+            await LoadAsync();
+        }
+        finally
+        {
+            _isEmptying = false;
+        }
+    }
+}

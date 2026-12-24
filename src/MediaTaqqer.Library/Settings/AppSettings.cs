@@ -19,6 +19,9 @@ public class AppSettings
     /// <summary>Ordner, auf die MediaTaqqer zugreifen darf. <c>null</c> heißt: noch nie eingerichtet.</summary>
     public List<FileRootSettings>? Roots { get; set; }
 
+    /// <summary>So viele Tage bleiben Dateien im Papierkorb, 0 heißt für immer.</summary>
+    public int RecycleBinRetentionDays { get; set; } = 30;
+
     /// <summary>
     /// Erzeugt eine unabhängige Kopie (inkl. eigener Listen), damit Änderungen an der
     /// Kopie - z. B. in einem noch nicht gespeicherten Einstellungsformular - die globalen Einstellungen nicht berühren.

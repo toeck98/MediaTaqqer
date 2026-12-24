@@ -7,7 +7,7 @@ namespace MediaTaqqer.Core.Tests;
 
 public class FolderPackerServiceTests
 {
-    private readonly FolderPackerService _service = new(TestAccess.Operations, TestAccess.Everything);
+    private readonly FolderPackerService _service = TestAccess.PackerFor();
 
     [Fact]
     public void PlanMoviePacking_CreatesIndividualMovieFoldersWithSidecars()
@@ -46,7 +46,7 @@ public class FolderPackerServiceTests
     }
 
     [Fact]
-    public void PlanConsolidation_FlattensEpisodesAndMovesTrashCorrectly()
+    public void PlanConsolidation_FlattensEpisodesAndDiscardsTheRest()
     {
         var tempRoot = Path.Combine(Path.GetTempPath(), "MediaTaqqer_Test_" + Guid.NewGuid().ToString("N"));
         var destFolder = Path.Combine(tempRoot, "Staffel 01");
@@ -69,7 +69,7 @@ public class FolderPackerServiceTests
 
             var sourceFolders = new List<string> { ep1Folder, ep2Folder };
 
-            var plan = _service.PlanConsolidation(sourceFolders, destFolder, moveNonVideosToTrash: true);
+            var plan = _service.PlanConsolidation(sourceFolders, destFolder, discardOtherFiles: true);
 
             Assert.Equal(3, plan.Count);
 
@@ -83,8 +83,8 @@ public class FolderPackerServiceTests
             Assert.Contains(videos, v => v.DestinationPath == Path.Combine(destFolder, "Show.S01E01.mkv"));
             Assert.Contains(videos, v => v.DestinationPath == Path.Combine(destFolder, "Show.S01E02.mp4"));
 
-            // Sonstige Nicht-Videos sollen in destFolder/trash landen
-            Assert.Equal(Path.Combine(destFolder, "trash", "release.txt"), nonVideos[0].DestinationPath);
+            // Alles Übrige kommt in den Papierkorb
+            Assert.Equal(("release.txt", null), (nonVideos[0].SourceFileName, nonVideos[0].DestinationPath));
         }
         finally
         {
@@ -96,7 +96,7 @@ public class FolderPackerServiceTests
     }
 
     [Fact]
-    public void PlanConsolidation_WhenMoveNonVideosToTrashIsFalse_IgnoresNonVideos()
+    public void PlanConsolidation_WhenDiscardOtherFilesIsFalse_IgnoresNonVideos()
     {
         var tempRoot = Path.Combine(Path.GetTempPath(), "MediaTaqqer_Test_" + Guid.NewGuid().ToString("N"));
         var destFolder = Path.Combine(tempRoot, "Staffel 01");
@@ -113,7 +113,7 @@ public class FolderPackerServiceTests
             File.WriteAllText(ep1Video, "video");
             File.WriteAllText(ep1Nfo, "nfo");
 
-            var plan = _service.PlanConsolidation([ep1Folder], destFolder, moveNonVideosToTrash: false);
+            var plan = _service.PlanConsolidation([ep1Folder], destFolder, discardOtherFiles: false);
 
             Assert.Single(plan);
             Assert.True(plan[0].IsVideo);
@@ -136,7 +136,7 @@ public class FolderPackerServiceTests
     }
 
     [Fact]
-    public void PlanConsolidation_SubtitlesAndNfo_AreNeverMovedToTrash()
+    public void PlanConsolidation_SubtitlesAndNfo_AreNeverDiscarded()
     {
         using var temp = new TempDirectory();
         var dest = temp.Combine("Staffel 01");
@@ -153,16 +153,12 @@ public class FolderPackerServiceTests
         temp.CreateFile("Ep01_Release/Subs/German.ass");
         temp.CreateFile("Ep01_Release/Subs/forced.sup");
         temp.CreateFile("Ep01_Release/Subs/web.vtt");
-        // Echter Müll -> trash
+        // Echter Müll -> Papierkorb
         temp.CreateFile("Ep01_Release/sample.txt");
 
-        var plan = _service.PlanConsolidation([src], dest, moveNonVideosToTrash: true);
+        var plan = _service.PlanConsolidation([src], dest, discardOtherFiles: true);
 
-        // Nichts Geschütztes darf im trash-Ordner landen
-        var trashRoot = Path.Combine(dest, "trash");
-        Assert.DoesNotContain(plan, p =>
-            p.DestinationPath.StartsWith(trashRoot, StringComparison.OrdinalIgnoreCase) &&
-            SidecarMatcher.IsProtectedFile(p.SourceFileName));
+        Assert.DoesNotContain(plan, p => p.DestinationPath == null && SidecarMatcher.IsProtectedFile(p.SourceFileName));
 
         var planned = plan.Select(p => p.SourceFileName).OrderBy(n => n, StringComparer.Ordinal).ToArray();
         Assert.Equal(
@@ -171,8 +167,7 @@ public class FolderPackerServiceTests
 
         Assert.Equal(Path.Combine(dest, "Show.S01E01.ger.forced.srt"),
             plan.Single(p => p.SourceFileName == "Show.S01E01.ger.forced.srt").DestinationPath);
-        Assert.Equal(Path.Combine(dest, "trash", "sample.txt"),
-            plan.Single(p => p.SourceFileName == "sample.txt").DestinationPath);
+        Assert.Null(plan.Single(p => p.SourceFileName == "sample.txt").DestinationPath);
     }
 
     [Fact]
@@ -187,7 +182,7 @@ public class FolderPackerServiceTests
         temp.CreateFile("Staffel 01/Ep01_Release/Show.S01E01.mkv"); // soll eingeplant werden
 
         // Quellordner enthält das Ziel (z. B. Staffelordner selbst als Quelle gewählt)
-        var plan = _service.PlanConsolidation([dest], dest, moveNonVideosToTrash: true);
+        var plan = _service.PlanConsolidation([dest], dest, discardOtherFiles: true);
 
         var item = Assert.Single(plan);
         Assert.Equal("Show.S01E01.mkv", item.SourceFileName);
@@ -207,16 +202,16 @@ public class FolderPackerServiceTests
         temp.CreateFile("Ep01_Release/Subs/English.srt");
         temp.CreateFile("Ep01_Release/sample.txt");
 
-        var plan = _service.PlanConsolidation([src], dest, moveNonVideosToTrash: true);
-        var result = await _service.ExecutePackingAsync(plan, deleteEmptySourceFolders: true);
+        var service = TestAccess.PackerFor(temp.Path);
+        var plan = service.PlanConsolidation([src], dest, discardOtherFiles: true);
+        var result = await service.ExecutePackingAsync(plan, deleteEmptySourceFolders: true);
 
         Assert.Empty(result.Errors);
         Assert.True(File.Exists(Path.Combine(dest, "Show.S01E01.mkv")));
         Assert.True(File.Exists(Path.Combine(dest, "Show.S01E01.ger.srt")));
-        Assert.True(File.Exists(Path.Combine(dest, "trash", "sample.txt")));
+        Assert.Single(Directory.GetFiles(temp.Combine(RecycleBin.FolderName), "sample.txt", SearchOption.AllDirectories));
         // Untertitel ohne Video-Bezug: unangetastet, Quellordner wird deshalb nicht gelöscht
         Assert.True(File.Exists(Path.Combine(src, "Subs", "English.srt")));
-        Assert.False(Directory.Exists(Path.Combine(dest, "trash", "Subs")));
     }
 
     [Fact]
