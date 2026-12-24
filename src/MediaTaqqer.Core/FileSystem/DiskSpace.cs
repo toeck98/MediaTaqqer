@@ -34,6 +34,13 @@ public class DiskSpace
         return null;
     }
 
+    /// <summary>Liegen beide Pfade auf demselben Laufwerk bzw. unter demselben Einhängepunkt? Nur dort ist Verschieben ein Umbenennen.</summary>
+    public bool IsSameVolume(string first, string second)
+    {
+        var mounts = GetMounts();
+        return string.Equals(FindMount(mounts, first), FindMount(mounts, second), PathText.Comparison);
+    }
+
     /// <summary>Freier Platz am angegebenen Ort, <c>null</c>, wenn er sich nicht ermitteln lässt (z. B. manche Netzlaufwerke).</summary>
     public virtual long? GetFreeBytes(string path)
     {

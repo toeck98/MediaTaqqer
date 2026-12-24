@@ -7,7 +7,8 @@ namespace MediaTaqqer.Core.Import;
 
 /// <param name="Path"><c>null</c>, wenn es noch keinen Ordner gibt.</param>
 /// <param name="Issue">Grund zur Nachfrage, z. B. zwei passende Ordner.</param>
-public sealed record FolderMatch(string? Path, ImportIssue? Issue = null);
+/// <param name="Alternatives">Alle passenden Ordner, wenn es mehrere sind.</param>
+public sealed record FolderMatch(string? Path, ImportIssue? Issue = null, IReadOnlyList<string>? Alternatives = null);
 
 /// <summary>
 /// Die Titelordner einer Film- oder Serienbibliothek. Findet zu einem Titel den vorhandenen Ordner, auch wenn er anders
@@ -60,15 +61,13 @@ public sealed partial class LibraryIndex
         return Choose(_folders.Where(f => HasSameNfo(title, f) == true).ToList(), null);
     }
 
-    /// <summary>Merkt einen Ordner vor, den dieser Durchlauf anlegen wird.</summary>
-    public void Add(string path) => _folders.Add(new Folder(path, ReleaseNameParser.Parse(Path.GetFileName(path))));
-
     private static FolderMatch Choose(List<Folder> folders, ImportIssue? issue) => folders.Count switch
     {
         0 => new FolderMatch(null),
         1 => new FolderMatch(folders[0].Path, issue),
         _ => new FolderMatch(folders[0].Path, new ImportIssue(ImportLevel.Check,
-            $"Mehrere Ordner passen: {string.Join(", ", folders.Select(f => $"„{Path.GetFileName(f.Path)}“"))}. Vorgeschlagen ist der erste."))
+            $"Mehrere Ordner passen: {string.Join(", ", folders.Select(f => $"„{Path.GetFileName(f.Path)}“"))}. Vorgeschlagen ist der erste."),
+            folders.Select(f => f.Path).ToList())
     };
 
     private static bool? HasSameNfo(TitleInfo title, Folder folder) =>

@@ -32,7 +32,7 @@ internal sealed class HistoryFixture : IDisposable
     private (AppDatabase, OperationHistory) Open()
     {
         var database = new AppDatabase(_temp.Combine("daten", AppDatabase.FileName));
-        var history = new OperationHistory(database, TestAccess.Operations, MkvTool);
+        var history = new OperationHistory(database, TestAccess.Operations, TestAccess.RecycleBinIn(_temp.Path), MkvTool);
         history.Initialize();
         return (database, history);
     }
