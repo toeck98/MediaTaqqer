@@ -34,6 +34,8 @@ builder.Services.AddHttpClient(EpisodeScraperService.HttpClientName, client =>
     {
         AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
     });
+// Ohne die üblichen Protokolleinträge, denn die Adressen enthalten den API-Key
+builder.Services.AddHttpClient(TMDbService.HttpClientName).RemoveAllLoggers();
 builder.Services.AddAccessControl(AppDataPaths.GetBaseDirectory());
 builder.Services.AddSingleton<SettingsService>();
 builder.Services.AddSingleton<FileAccessPolicy>();
@@ -44,6 +46,8 @@ builder.Services.AddSingleton<FileService>();
 builder.Services.AddSingleton<DiskSpace>();
 builder.Services.AddSingleton<RecycleBin>();
 builder.Services.AddHostedService<MaintenanceService>();
+builder.Services.AddSingleton(services => new OnlineCache(
+    Path.Combine(AppDataPaths.GetBaseDirectory(), OnlineCache.FileName), services.GetRequiredService<ILogger<OnlineCache>>()));
 builder.Services.AddSingleton<EpisodeScraperService>();
 builder.Services.AddSingleton<RenameService>();
 builder.Services.AddSingleton<IProcessRunner, ProcessRunner>();

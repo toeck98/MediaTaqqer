@@ -13,10 +13,14 @@ public class EpisodeScraperService
     /// </summary>
     public const string HttpClientName = "wunschliste";
 
-    private readonly IHttpClientFactory _httpClientFactory;
+    private static readonly TimeSpan CacheLifetime = TimeSpan.FromDays(1);
 
-    public EpisodeScraperService(IHttpClientFactory httpClientFactory)
+    private readonly IHttpClientFactory _httpClientFactory;
+    private readonly OnlineCache? _cache;
+
+    public EpisodeScraperService(IHttpClientFactory httpClientFactory, OnlineCache? cache = null)
     {
+        _cache = cache;
         _httpClientFactory = httpClientFactory;
     }
 
@@ -30,8 +34,14 @@ public class EpisodeScraperService
         // Der Client gehört der Factory (gepoolte Handler, DNS-Refresh): nicht selbst disposen/neu erzeugen.
         var client = _httpClientFactory.CreateClient(HttpClientName);
 
+        // Rücksicht auf die Seite: höchstens einmal am Tag dieselbe Liste laden
+        var cacheKey = $"wunschliste:{uri.AbsoluteUri}";
+        if (_cache?.Get(cacheKey) is { } cached) return ParseWunschlisteHtml(cached);
+
         var html = await client.GetStringAsync(uri, ct);
-        return ParseWunschlisteHtml(html);
+        var episodes = ParseWunschlisteHtml(html);
+        if (episodes.Count > 0) _cache?.Set(cacheKey, html, CacheLifetime);
+        return episodes;
     }
 
     public List<Episode> ParseWunschlisteHtml(string html)

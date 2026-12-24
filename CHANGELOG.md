@@ -9,6 +9,13 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 
 ## [Unreleased]
 
+### Hinzugefügt
+- **Zwischenspeicher für Online-Daten**: Antworten von TMDb und wunschliste.de gelten einen Tag. Das spart Anfragen und Wartezeit, in den Einstellungen lässt er sich leeren.
+
+### Geändert
+- **Titelsprache**: Hat eine Folge in der eingestellten Sprache noch keinen Titel („Folge 5“), gilt der Originaltitel.
+- **Anfragelimit von TMDb**: MediaTaqqer wartet kurz und versucht es erneut, statt sofort einen Fehler zu melden.
+
 ## [2.0.0] - 2026-12-24
 
 ### Wichtig beim Umstieg

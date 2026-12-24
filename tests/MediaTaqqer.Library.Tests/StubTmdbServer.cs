@@ -1,57 +1,42 @@
-using System.Net.Sockets;
+using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
+using System.Text.RegularExpressions;
 using MediaTaqqer.Library.Online;
 using MediaTaqqer.Library.Settings;
-using TMDbLib.Client;
 
 namespace MediaTaqqer.Library.Tests;
 
-/// <summary>Lokaler Ersatz für api.themoviedb.org: antwortet auf jede Anfrage gleich, geht also nie ins Internet.</summary>
-public sealed class StubTmdbServer : IDisposable
+/// <summary>Ersatz für api.themoviedb.org: beantwortet alle Anfragen selbst, geht also nie ins Internet.</summary>
+public sealed partial class StubTmdbServer
 {
-    private readonly HttpListener _listener = new();
-    private readonly string _address;
-
     public HttpStatusCode Status { get; set; } = HttpStatusCode.OK;
     public string Body { get; set; } = "{}";
+    public bool IsUnreachable { get; set; }
 
-    public StubTmdbServer()
+    /// <summary>Eigene Antwort je Adresse, z. B. „/3/tv/1?language=de-DE“ (ohne API-Key). Ohne Treffer gilt <see cref="Body"/>.</summary>
+    public Func<string, string?>? BodyFor { get; set; }
+
+    /// <summary>Alle Anfragen in der Reihenfolge ihres Eingangs, ohne API-Key.</summary>
+    public ConcurrentQueue<string> Requests { get; } = [];
+
+    public TMDbService CreateService(SettingsService settings, OnlineCache? cache = null) =>
+        new(settings, new StubHttpClientFactory { Responder = Answer }, cache);
+
+    private HttpResponseMessage Answer(HttpRequestMessage request)
     {
-        _address = $"127.0.0.1:{GetFreePort()}";
-        _listener.Prefixes.Add($"http://{_address}/");
-        _listener.Start();
-        _ = AnswerAsync();
-    }
+        if (IsUnreachable) throw new HttpRequestException("Keine Verbindung");
 
-    public TMDbService CreateService(SettingsService settings) =>
-        new(settings, apiKey => new TMDbClient(apiKey, useSsl: false, baseUrl: _address));
-
-    private async Task AnswerAsync()
-    {
-        try
+        var address = ApiKey().Replace(request.RequestUri!.PathAndQuery, string.Empty);
+        Requests.Enqueue(address);
+        var response = new HttpResponseMessage(Status)
         {
-            while (true)
-            {
-                var context = await _listener.GetContextAsync();
-                context.Response.StatusCode = (int)Status;
-                context.Response.ContentType = "application/json";
-                await context.Response.OutputStream.WriteAsync(Encoding.UTF8.GetBytes(Body));
-                context.Response.Close();
-            }
-        }
-        catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException)
-        {
-            // Server wurde beendet
-        }
+            Content = new StringContent(BodyFor?.Invoke(address) ?? Body, Encoding.UTF8, "application/json")
+        };
+        if (Status == HttpStatusCode.TooManyRequests) response.Headers.RetryAfter = new(TimeSpan.FromMilliseconds(1));
+        return response;
     }
 
-    private static int GetFreePort()
-    {
-        using var probe = new TcpListener(IPAddress.Loopback, 0);
-        probe.Start();
-        return ((IPEndPoint)probe.LocalEndpoint).Port;
-    }
-
-    public void Dispose() => _listener.Close();
+    [GeneratedRegex("&?api_key=[^&]*")]
+    private static partial Regex ApiKey();
 }

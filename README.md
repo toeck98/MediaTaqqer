@@ -29,7 +29,7 @@ Die Anwendung ersetzt und modernisiert den ursprünglichen WinForms-Dateimanager
 - **Plattform**: .NET 11 (Blazor Server mit Interactive Server Rendering)
 - **UI-Komponenten**: [MudBlazor](https://mudblazor.com)
 - **Externe Tools**: MKVToolNix CLI (`mkvpropedit`, `mkvmerge`, `mkvinfo`), ExifTool
-- **APIs & Bibliotheken**: TMDbLib, HtmlAgilityPack, TagLibSharp
+- **APIs & Bibliotheken**: TMDb-API, HtmlAgilityPack, TagLibSharp
 
 ---
 

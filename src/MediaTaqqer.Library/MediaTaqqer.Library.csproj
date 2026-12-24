@@ -6,7 +6,6 @@
     <PackageReference Include="Microsoft.Data.Sqlite" />
     <PackageReference Include="Microsoft.Extensions.Http" />
     <PackageReference Include="TagLibSharp" />
-    <PackageReference Include="TMDbLib" />
   </ItemGroup>
 
   <ItemGroup>

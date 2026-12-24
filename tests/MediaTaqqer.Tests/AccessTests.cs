@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.RegularExpressions;
 using MediaTaqqer.Library.Data;
+using MediaTaqqer.Library.Online;
 using MediaTaqqer.Library.Settings;
 using MediaTaqqer.Services.Access;
 using Microsoft.AspNetCore.DataProtection.KeyManagement;
@@ -27,6 +28,7 @@ public sealed partial class AccessTests : IDisposable
             services.AddSingleton(new SettingsService(Path.Combine(directory, "settings.json")));
             // Über eine Factory, damit der Testserver sie beim Beenden schließt. Fertige Objekte gibt er nicht frei.
             services.AddSingleton(_ => new AppDatabase(Path.Combine(directory, AppDatabase.FileName), NullLogger<AppDatabase>.Instance));
+            services.AddSingleton(_ => new OnlineCache(Path.Combine(directory, OnlineCache.FileName)));
             services.AddSingleton(new AccessPassword(Path.Combine(directory, AccessPassword.FileName), NullLogger<AccessPassword>.Instance));
             services.Configure<KeyManagementOptions>(options => options.XmlRepository =
                 new FileSystemXmlRepository(new DirectoryInfo(Path.Combine(directory, "keys")), NullLoggerFactory.Instance));

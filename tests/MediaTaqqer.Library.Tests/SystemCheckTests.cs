@@ -32,7 +32,7 @@ public sealed class SystemCheckTests : IDisposable
         var mkvTools = new MkvToolService(settings, _runner, _policy);
         return new SystemCheck(
             _policy, new FakeDiskSpace(getFree ?? (() => Plenty)), _runner, mkvTools,
-            new MetadataService(settings, mkvTools, _runner, _policy), settings, new TMDbService(settings), _temp.Path)
+            new MetadataService(settings, mkvTools, _runner, _policy), settings, new TMDbService(settings, new StubHttpClientFactory()), _temp.Path)
         {
             FolderTimeout = folderTimeout ?? TimeSpan.FromSeconds(15)
         };
