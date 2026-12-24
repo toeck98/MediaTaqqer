@@ -40,15 +40,23 @@ public static class FileRootGuard
         var path = PathText.Normalize(candidate.Path);
         if (!Directory.Exists(path)) return "Der Ordner ist nicht vorhanden oder nicht erreichbar.";
 
-        // Eine Verknüpfung auf einen gesperrten Ordner darf die Sperre nicht umgehen
-        var realPath = new DirectoryInfo(path).ResolveLinkTarget(returnFinalTarget: true)?.FullName is { } target
-            ? PathText.Normalize(target)
-            : path;
+        // Vor dem Auflösen prüfen: Unter Windows scheitert ResolveLinkTarget an einer Laufwerkswurzel
+        if (IsDriveRoot(path)) return DriveRootProblem;
 
-        if (Path.GetPathRoot(realPath) == realPath || IsWindowsDriveRoot(realPath))
+        // Eine Verknüpfung auf einen gesperrten Ordner darf die Sperre nicht umgehen
+        string realPath;
+        try
         {
-            return "Ein ganzes Laufwerk kann keine Freigabe sein. Bitte einen Unterordner wählen.";
+            realPath = new DirectoryInfo(path).ResolveLinkTarget(returnFinalTarget: true)?.FullName is { } target
+                ? PathText.Normalize(target)
+                : path;
         }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return $"Der Ordner konnte nicht geprüft werden: {ex.Message}";
+        }
+
+        if (IsDriveRoot(realPath)) return DriveRootProblem;
 
         if (IsSystemFolder(realPath)) return "Systemordner können keine Freigabe sein.";
 
@@ -76,8 +84,9 @@ public static class FileRootGuard
         return null;
     }
 
-    private static bool IsWindowsDriveRoot(string path) =>
-        OperatingSystem.IsWindows() && Path.TrimEndingDirectorySeparator(Path.GetPathRoot(path) ?? string.Empty) == path;
+    private const string DriveRootProblem = "Ein ganzes Laufwerk kann keine Freigabe sein. Bitte einen Unterordner wählen.";
+
+    private static bool IsDriveRoot(string path) => Path.GetPathRoot(path) is { } root && (root == path || Path.TrimEndingDirectorySeparator(root) == path);
 
     private static bool IsSystemFolder(string path)
     {
