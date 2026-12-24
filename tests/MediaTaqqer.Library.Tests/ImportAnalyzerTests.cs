@@ -120,4 +120,44 @@ public sealed class ImportAnalyzerTests : IDisposable
         Assert.Equal("Dark (2017) S02E07", Describe(corrected));
         Assert.Equal(ImportLevel.Sure, corrected.Level);
     }
+
+    [Theory]
+    [InlineData("dvd", "Dark S01E01.mkv", "Dark (2017) S01E02")]
+    [InlineData("dvd", "Dark S01E02-E03.mkv", null)] // Folgen aus zwei Staffeln, siehe Zielplan
+    [InlineData("dvd", "Dark S02E01.mkv", "Dark (2017) S01E03")]
+    [InlineData("dvd", "Dark S00E01.mkv", "Dark (2017) S01E10")]
+    [InlineData("absolut", "Dark - 3.mkv", "Dark (2017) S02E05")]
+    [InlineData("absolut", "Dark S01E04.mkv", "Dark (2017) S03E01")]
+    [InlineData("absolut", "Dark - 9.mkv", null)]
+    public async Task OtherEpisodeOrders_AreTranslatedAndRemembered(string order, string name, string? expected)
+    {
+        var item = await AnalyzeSingleAsync(name);
+        await _fixture.Analyzer.ApplyChoiceAsync(item, new ManualChoice(MediaKind.Show, 1, OrderId: order));
+
+        var again = Assert.Single(await AnalyzeAsync());
+        if (expected == null)
+        {
+            Assert.NotEqual(ImportLevel.Sure, again.Level);
+            return;
+        }
+
+        Assert.Equal(expected, Describe(again));
+        Assert.Equal(ImportLevel.Sure, again.Level);
+
+        // Zurück zur Zählung von TMDb
+        await _fixture.Analyzer.ApplyChoiceAsync(item, new ManualChoice(MediaKind.Show, 1));
+        Assert.Null(_fixture.Decisions.FindOrder(1));
+    }
+
+    [Theory]
+    [InlineData("Dark S01E02 Titel 5.mkv", ImportLevel.Check)]
+    [InlineData("Dark S01E02 Titel 2.mkv", ImportLevel.Sure)]
+    [InlineData("Dark S01E02 Unbekannter Name.mkv", ImportLevel.Sure)]
+    public async Task EpisodeTitleInTheName_IsCompared(string name, ImportLevel expected)
+    {
+        var item = await AnalyzeSingleAsync(name);
+
+        Assert.Equal(expected, item.Level);
+        Assert.Equal("Dark (2017) S01E02", Describe(item));
+    }
 }

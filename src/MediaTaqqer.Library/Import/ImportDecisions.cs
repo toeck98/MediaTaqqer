@@ -23,7 +23,8 @@ public sealed class ImportDecisions(AppDatabase database)
               decided_utc TEXT NOT NULL,
               PRIMARY KEY (kind, name_key, year)
             );
-            """)
+            """),
+        new("import", 2, "CREATE TABLE import_episode_orders (show_id INTEGER PRIMARY KEY, order_id TEXT NOT NULL);")
     ];
 
     private readonly Lazy<AppDatabase> _database = new(() =>
@@ -56,5 +57,22 @@ public sealed class ImportDecisions(AppDatabase database)
             """,
             ("$kind", kind.ToString()), ("$key", key), ("$year", name.Year ?? 0), ("$id", tmdbId),
             ("$now", DateTimeOffset.UtcNow.ToString("o", CultureInfo.InvariantCulture)));
+    }
+
+    /// <summary>Zählweise, nach der die Dateien einer Serie benannt sind. <c>null</c> heißt wie bei TMDb.</summary>
+    public string? FindOrder(int showId)
+    {
+        using var connection = _database.Value.OpenConnection();
+        return connection.Scalar<string>("SELECT order_id FROM import_episode_orders WHERE show_id = $show", ("$show", showId));
+    }
+
+    public void RememberOrder(int showId, string? orderId)
+    {
+        using var connection = _database.Value.OpenConnection();
+        connection.Execute(
+            orderId == null
+                ? "DELETE FROM import_episode_orders WHERE show_id = $show"
+                : "INSERT INTO import_episode_orders (show_id, order_id) VALUES ($show, $order) ON CONFLICT (show_id) DO UPDATE SET order_id = excluded.order_id",
+            ("$show", showId), ("$order", orderId));
     }
 }

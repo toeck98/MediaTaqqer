@@ -1,6 +1,6 @@
 # Plan 01 – MediaTaqqer 2: vom Umbenenner zur Medienwerkstatt
 
-> **Status:** Entscheidungen getroffen am 24.12.2026 ([Abschnitt 9](#9-entscheidungen)). M0 (v1.4.0) und M1 (v2.0.0) sind umgesetzt.
+> **Status:** Entscheidungen getroffen am 24.12.2026 ([Abschnitt 9](#9-entscheidungen)). M0 (v1.4.0), M1 (v2.0.0) und M2 (v2.1.0, ohne Paket 2.9) sind umgesetzt.
 > Vorbilder: ComicBäqqer (Architektur, Bedienung) und Sonarr/Radarr/Bazarr (Import, Benennung, Qualitätsregeln). Abschnitt 3.2
 > bis 3.4 beruht auf deren gelesenem Quellcode.
 
@@ -126,9 +126,12 @@ Sonarr, Radarr, Bazarr und Tdarr_Plugins stehen unter GPL-3.0. Daraus kommen **n
 Testdaten**. tinyMediaManager (Apache-2.0) und TRaSH Guides (MIT) erlauben die Übernahme mit Lizenzhinweis; vorgesehen ist sie
 nicht. MediaTaqqer selbst steht künftig unter MIT (E12); GPL-Code darf deshalb auch später nicht hinein.
 
-Nicht geprüft: Verhalten der laufenden Programme (nur Code und Doku gelesen), der nicht öffentliche Code von FileBot und die
-Nutzungsbedingungen von fernsehserien.de. Dessen `robots.txt` sperrte am 24.12.2026 nur GPTBot. Die Bedingungen sind vor Paket 2.9
-zu lesen. Für wunschliste.de und fernsehserien.de gilt: nur auf Knopfdruck, eine Seite je Serie, einen Tag zwischenspeichern.
+Nicht geprüft: Verhalten der laufenden Programme (nur Code und Doku gelesen) und der nicht öffentliche Code von FileBot.
+
+fernsehserien.de: Die `robots.txt` sperrte am 24.12.2026 nur GPTBot. Im [Impressum](https://www.fernsehserien.de/impressum) steht
+aber, der Inhalt sei „nur zum privaten Gebrauch bestimmt“ und „Vervielfältigung jeglicher Art“ nur mit schriftlicher Genehmigung
+gestattet. Paket 2.9 ist deshalb zurückgestellt, bis der Betreiber zustimmt oder der Projektinhaber anders entscheidet. Für
+wunschliste.de bleibt es beim Abruf auf Knopfdruck, einer Seite je Serie und einem Tag Zwischenspeicher.
 
 ## 4. Architektur
 
@@ -257,19 +260,19 @@ Ordner vor; im Container ist `/media` vorbelegt. Daher Version 2.0.0.
 **Abnahme:** Browser während eines Auftrags schließen, neu öffnen: Der Auftrag läuft weiter. Nach einem Neustart lässt sich eine
 Umbenennung vom Vortag zurücknehmen. Pfade außerhalb der Freigaben sind auch über Symlinks nicht erreichbar.
 
-### M2 – Eingang (v2.1.0)
+### M2 – Eingang (v2.1.0) ✅
 
 | Paket | Inhalt | Größe |
 |---|---|---|
 | 2.1 | TMDb-Quelle mit Cache, Begrenzung der Anfragen und klaren Fehlern | M |
 | 2.2 | Neuer Release-Parser: Titel, Jahr, Staffel/Folge, absolute Nummer, Datum, Auflösung, Quelle, HDR, Sprache, Gruppe, Fassung; auch Ordnernamen (G5) | L |
-| 2.3 | Zuordnung mit Sicherheitsstufe und Begründung (4.4), Prüfregeln (4.5), gemerkte Entscheidungen. Spuren und Laufzeit der Eingangsdateien über `mkvmerge -J`; vorab klären, ob andere Formate `ffprobe` brauchen | L |
+| 2.3 | Zuordnung mit Sicherheitsstufe und Begründung (4.4), Prüfregeln (4.5), gemerkte Entscheidungen. Spuren und Laufzeit der Eingangsdateien über `mkvmerge -J`; andere Formate brauchen kein `ffprobe`, die Laufzeit liefert dort TagLib | L |
 | 2.4 | Namensvorlagen für Serien-, Staffel- und Filmordner sowie Dateien; Jellyfin-Vorgaben mit `[tmdbid-…]` und Versionen ` - 1080p` (G6). **Titelsprache einstellbar** (Vorgabe Deutsch), fehlt der Titel in dieser Sprache, gilt immer der Originaltitel | M |
 | 2.5 | Eingangsseite für Serien **und** mehrere Filme (G4); Beispielvideos und Beifang aussortieren | L |
 | 2.6 | Einsortieren: **Verschieben als Vorgabe**, je Eingangsordner umstellbar auf Kopieren oder Hardlink (nur innerhalb derselben Netzwerkfreigabe möglich). Vorhandene Datei: nachfragen, ob überspringen, als Version ablegen oder ersetzen | M |
 | 2.7 | Vorhandene Zielordner wiederfinden, auch ohne `[tmdbid-…]`: über ID im Namen, NFO-Datei oder Titel und Jahr. Neue Folgen landen im bestehenden Ordner, es entsteht kein zweiter | M |
 | 2.8 | Deutsche Muster: „Staffel 1 Folge 3“, `DL`/`ML`, Umlaute und ihre Umschreibungen (`ae`, `ue`), deutsche und Originaltitel gleichwertig suchen | M |
-| 2.9 | fernsehserien.de als zweite deutsche Episodenquelle, Abgleich mit TMDb über Titel und Sendedatum | M |
+| 2.9 | **Zurückgestellt** (siehe 3.5): fernsehserien.de als zweite deutsche Episodenquelle. Umgesetzt ist der Abgleich des Folgentitels im Dateinamen mit TMDb | M |
 | 2.10 | Specials (`Season 00`) und alternative Episodenreihenfolgen (DVD, absolut) je Serie über TMDb-Episodengruppen | M |
 
 Standardvorlagen nach Jellyfin-Dokumentation:

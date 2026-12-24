@@ -30,6 +30,31 @@ public sealed partial class TmdbCatalog
 
     public static string[] Episodes(int count) => Enumerable.Range(1, count).Select(n => $"Titel {n}").ToArray();
 
+    private readonly Dictionary<string, (int ShowId, int Type, (int Order, (int Season, int Number)[] Episodes)[] Groups)> _orders = [];
+
+    /// <param name="type">Art nach TMDb, 2 ist durchlaufend, 3 die DVD-Reihenfolge.</param>
+    public TmdbCatalog AddOrder(string id, int showId, int type, params (int Order, (int Season, int Number)[] Episodes)[] groups)
+    {
+        _orders[id] = (showId, type, groups);
+        return this;
+    }
+
+    private string DescribeOrders(int showId) => JsonSerializer.Serialize(new
+    {
+        results = _orders.Where(o => o.Value.ShowId == showId)
+            .Select(o => new { id = o.Key, name = o.Key, type = o.Value.Type, episode_count = o.Value.Groups.Sum(g => g.Episodes.Length) })
+    });
+
+    private string DescribeOrder(string id) => JsonSerializer.Serialize(new
+    {
+        id, name = id, type = _orders[id].Type,
+        groups = _orders[id].Groups.Select(g => new
+        {
+            order = g.Order,
+            episodes = g.Episodes.Select((e, i) => new { order = i, season_number = e.Season, episode_number = e.Number })
+        })
+    });
+
     [GeneratedRegex(@"^/3/tv/(\d+)/season/(\d+)")]
     private static partial Regex SeasonAddress();
 
@@ -43,6 +68,9 @@ public sealed partial class TmdbCatalog
         if (address.StartsWith("/3/search/tv")) return SearchShows(query["query"]!, query["first_air_date_year"]);
         if (address.StartsWith("/3/search/movie")) return SearchMovies(query["query"]!, query["year"]);
         if (address.StartsWith("/3/find/")) return FindByTvdb(address);
+
+        if (address.StartsWith("/3/tv/episode_group/")) return DescribeOrder(address["/3/tv/episode_group/".Length..].Split('?')[0]);
+        if (address.Contains("/episode_groups")) return DescribeOrders(int.Parse(address.Split('/')[3]));
 
         if (SeasonAddress().Match(address) is { Success: true } season)
         {

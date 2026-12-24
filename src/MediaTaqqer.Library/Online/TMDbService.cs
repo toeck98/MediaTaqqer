@@ -174,6 +174,26 @@ public class TMDbService(SettingsService settingsService, IHttpClientFactory htt
             }).ToList();
     }
 
+    /// <summary>Andere Zählweisen einer Serie, z. B. DVD-Reihenfolge oder durchlaufend.</summary>
+    public async Task<List<TmdbEpisodeOrder>> GetEpisodeOrdersAsync(int tvShowId, CancellationToken ct = default)
+    {
+        const int absolute = 2;
+        var groups = await GetAsync<TmdbPage<TmdbEpisodeGroupResult>>($"tv/{tvShowId}/episode_groups", ct);
+        return (groups.Results ?? []).Select(g => new TmdbEpisodeOrder(g.Id, g.Name ?? g.Id, g.Type == absolute, g.EpisodeCount)).ToList();
+    }
+
+    /// <summary>Alle Folgen einer Zählweise mit ihrer Nummer nach TMDb.</summary>
+    public async Task<List<TmdbOrderedEpisode>> GetOrderedEpisodesAsync(string orderId, CancellationToken ct = default)
+    {
+        var order = await GetAsync<TmdbEpisodeGroupResponse>($"tv/episode_group/{Uri.EscapeDataString(orderId)}", ct);
+
+        // Die Folgen zählen ab 0, die Staffeln tragen ihre Nummer. Jellyfin liest die Gruppen genauso
+        return (order.Groups ?? [])
+            .OrderBy(g => g.Order)
+            .SelectMany(g => (g.Episodes ?? []).OrderBy(e => e.Order).Select(e => new TmdbOrderedEpisode(g.Order, e.Order + 1, e.SeasonNumber, e.EpisodeNumber)))
+            .ToList();
+    }
+
     /// <summary>Sucht zu einer IMDb- oder TVDB-ID, wie sie in NFO-Dateien und Ordnernamen steht.</summary>
     public async Task<TmdbFindResult> FindAsync(ExternalIdSource source, string externalId, CancellationToken ct = default)
     {

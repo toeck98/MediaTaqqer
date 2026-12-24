@@ -22,7 +22,8 @@ public sealed record ImportItem(ImportCandidate Candidate, IReadOnlyList<ImportI
 
 /// <summary>Eine Festlegung von Hand.</summary>
 /// <param name="Season">Bei Filmen <c>null</c>.</param>
-public sealed record ManualChoice(MediaKind Kind, int TmdbId, int? Season = null, IReadOnlyList<int>? Episodes = null);
+/// <param name="OrderId">Zählweise, nach der die Dateien dieser Serie benannt sind. <c>null</c> heißt wie bei TMDb.</param>
+public sealed record ManualChoice(MediaKind Kind, int TmdbId, int? Season = null, IReadOnlyList<int>? Episodes = null, string? OrderId = null);
 
 /// <summary>Liest den Eingangsordner und schlägt für jede Datei Titel und Folge vor. Ändert nichts.</summary>
 public sealed class ImportAnalyzer(
@@ -89,6 +90,7 @@ public sealed class ImportAnalyzer(
         IReadOnlyList<EpisodeInfo> episodes = [];
         if (choice.Kind == MediaKind.Show)
         {
+            decisions.RememberOrder(choice.TmdbId, choice.OrderId);
             if (choice is { Season: { } season, Episodes: { Count: > 0 } numbers })
             {
                 episodes = (await episodeResolver.GetSeasonAsync(choice.TmdbId, season, ct)).Where(e => numbers.Contains(e.Number)).ToList();

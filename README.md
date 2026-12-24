@@ -8,6 +8,7 @@ Die Anwendung ersetzt und modernisiert den ursprünglichen WinForms-Dateimanager
 
 ## 🚀 Kernfunktionen
 
+- **Eingang**: Erkennt neue Filme und Folgen, nennt bei Zweifeln den Grund und sortiert sie nach Bestätigung in die Bibliothek ein.
 - **Serien- & Film-Umbenennung**: Direkte Konvertierung in das offizielle Jellyfin-Format (`S01E01`, Multi-Episodes `S01E01-E02`).
 - **Episodenguides**: Scraping von wunschliste.de, TMDb-API-Anbindung sowie manuelle Listen.
 - **Sidecar-Sync**: Synchrones Mit-Umbenennen externer Untertitel (`.ger.forced.srt`), `.nfo` und Vorschaubilder.
@@ -61,6 +62,9 @@ docker run -d --name mediataqqer -p 8080:8080 \
   -v /pfad/zu/medien:/media \
   ghcr.io/toeck98/mediataqqer:latest
 ```
+
+Eingang und Bibliothek liegen am besten unter derselben Einbindung (hier `/media`). Dann ist Verschieben nur ein Umbenennen, und
+Hardlinks sind möglich. Bei getrennten Einbindungen kopiert MediaTaqqer und entfernt die Quelle erst nach der Prüfung.
 
 Uhrzeiten im Verlauf folgen der Zeitzone des Containers, ohne Angabe ist das UTC. Für deutsche Zeit `-e TZ=Europe/Berlin` ergänzen.
 

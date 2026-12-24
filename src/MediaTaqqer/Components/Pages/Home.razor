@@ -22,6 +22,25 @@
         <MudCard Elevation="3" Class="cursor-pointer mud-hover" Style="height: 100%;">
             <MudCardContent>
                 <MudAvatar Color="Color.Primary" Size="Size.Large" Class="mb-3">
+                    <MudIcon Icon="@Icons.Material.Filled.MoveToInbox" Size="Size.Medium" />
+                </MudAvatar>
+                <MudText Typo="Typo.h6">Eingang</MudText>
+                <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mt-1">
+                    Neue Filme und Folgen erkennen und in die Bibliothek einsortieren.
+                </MudText>
+            </MudCardContent>
+            <MudCardActions>
+                <MudButton Variant="Variant.Text" Color="Color.Primary" Href="/inbox" EndIcon="@Icons.Material.Filled.ArrowForward">
+                    Öffnen
+                </MudButton>
+            </MudCardActions>
+        </MudCard>
+    </MudItem>
+
+    <MudItem xs="12" sm="6" md="3">
+        <MudCard Elevation="3" Class="cursor-pointer mud-hover" Style="height: 100%;">
+            <MudCardContent>
+                <MudAvatar Color="Color.Primary" Size="Size.Large" Class="mb-3">
                     <MudIcon Icon="@Icons.Material.Filled.DriveFileRenameOutline" Size="Size.Medium" />
                 </MudAvatar>
                 <MudText Typo="Typo.h6">Serien & Filme</MudText>
