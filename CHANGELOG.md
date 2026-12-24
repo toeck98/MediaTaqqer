@@ -7,6 +7,13 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 
 ---
 
+## [Unreleased]
+
+### Behoben
+- **Einstellungspfad unter Linux**: Fehlt `~/.config` (frische Benutzer, Container, CI-Runner), wurde der Pfad relativ zum Arbeitsverzeichnis gebildet und die App brach mit `IOException` ab. Einstellungen und Presets nutzen jetzt immer einen absoluten Pfad (`AppDataPaths`).
+- **Docker-Image**: Einstellungen und Presets liegen nun tatsächlich im Volume `/data` (`/data/MediaTaqqer`); das zuvor fehlende `_framework/blazor.web.js` ist wieder enthalten.
+- **Tests**: Unit-Tests greifen nicht mehr auf das echte Benutzerprofil zu; NuGet-Warnung NU1903 (`Microsoft.Extensions.Validation`) behoben.
+
 ## [1.3.0] - 2026-11-12
 
 ### Geändert
