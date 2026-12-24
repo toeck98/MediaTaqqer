@@ -727,6 +727,12 @@ public record CompliancePreset
 
 ---
 
+### Version 2
+
+Der Plan für die weitere Entwicklung ab v1.4.0 steht in [docs/plans/01-version-2.md](docs/plans/01-version-2.md). Phase 6 geht dort in die Meilensteine M1 und M6 auf.
+
+---
+
 ## 8. Vergleich Alt vs. Neu
 
 | Altes Programm | MediaTaqqer (Blazor) |
