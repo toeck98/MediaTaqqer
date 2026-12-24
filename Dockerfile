@@ -9,11 +9,13 @@ COPY src/MediaTaqqer/MediaTaqqer.csproj src/MediaTaqqer/
 RUN dotnet restore src/MediaTaqqer/MediaTaqqer.csproj
 
 COPY src/ src/
+# No --no-restore: the restore above runs without .razor files and therefore misses the Blazor
+# framework assets. Without blazor.web.js the UI is not interactive, so fail the build in that case.
 RUN dotnet publish src/MediaTaqqer/MediaTaqqer.csproj \
     -c Release \
-    --no-restore \
     --self-contained false \
-    -o /app/publish
+    -o /app/publish \
+    && test -f /app/publish/wwwroot/_framework/blazor.web.js
 
 # ---- Runtime stage ----
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
@@ -29,6 +31,8 @@ ENV ASPNETCORE_URLS=http://+:8080
 
 # /data: persistent settings, /media: media library mount point
 RUN mkdir -p /data /media
+# .NET resolves ApplicationData from XDG_CONFIG_HOME: settings and presets end up in /data/MediaTaqqer
+ENV XDG_CONFIG_HOME=/data
 VOLUME ["/data", "/media"]
 
 EXPOSE 8080
