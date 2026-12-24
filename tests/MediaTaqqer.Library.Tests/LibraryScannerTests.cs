@@ -249,6 +249,60 @@ public sealed class LibraryScannerTests : IDisposable
     }
 
     [Fact]
+    public async Task FolderWithDifferentMovies_IsNotOneMovie()
+    {
+        Add("filme/Action/Inception.2010.mkv");
+        Add("filme/Action/Dune.2021.mkv");
+        Add("filme/Die Verurteilten (1994)/Die Verurteilten (1994) - 1080p.mkv");
+        Add("filme/Die Verurteilten (1994)/Die Verurteilten (1994) - Langfassung.mkv");
+        await ScanAsync();
+
+        Assert.Equal(["Die Verurteilten 2", "Dune 1", "Inception 1"], _fixture.Catalog.GetEntries().Select(e => $"{e.Title.Title} {e.Files.Count}").Order());
+    }
+
+    [Fact]
+    public async Task SameMovieInTwoFolders_IsReported()
+    {
+        Add("filme/Inception (2010)/Inception (2010).mkv");
+        Add("filme/Alt/inception.2010.mkv");
+        Add("filme/Dune (2021)/Dune (2021).mkv");
+        await ScanAsync();
+
+        var titles = TitleSummary.CreateAll(_fixture.Catalog.GetEntries(), DateTime.Today);
+
+        Assert.Equal(["Inception", "Inception"], titles.Where(t => t.SameTitle.Count == 1).Select(t => t.Title.Title));
+    }
+
+    [Fact]
+    public async Task Inbox_FindsFoldersAssignedByHand()
+    {
+        Add("serien/Büroserie/Staffel 1/S01E01.mkv");
+        Add("filme/Dune.2021.German.1080p.mkv");
+        await ScanAsync();
+        await _fixture.Scanner.AssignAsync(Get("Büroserie").Title, 4);
+        _fixture.Add("The.Office.2001.S01E02.mkv");
+        _fixture.Add("Dune.2021.2160p.mkv", 155);
+
+        var plan = await _fixture.PlanAsync();
+
+        Assert.Contains(plan, p => p.TitleFolder == _fixture.Temp.Combine("serien", "Büroserie") && !p.IsNewTitleFolder);
+        Assert.Contains(plan, p => p.Issues.Any(i => i.Message.Contains("ohne eigenen Ordner")));
+    }
+
+    [Fact]
+    public async Task Import_UpdatesTheCatalog()
+    {
+        Add("serien/Dark (2017)/Staffel 1/Dark - S01E01.mkv");
+        await ScanAsync();
+        _fixture.Add("Dark.S01E02.mkv");
+        await _fixture.Session.ReadAsync(_fixture.Inbox);
+
+        await _fixture.Session.ExecuteAsync();
+
+        Assert.Equal("Dark (2017) Sure: S01E01 S01E02", Describe(Get("Dark")));
+    }
+
+    [Fact]
     public async Task Duplicates_IgnoreMultiPartMovies()
     {
         Add("filme/Inception (2010)/Inception (2010) - 1080p.mkv");

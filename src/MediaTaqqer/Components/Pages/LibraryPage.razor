@@ -1,0 +1,310 @@
+@page "/library"
+@inherits JobPage
+@inject LibraryCatalog Catalog
+@inject LibraryJobs LibraryJobs
+@inject LibraryScanner Scanner
+@inject SettingsService SettingsService
+@inject IDialogService DialogService
+@inject NavigationManager Navigation
+@inject ISnackbar Snackbar
+
+<PageTitle>Bibliothek - MediaTaqqer</PageTitle>
+
+<MudText Typo="Typo.h5" Class="mb-1">
+    <MudIcon Icon="@Icons.Material.Filled.VideoLibrary" Class="mr-2" />
+    Bibliothek
+</MudText>
+<MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">
+    Deine Filme und Serien, was fehlt und was doppelt ist
+</MudText>
+
+@if (_titles == null)
+{
+    <MudProgressCircular Indeterminate="true" Color="Color.Primary" />
+    return;
+}
+
+@if (!_hasLibraries)
+{
+    <MudAlert Severity="Severity.Info">
+        Es ist noch kein Film- oder Serienordner eingestellt. Das geht in den <MudLink Href="/settings">Einstellungen</MudLink>.
+    </MudAlert>
+    return;
+}
+
+<MudPaper Class="pa-4 mb-4" Elevation="1">
+    <div class="d-flex flex-wrap align-center gap-3">
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh" Disabled="IsBusy" OnClick="@(() => LibraryJobs.Scan())">
+            @(_titles.Count == 0 ? "Einlesen" : "Neu einlesen")
+        </MudButton>
+        @if (_titles.Count > 0)
+        {
+            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                @Count(MediaKind.Movie, "Film", "Filme"), @Count(MediaKind.Show, "Serie", "Serien"), @FileSizeText.Format(_titles.Sum(t => t.SizeBytes))
+            </MudText>
+            <MudSpacer />
+            <MudMenu Icon="@Icons.Material.Filled.MoreVert" aria-label="Weitere Aktionen" Disabled="IsBusy">
+                <MudMenuItem OnClick="RebuildAsync">Verzeichnis neu aufbauen</MudMenuItem>
+            </MudMenu>
+        }
+        else
+        {
+            <MudText Typo="Typo.body2" Color="Color.Secondary">Beim ersten Mal öffnet MediaTaqqer jede Datei einmal, danach nur noch geänderte. An den Dateien ändert sich nichts.</MudText>
+        }
+    </div>
+    <JobProgress Job="ActiveJob" Class="mt-3" />
+</MudPaper>
+
+@if (_titles.Count > 0)
+{
+    <div class="d-flex flex-wrap align-center gap-3 mb-2">
+        <MudTextField @bind-Value="_search" Placeholder="Suchen" Immediate="true" DebounceInterval="200" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"
+                      Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Style="max-width: 320px;" aria-label="Titel suchen" />
+        <MudToggleGroup T="Kinds" @bind-Value="_kinds" Color="Color.Primary" Size="Size.Small">
+            <MudToggleItem Value="Kinds.All">Alle</MudToggleItem>
+            <MudToggleItem Value="Kinds.Movies">Filme</MudToggleItem>
+            <MudToggleItem Value="Kinds.Shows">Serien</MudToggleItem>
+        </MudToggleGroup>
+        <MudSpacer />
+        <MudToggleGroup T="bool" @bind-Value="_isList" Color="Color.Primary" Size="Size.Small">
+            <MudToggleItem Value="false"><MudIcon Icon="@Icons.Material.Filled.GridView" Size="Size.Small" Title="Poster" /></MudToggleItem>
+            <MudToggleItem Value="true"><MudIcon Icon="@Icons.Material.Filled.ViewList" Size="Size.Small" Title="Liste" /></MudToggleItem>
+        </MudToggleGroup>
+    </div>
+    <div class="d-flex flex-wrap align-center gap-2 mb-3">
+        @foreach (var filter in Enum.GetValues<Filter>())
+        {
+            var count = _titles.Count(t => MatchesSearch(t) && Matches(t, filter));
+            if (count == 0 && filter != Filter.All && filter != _filter) continue;
+            <MudChip T="string" Variant="@(_filter == filter ? Variant.Filled : Variant.Outlined)" Color="@FilterColor(filter)" OnClick="@(() => _filter = filter)">
+                @FilterText(filter) (@count)
+            </MudChip>
+        }
+        <MudSpacer />
+        @if (_selected.Count > 0)
+        {
+            <MudButton Size="Size.Small" OnClick="@(() => _selected.Clear())">Auswahl aufheben</MudButton>
+            @if (SelectedSuggestions.Count > 0)
+            {
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small" Disabled="@(IsBusy || _isChanging)" OnClick="ConfirmAsync">
+                    @SelectedSuggestions.Count bestätigen
+                </MudButton>
+            }
+            <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" Disabled="@(IsBusy || _isChanging)" OnClick="RenameAsync">@_selected.Count umbenennen</MudButton>
+        }
+        else if (VisibleTitles.Count > 0)
+        {
+            <MudButton Size="Size.Small" OnClick="@(() => _selected.UnionWith(VisibleTitles.Select(t => t.Title.Id)))">Alle auswählen</MudButton>
+        }
+    </div>
+
+    @if (VisibleTitles.Count == 0)
+    {
+        <MudText Color="Color.Secondary" Class="py-4">Hier ist nichts.</MudText>
+    }
+    else if (_isList)
+    {
+        <MudTable Items="VisibleTitles" Dense="true" Hover="true" Elevation="1" RowsPerPage="100" Breakpoint="Breakpoint.Sm">
+            <HeaderContent>
+                <MudTh Style="width: 48px;"></MudTh>
+                <MudTh><MudTableSortLabel SortBy="@((TitleSummary t) => t.Title.Title)" InitialDirection="SortDirection.Ascending">Titel</MudTableSortLabel></MudTh>
+                <MudTh>Status</MudTh>
+                <MudTh>Ton</MudTh>
+                <MudTh><MudTableSortLabel SortBy="@((TitleSummary t) => t.Resolution ?? 0)">Auflösung</MudTableSortLabel></MudTh>
+                <MudTh><MudTableSortLabel SortBy="@((TitleSummary t) => t.SizeBytes)">Größe</MudTableSortLabel></MudTh>
+            </HeaderContent>
+            <RowTemplate>
+                <MudTd DataLabel="Auswahl">
+                    <MudCheckBox T="bool" Value="@_selected.Contains(context.Title.Id)" ValueChanged="@(_ => Toggle(context))" Dense="true" aria-label="@($"{context.Title.DisplayName} auswählen")" />
+                </MudTd>
+                <MudTd DataLabel="Titel"><MudLink Href="@($"/library/{context.Title.Id}")">@context.Title.DisplayName</MudLink></MudTd>
+                <MudTd DataLabel="Status">@Describe(context)</MudTd>
+                <MudTd DataLabel="Ton">@string.Join(", ", context.AudioLanguages.Select(l => l == LanguageCodes.Undefined ? "ohne Angabe" : l))</MudTd>
+                <MudTd DataLabel="Auflösung">@(context.Resolution is { } resolution ? $"{resolution}p" : "")</MudTd>
+                <MudTd DataLabel="Größe">@FileSizeText.Format(context.SizeBytes)</MudTd>
+            </RowTemplate>
+            <PagerContent>
+                @if (VisibleTitles.Count > 100)
+                {
+                    <MudTablePager PageSizeOptions="[100, 500]" RowsPerPageString="Zeilen" />
+                }
+            </PagerContent>
+        </MudTable>
+    }
+    else
+    {
+        <div class="poster-grid">
+            @foreach (var title in VisibleTitles.Take(_shownPosters))
+            {
+                <div @key="title.Title.Id" class="@($"poster{(_selected.Contains(title.Title.Id) ? " poster-selected" : "")}")">
+                    <a href="@($"/library/{title.Title.Id}")">
+                        @if (title.Title.PosterUrl is { } poster)
+                        {
+                            <img src="@poster" alt="" loading="lazy" />
+                        }
+                        else
+                        {
+                            <div class="poster-empty"><MudIcon Icon="@(title.Title.Kind == MediaKind.Movie ? Icons.Material.Filled.Movie : Icons.Material.Filled.Tv)" Size="Size.Large" /></div>
+                        }
+                        <MudText Typo="Typo.body2" Class="mt-1 font-weight-bold">@title.Title.DisplayName</MudText>
+                        <MudText Typo="Typo.caption" Color="@StatusColor(title)">@Describe(title)</MudText>
+                    </a>
+                    <div class="poster-check">
+                        <MudCheckBox T="bool" Value="@_selected.Contains(title.Title.Id)" ValueChanged="@(_ => Toggle(title))" Dense="true" aria-label="@($"{title.Title.DisplayName} auswählen")" />
+                    </div>
+                </div>
+            }
+        </div>
+        @if (VisibleTitles.Count > _shownPosters)
+        {
+            <MudButton FullWidth="true" Class="mt-4" OnClick="@(() => _shownPosters += PosterPage)">Weitere @Math.Min(PosterPage, VisibleTitles.Count - _shownPosters) zeigen</MudButton>
+        }
+    }
+}
+
+@code {
+    private const int PosterPage = 120;
+
+    private enum Kinds
+    {
+        All,
+        Movies,
+        Shows
+    }
+
+    private enum Filter
+    {
+        All,
+        Missing,
+        Duplicates,
+        Unmatched,
+        Unknown,
+        WithoutId
+    }
+
+    protected override string JobKey => LibraryJobs.JobKey;
+
+    private List<TitleSummary>? _titles;
+    private bool _hasLibraries;
+    private bool _isChanging;
+    private string? _search;
+    private Kinds _kinds;
+    private bool _isList;
+    private int _shownPosters = PosterPage;
+    private readonly HashSet<long> _selected = [];
+    private Filter _filter;
+
+    private List<TitleSummary> VisibleTitles => _titles!.Where(t => MatchesSearch(t) && Matches(t, _filter)).ToList();
+    private List<TitleSummary> SelectedSuggestions => _titles!.Where(t => _selected.Contains(t.Title.Id) && t.Title is { MatchState: TitleMatchState.Check, TmdbId: not null }).ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        Catalog.OnChanged += Reload;
+        _hasLibraries = (await SettingsService.GetSettingsAsync()).Libraries.Any(l => !string.IsNullOrWhiteSpace(l.Path));
+        await LoadAsync();
+    }
+
+    public override void Dispose()
+    {
+        Catalog.OnChanged -= Reload;
+        base.Dispose();
+    }
+
+    private void Reload() => _ = InvokeAsync(async () =>
+    {
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    private async Task LoadAsync()
+    {
+        var titles = await Task.Run(() => TitleSummary.CreateAll(Catalog.GetEntries(), DateTime.Today));
+        _selected.IntersectWith(titles.Select(t => t.Title.Id));
+        _titles = titles;
+    }
+
+    private string Count(MediaKind kind, string one, string many) => _titles!.Count(t => t.Title.Kind == kind) is var count && count == 1 ? $"1 {one}" : $"{count} {many}";
+
+    private void Toggle(TitleSummary title)
+    {
+        if (!_selected.Remove(title.Title.Id)) _selected.Add(title.Title.Id);
+    }
+
+    private Task RenameAsync() => RenameTitlesDialog.ShowAsync(DialogService, LibraryJobs, _titles!.Select(t => t.Title.Id).Where(_selected.Contains).ToList());
+
+    private async Task ConfirmAsync()
+    {
+        _isChanging = true;
+        try
+        {
+            foreach (var title in SelectedSuggestions) await Scanner.AssignAsync(title.Title, title.Title.TmdbId!.Value);
+        }
+        catch (Exception ex) when (ex is TmdbException or IOException or UnauthorizedAccessException or ExternalToolException)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _isChanging = false;
+        }
+    }
+
+    private async Task RebuildAsync()
+    {
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "Verzeichnis neu aufbauen?",
+            "MediaTaqqer vergisst alle eingelesenen Titel und öffnet jede Datei erneut. Deine Dateien und Zuordnungen von Hand bleiben.",
+            yesText: "Neu aufbauen", cancelText: "Abbrechen");
+        if (confirmed != true || IsBusy) return;
+
+        Catalog.Clear();
+        LibraryJobs.Scan();
+    }
+
+    private bool MatchesSearch(TitleSummary title) =>
+        (_kinds == Kinds.All || title.Title.Kind == (_kinds == Kinds.Movies ? MediaKind.Movie : MediaKind.Show))
+        && (string.IsNullOrWhiteSpace(_search)
+            || title.Title.DisplayName.Contains(_search.Trim(), StringComparison.CurrentCultureIgnoreCase)
+            || title.Title.OriginalTitle.Contains(_search.Trim(), StringComparison.CurrentCultureIgnoreCase));
+
+    private static bool Matches(TitleSummary title, Filter filter) => filter switch
+    {
+        Filter.Missing => title.MissingEpisodes > 0,
+        Filter.Duplicates => title.Duplicates > 0 || title.SameTitle.Count > 0,
+        Filter.Unmatched => !title.Title.IsMatched,
+        Filter.Unknown => title.UnknownFiles > 0,
+        Filter.WithoutId => !title.HasId,
+        _ => true
+    };
+
+    private static string FilterText(Filter filter) => filter switch
+    {
+        Filter.Missing => "Fehlende Folgen",
+        Filter.Duplicates => "Dubletten",
+        Filter.Unmatched => "Nicht zugeordnet",
+        Filter.Unknown => "Unklare Dateien",
+        Filter.WithoutId => "Ohne ID im Ordnernamen",
+        _ => "Alle"
+    };
+
+    private static Color FilterColor(Filter filter) => filter switch
+    {
+        Filter.All => Color.Primary,
+        Filter.WithoutId => Color.Default,
+        _ => Color.Warning
+    };
+
+    private static Color StatusColor(TitleSummary title) => title.Title.IsMatched && title.MissingEpisodes == 0 && title.Duplicates == 0 && title.SameTitle.Count == 0 ? Color.Secondary : Color.Warning;
+
+    private static string Describe(TitleSummary title)
+    {
+        var parts = new List<string>();
+        if (title.Title.MatchState == TitleMatchState.Open) parts.Add("nicht erkannt");
+        if (title.Title.MatchState == TitleMatchState.Check) parts.Add("bitte prüfen");
+        if (title.Title.Kind == MediaKind.Show) parts.Add(title.MissingEpisodes > 0 ? $"{title.PresentEpisodes} Folgen, {title.MissingEpisodes} fehlen" : $"{title.PresentEpisodes} Folgen");
+        if (title.Duplicates > 0) parts.Add(title.Title.Kind == MediaKind.Movie ? "mehrere Fassungen" : $"{title.Duplicates} doppelt");
+        if (title.SameTitle.Count > 0) parts.Add("liegt noch woanders");
+        if (parts.Count == 0) parts.Add(title.FileCount == 0 ? "keine Videodatei" : title.Resolution is { } resolution ? $"{resolution}p" : "vorhanden");
+        return string.Join(", ", parts);
+    }
+}

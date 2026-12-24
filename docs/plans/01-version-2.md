@@ -1,6 +1,6 @@
 # Plan 01 – MediaTaqqer 2: vom Umbenenner zur Medienwerkstatt
 
-> **Status:** Entscheidungen getroffen am 24.12.2026 ([Abschnitt 9](#9-entscheidungen)). M0 (v1.4.0), M1 (v2.0.0) und M2 (v2.1.0, ohne Paket 2.9) sind umgesetzt.
+> **Status:** Entscheidungen getroffen am 24.12.2026 ([Abschnitt 9](#9-entscheidungen)). M0 (v1.4.0), M1 (v2.0.0), M2 (v2.1.0, ohne Paket 2.9) und M3 (v2.2.0) sind umgesetzt.
 > Vorbilder: ComicBäqqer (Architektur, Bedienung) und Sonarr/Radarr/Bazarr (Import, Benennung, Qualitätsregeln). Abschnitt 3.2
 > bis 3.4 beruht auf deren gelesenem Quellcode.
 
@@ -286,7 +286,7 @@ Serien: {Serie} ({Jahr}) [tmdbid-{TmdbId}]/Season {Staffel:00}/{Serie} S{Staffel
 Der Parser besteht eine Sammlung von mindestens 200 echten Namensmustern. Unsichere Treffer sind nie vorausgewählt. Eine neue Folge
 einer vorhandenen Serie landet in deren Ordner, auch wenn dieser keine ID trägt.
 
-### M3 – Bibliothek (v2.2.0)
+### M3 – Bibliothek (v2.2.0) ✅
 
 | Paket | Inhalt | Größe |
 |---|---|---|

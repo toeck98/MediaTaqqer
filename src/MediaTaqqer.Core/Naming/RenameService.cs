@@ -334,6 +334,9 @@ public partial class RenameService(FileOperations fileOperations)
         return stranded;
     }
 
+    /// <summary>Sperrt alles, was sich gegenseitig oder vorhandene Dateien überschreiben würde.</summary>
+    public static void MarkConflicts(IReadOnlyList<RenameJob> jobs) => RenameBatch.MarkConflicts(jobs);
+
     public static string ReplaceGermanUmlauts(string text)
     {
         return text

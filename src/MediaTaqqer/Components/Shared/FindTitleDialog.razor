@@ -1,0 +1,90 @@
+@inject TMDbService TmdbService
+
+@* Einen Titel bei TMDb suchen, liefert seine ID *@
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">@(Kind == MediaKind.Show ? "Serie" : "Film") zuordnen</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudStack Spacing="3">
+            <MudText Typo="Typo.body2" Color="Color.Secondary" Style="overflow-wrap: anywhere;">@FolderName</MudText>
+            <div class="d-flex gap-3 align-center">
+                <MudTextField @bind-Value="_query" Label="Titel suchen" Variant="Variant.Outlined" Margin="Margin.Dense" Immediate="true"
+                              OnKeyDown="@(async e => { if (e.Key == "Enter") await SearchAsync(); })" />
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_isBusy" OnClick="SearchAsync">Suchen</MudButton>
+            </div>
+            @if (_isBusy)
+            {
+                <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+            }
+            @if (_error != null)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true">@_error</MudAlert>
+            }
+            else if (_hits is { Count: 0 })
+            {
+                <MudText Typo="Typo.body2" Color="Color.Secondary">TMDb findet dazu nichts.</MudText>
+            }
+            else if (_hits != null)
+            {
+                <MudPaper Outlined="true" Style="max-height: 320px; overflow-y: auto;">
+                    <MudList T="string" Dense="true">
+                        @foreach (var hit in _hits)
+                        {
+                            <MudListItem @key="hit.Id" OnClick="@(() => MudDialog.Close(DialogResult.Ok(hit.Id)))">
+                                <MudText Typo="Typo.body2" Class="font-weight-bold">@hit.Name</MudText>
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">@hit.OriginalName</MudText>
+                            </MudListItem>
+                        }
+                    </MudList>
+                </MudPaper>
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => MudDialog.Cancel())">Abbrechen</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private sealed record Hit(int Id, string Name, string OriginalName);
+
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = null!;
+    [Parameter, EditorRequired] public MediaKind Kind { get; set; }
+    [Parameter, EditorRequired] public string FolderName { get; set; } = string.Empty;
+    [Parameter] public string InitialQuery { get; set; } = string.Empty;
+
+    private string _query = string.Empty;
+    private bool _isBusy;
+    private string? _error;
+    private List<Hit>? _hits;
+
+    protected override Task OnInitializedAsync()
+    {
+        _query = InitialQuery;
+        return SearchAsync();
+    }
+
+    private async Task SearchAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_query)) return;
+
+        _isBusy = true;
+        _error = null;
+        _hits = null;
+        try
+        {
+            _hits = Kind == MediaKind.Show
+                ? (await TmdbService.SearchTvShowsAsync(_query)).Select(s => new Hit(s.Id, s.DisplayTitle, s.OriginalName)).ToList()
+                : (await TmdbService.SearchMoviesAsync(_query)).Select(m => new Hit(m.Id, m.DisplayTitle, m.OriginalTitle)).ToList();
+        }
+        catch (TmdbException ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+}

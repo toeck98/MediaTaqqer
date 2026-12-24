@@ -9,6 +9,19 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-24
+
+### Hinzugefügt
+- **Bibliothek**: Neue Seite mit allen Filmen und Serien als Poster oder Liste, mit Suche, Filtern und Mehrfachauswahl. Eingelesen wird im Hintergrund, beim nächsten Mal öffnet MediaTaqqer nur geänderte Dateien. Vorhandene Ordner werden über ID, NFO-Datei oder Name erkannt; was unklar ist, lässt sich bestätigen oder von Hand zuordnen.
+- **Titelseite**: Alle Staffeln und Folgen mit Auflösung, Laufzeit, Tonspuren und Untertiteln je Datei.
+- **Fehlende Folgen**: Zeigt genau die Folgen, die schon ausgestrahlt sind und fehlen. Kommende Folgen stehen mit Datum dabei, Specials zählen nicht als fehlend.
+- **Dubletten**: Findet dieselbe Folge in mehreren Dateien und denselben Film in mehreren Ordnern, auch unter anderem Namen.
+- **Bestand umbenennen**: Bringt ausgewählte Titel mit Vorschau in die Form der Namensvorlagen, samt Untertiteln, Staffel- und Titelordner. Alles steht im Verlauf und lässt sich zurücknehmen.
+
+### Geändert
+- **Eingang**: Findet auch Serien- und Filmordner, die in der Bibliothek von Hand zugeordnet wurden, und trägt Einsortiertes gleich dort ein.
+- **Zurücknehmen**: Wurde ein Ordner nach einem älteren Vorgang umbenannt, verlangt MediaTaqqer, zuerst das Umbenennen zurückzunehmen.
+
 ## [2.1.0] - 2026-12-24
 
 ### Hinzugefügt

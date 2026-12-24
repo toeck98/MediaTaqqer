@@ -1,0 +1,37 @@
+@using MediaTaqqer.Core.Parsing
+@* Eine Datei der Bibliothek mit ihren Spuren in einer Zeile *@
+<div class="py-1 pl-6">
+    <MudText Typo="Typo.body2" Style="overflow-wrap: anywhere;">@Path.GetRelativePath(File.Path == Folder ? Path.GetDirectoryName(Folder)! : Folder, File.Path).Replace('\\', '/')</MudText>
+    <MudText Typo="Typo.caption" Color="Color.Secondary">@Describe()</MudText>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public CatalogFile File { get; set; } = null!;
+
+    /// <summary>Ordner des Titels, der Pfad steht relativ dazu.</summary>
+    [Parameter, EditorRequired] public string Folder { get; set; } = string.Empty;
+
+    private string Describe()
+    {
+        if (File.Details is not { } details) return $"{FileSizeText.Format(File.SizeBytes)} · nicht lesbar";
+
+        var subtitles = Languages(details, TrackType.Subtitles);
+        if (File.Subtitles.Count > 0) subtitles = subtitles.Length == 0 ? $"{File.Subtitles.Count} als Datei" : $"{subtitles} und {File.Subtitles.Count} als Datei";
+        var parts = new[]
+        {
+            details.Resolution is { } resolution ? $"{resolution}p" : null,
+            details.Hdr == HdrFormats.None ? null : details.Hdr.ToString().ToUpperInvariant(),
+            details.VideoCodec,
+            details.Duration is { } duration ? $"{duration.TotalMinutes:0} min" : null,
+            FileSizeText.Format(File.SizeBytes),
+            Languages(details, TrackType.Audio) is { Length: > 0 } audio ? $"Ton: {audio}" : null,
+            subtitles.Length > 0 ? $"Untertitel: {subtitles}" : null
+        };
+        return string.Join(" · ", parts.Where(p => !string.IsNullOrEmpty(p)));
+    }
+
+    private static string Languages(MediaDetails details, TrackType type) => string.Join(", ", details.Tracks
+        .Where(t => t.Type == type)
+        .Select(t => LanguageCodes.Normalize(t.Language) is var code && code == LanguageCodes.Undefined ? "ohne Angabe" : LanguageCodes.Normalize(t.Language))
+        .Distinct());
+}
