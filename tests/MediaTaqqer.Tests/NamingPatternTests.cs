@@ -29,7 +29,7 @@ public class NamingPatternTests
         };
         configure?.Invoke(profile);
 
-        return Assert.Single(Service.GeneratePreview([file], [episode], profile));
+        return Assert.Single(Service.GeneratePreview(EpisodeMatcher.AssignInOrder([file], [episode]), profile));
     }
 
     private static Episode Pilot() => new() { EpisodeNumber = 1, Title = "Pilot" };

@@ -27,13 +27,15 @@ public partial class RenameService
         @"|(?<!\d)(?<s2>\d{1,2})x(?<e3>\d{1,3})(?:-(?<e4>\d{1,3})(?![\dpPiI]))?(?!\d)",
         RegexOptions.Compiled);
 
+    /// <summary>
+    /// Berechnet für jede Zuordnung den neuen Namen. Dateien ohne Folge sind nie ausführbar.
+    /// Konflikte werden für den ganzen Stapel gemeinsam geprüft (siehe <see cref="RenameBatch"/>).
+    /// </summary>
     public List<RenameJob> GeneratePreview(
-        List<MediaFile> files,
-        List<Episode> episodes,
+        IReadOnlyList<EpisodeAssignment> assignments,
         SeriesProfile profile)
     {
         var jobs = new List<RenameJob>();
-        var targetPathsSeen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         // Namensmuster für Serien/Dokus; leer = Jellyfin-Standard. Filme verwenden immer 'Titel (Jahr)'.
         var pattern = string.IsNullOrWhiteSpace(profile.NamingPattern)
@@ -45,15 +47,17 @@ public partial class RenameService
             NamingPatternFormatter.TryValidate(pattern, out patternError);
         }
 
-        for (int i = 0; i < files.Count; i++)
+        foreach (var assignment in assignments)
         {
-            var file = files[i];
-            var episode = i < episodes.Count ? episodes[i] : null;
+            var file = assignment.File;
+            var episode = assignment.Episode;
+            var isFilm = profile.Type == MediaType.Film;
 
             var job = new RenameJob
             {
                 SourceFile = file,
-                TargetEpisode = episode
+                TargetEpisode = episode,
+                IsFilm = isFilm
             };
 
             // Zielverzeichnis berechnen (ggf. Season XX)
@@ -70,10 +74,16 @@ public partial class RenameService
             }
             job.TargetDirectory = targetDir;
 
-            if (episode != null)
+            if (isFilm && string.IsNullOrWhiteSpace(profile.SeriesName))
+            {
+                job.Status = RenameStatus.Warning;
+                job.NewFileName = file.FileName;
+                job.Message = "Es ist noch kein Filmtitel eingetragen.";
+            }
+            else if (isFilm || episode != null)
             {
                 string newName;
-                if (profile.Type == MediaType.Film)
+                if (isFilm)
                 {
                     var yearPart = profile.Year.HasValue ? $" ({profile.Year.Value})" : string.Empty;
                     newName = $"{profile.SeriesName}{yearPart}{file.Extension}";
@@ -95,7 +105,7 @@ public partial class RenameService
                     var baseName = NamingPatternFormatter.Format(pattern, new NamingValues(
                         SeriesName: profile.SeriesName,
                         Season: profile.SeasonNumber,
-                        Episode: episode.EpisodeNumber,
+                        Episode: episode!.EpisodeNumber,
                         SecondEpisode: episode.IsDoubleEpisode ? episode.SecondEpisodeNumber : null,
                         Title: episode.Title,
                         Year: profile.Year,
@@ -125,7 +135,7 @@ public partial class RenameService
                 var newBaseName = Path.GetFileNameWithoutExtension(newName);
                 var oldBaseName = Path.GetFileNameWithoutExtension(file.FileName);
 
-                foreach (var companion in file.CompanionFiles)
+                foreach (var companion in profile.SyncCompanionFiles ? file.CompanionFiles : [])
                 {
                     var compFileName = Path.GetFileName(companion.Replace('\\', '/'));
                     // Nur bei exakter Zugehörigkeit (Trennzeichen/Ende nach dem Basisnamen) den Suffix übernehmen,
@@ -141,8 +151,6 @@ public partial class RenameService
                 }
 
                 // Status prüfen
-                var fullNewPath = Path.Combine(targetDir, newName);
-
                 // Dieselbe Datei, wenn Verzeichnis und Name ohne Beachtung der Groß-/Kleinschreibung gleich sind.
                 // Ein reiner Case-Change ('show.mkv' -> 'Show.mkv') ist daher weder ein Konflikt
                 // (die "Zieldatei" ist die Quelldatei selbst) noch "unverändert".
@@ -151,17 +159,7 @@ public partial class RenameService
                 var sameNameExactly = newName.Equals(file.FileName, StringComparison.Ordinal);
                 var targetIsSourceFile = sameDirectory && sameNameIgnoringCase;
 
-                if (targetPathsSeen.Contains(fullNewPath))
-                {
-                    job.Status = RenameStatus.Conflict;
-                    job.Message = "Namenskonflikt: Mehrere Dateien erhalten denselben Namen!";
-                }
-                else if (!targetIsSourceFile && File.Exists(fullNewPath))
-                {
-                    job.Status = RenameStatus.Conflict;
-                    job.Message = "Zieldatei existiert bereits auf dem Datenträger!";
-                }
-                else if (sameDirectory && sameNameExactly)
+                if (sameDirectory && sameNameExactly)
                 {
                     job.Status = RenameStatus.Warning;
                     job.Message = "Dateiname und Zielpfad sind unverändert.";
@@ -175,19 +173,18 @@ public partial class RenameService
                 {
                     job.Status = RenameStatus.Ok;
                 }
-
-                targetPathsSeen.Add(fullNewPath);
             }
             else
             {
                 job.Status = RenameStatus.Warning;
                 job.NewFileName = file.FileName;
-                job.Message = "Keine passende Episode in der Liste vorhanden.";
+                job.Message = assignment.Reason ?? "Dieser Datei ist keine Folge zugeordnet.";
             }
 
             jobs.Add(job);
         }
 
+        RenameBatch.MarkConflicts(jobs);
         return jobs;
     }
 
@@ -197,7 +194,8 @@ public partial class RenameService
     /// Jeder Job läuft auf einem Thread-Pool-Thread und wird awaited, damit der UI-Thread (Blazor-Circuit) zwischen den
     /// Dateien frei bleibt und Fortschritt/Abbrechen-Klicks verarbeitet werden. Abgebrochen wird kooperativ
     /// ZWISCHEN zwei Jobs, ein laufender Job (Video + Sidecars) wird immer vollständig beendet, damit keine Datei
-    /// halb umbenannt zurückbleibt. Bei Abbruch wird kein Fehler geworfen, sondern das Teilergebnis mit
+    /// halb umbenannt zurückbleibt. Belegt eine Datei den Zielnamen einer anderen, läuft sie zuerst; tauschen Dateien
+    /// ihre Namen im Ring, laufen sie gemeinsam über Zwischennamen. Bei Abbruch wird kein Fehler geworfen, sondern das Teilergebnis mit
     /// <see cref="RenameExecutionResult.WasCancelled"/> geliefert - so lassen sich die bereits erfolgten Umbenennungen
     /// weiterhin im Undo-Verlauf festhalten.
     /// </para>
@@ -212,7 +210,7 @@ public partial class RenameService
         int total = executableJobs.Count;
         int current = 0;
 
-        foreach (var job in executableJobs)
+        foreach (var group in RenameBatch.OrderForExecution(executableJobs))
         {
             if (ct.IsCancellationRequested)
             {
@@ -220,56 +218,136 @@ public partial class RenameService
                 break;
             }
 
-            // Bewusst CancellationToken.None: einmal gestartet, wird der Job vollständig abgeschlossen.
-            // Die Jobs laufen nacheinander, 'result' wird daher nie gleichzeitig verändert.
-            await Task.Run(() => ExecuteJob(job, result), CancellationToken.None);
+            // Bewusst CancellationToken.None: einmal gestartet, wird die Gruppe vollständig abgeschlossen.
+            // Die Gruppen laufen nacheinander, 'result' wird daher nie gleichzeitig verändert.
+            await Task.Run(() => ExecuteGroup(group, result), CancellationToken.None);
 
-            current++;
+            current += group.Count;
             progress?.Report((int)((double)current / total * 100));
         }
 
         return result;
     }
 
-    private static void ExecuteJob(RenameJob job, RenameExecutionResult result)
+    /// <summary>
+    /// Führt einen Job oder einen Ring aus mehreren Jobs ganz oder gar nicht aus: Scheitert ein Schritt,
+    /// werden die bereits erledigten Schritte der Gruppe zurückgenommen.
+    /// </summary>
+    private static void ExecuteGroup(IReadOnlyList<RenameJob> group, RenameExecutionResult result)
     {
+        var done = new List<(string OldPath, string NewPath)>();
+        var createdDirectories = new List<string>();
+        var currentJob = group[0];
+
         try
         {
-            // Zielverzeichnis anlegen falls noch nicht existent
-            if (!Directory.Exists(job.TargetDirectory))
+            var moves = new List<(RenameJob Job, string Source, string Target)>();
+            foreach (var job in group)
             {
-                // Neu angelegte Ordner merken: ein späteres Undo räumt genau diese wieder auf
-                FileMoveHelper.CreateDirectoryTracked(job.TargetDirectory, result.CreatedDirectories);
-            }
-
-            // Hauptvideodatei umbenennen / verschieben. Exakt identische Pfade sind nichts zu tun;
-            // reine Groß-/Kleinschreibungs-Änderungen übernimmt FileMoveHelper zweistufig.
-            if (!job.OriginalFullPath.Equals(job.NewFullPath, StringComparison.Ordinal))
-            {
-                FileMoveHelper.MoveFile(job.OriginalFullPath, job.NewFullPath);
-                result.SuccessfulRenames.Add((job.OriginalFullPath, job.NewFullPath));
-            }
-
-            // Sidecar-Dateien umbenennen
-            foreach (var sidecar in job.CompanionRenames)
-            {
-                if (File.Exists(sidecar.OriginalPath) && !sidecar.OriginalPath.Equals(sidecar.NewPath, StringComparison.Ordinal))
+                currentJob = job;
+                if (!File.Exists(job.OriginalFullPath))
                 {
-                    FileMoveHelper.MoveFile(sidecar.OriginalPath, sidecar.NewPath);
-                    result.SuccessfulRenames.Add((sidecar.OriginalPath, sidecar.NewPath));
+                    throw new FileNotFoundException("Die Datei ist nicht mehr vorhanden.", job.OriginalFullPath);
+                }
+
+                // Exakt identische Pfade sind nichts zu tun; eine inzwischen fehlende Begleitdatei ist kein Fehler.
+                moves.AddRange(RenameBatch.MovesOf(job)
+                    .Where(m => !m.Source.Equals(m.Target, StringComparison.Ordinal) && File.Exists(m.Source))
+                    .Select(m => (job, m.Source, m.Target)));
+            }
+
+            if (group.Count > 1)
+            {
+                // Ring: erst alle Quellen auf freie Zwischennamen, dann auf die Zielnamen.
+                for (var i = 0; i < moves.Count; i++)
+                {
+                    var (job, source, target) = moves[i];
+                    currentJob = job;
+                    var parked = FileMoveHelper.GetFreeTempPath(source);
+                    File.Move(source, parked);
+                    done.Add((source, parked));
+                    moves[i] = (job, parked, target);
                 }
             }
 
-            job.Status = RenameStatus.Done;
-            job.Message = "Erfolgreich umbenannt";
-            result.SuccessCount++;
+            foreach (var (job, source, target) in moves)
+            {
+                currentJob = job;
+                if (!Directory.Exists(job.TargetDirectory))
+                {
+                    // Neu angelegte Ordner merken: ein späteres Undo räumt genau diese wieder auf
+                    FileMoveHelper.CreateDirectoryTracked(job.TargetDirectory, createdDirectories);
+                }
+
+                // Reine Groß-/Kleinschreibungs-Änderungen übernimmt FileMoveHelper zweistufig.
+                FileMoveHelper.MoveFile(source, target);
+                done.Add((source, target));
+            }
+
+            foreach (var job in group)
+            {
+                job.Status = RenameStatus.Done;
+                job.Message = "Erfolgreich umbenannt";
+            }
+
+            result.SuccessCount += group.Count;
+            result.SuccessfulRenames.AddRange(done);
+            result.CreatedDirectories.AddRange(createdDirectories);
         }
         catch (Exception ex)
         {
-            job.Status = RenameStatus.Error;
-            job.Message = $"Fehler: {ex.Message}";
-            result.Errors.Add((job.OriginalFullPath, ex.Message));
+            var stranded = RollBack(done, createdDirectories);
+            // Was sich nicht zurücknehmen ließ, bleibt im Verlauf und damit über 'Rückgängig' erreichbar.
+            result.SuccessfulRenames.AddRange(stranded);
+
+            foreach (var job in group)
+            {
+                var message = job == currentJob
+                    ? ex.Message
+                    : $"Nicht ausgeführt, weil '{currentJob.OriginalFileName}' gescheitert ist: {ex.Message}";
+                if (stranded.Count > 0)
+                {
+                    message += $" Nicht zurückgenommen: {string.Join(", ", stranded.Select(s => $"'{s.NewPath}'"))}";
+                }
+
+                job.Status = RenameStatus.Error;
+                job.Message = $"Fehler: {message}";
+                result.Errors.Add((job.OriginalFullPath, message));
+            }
         }
+    }
+
+    /// <summary>Nimmt erledigte Schritte in umgekehrter Reihenfolge zurück und liefert die, bei denen das misslang.</summary>
+    private static List<(string OldPath, string NewPath)> RollBack(
+        List<(string OldPath, string NewPath)> done,
+        List<string> createdDirectories)
+    {
+        var stranded = new List<(string OldPath, string NewPath)>();
+        foreach (var step in done.AsEnumerable().Reverse())
+        {
+            try
+            {
+                FileMoveHelper.MoveFile(step.NewPath, step.OldPath);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                stranded.Insert(0, step);
+            }
+        }
+
+        foreach (var directory in createdDirectories.AsEnumerable().Reverse())
+        {
+            try
+            {
+                Directory.Delete(directory, recursive: false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Nicht leer oder gesperrt: Der Ordner bleibt stehen, es geht nichts verloren.
+            }
+        }
+
+        return stranded;
     }
 
     public static string ReplaceGermanUmlauts(string text)
@@ -345,31 +423,6 @@ public partial class RenameService
             var info = ParseSceneFileName(f.FileName);
             return (info.Season ?? 1, info.Episode ?? int.MaxValue, f.FileName);
         }).ToList();
-    }
-
-    public static List<MediaFile> AutoMatchFilesToEpisodes(List<MediaFile> files, List<Episode> episodes)
-    {
-        var matched = new List<MediaFile>();
-        var remainingFiles = new List<MediaFile>(files);
-
-        var parsedFiles = files.Select(f => new
-        {
-            File = f,
-            Info = ParseSceneFileName(f.FileName)
-        }).ToList();
-
-        foreach (var ep in episodes)
-        {
-            var match = parsedFiles.FirstOrDefault(p => remainingFiles.Contains(p.File) && p.Info.Episode == ep.EpisodeNumber);
-            if (match != null)
-            {
-                matched.Add(match.File);
-                remainingFiles.Remove(match.File);
-            }
-        }
-
-        matched.AddRange(remainingFiles);
-        return matched;
     }
 }
 
