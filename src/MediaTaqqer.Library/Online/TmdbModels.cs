@@ -72,6 +72,18 @@ public sealed record TmdbMovieDetails : TmdbTitleDetails
     public override int? Year => ReleaseDate?.Year;
 }
 
+/// <summary>Eine andere Zählweise der Folgen, bei TMDb „Episode Group“ genannt.</summary>
+public sealed record TmdbEpisodeOrder(string Id, string Name, bool IsAbsolute, int EpisodeCount)
+{
+    public string DisplayName => $"{Name} ({EpisodeCount} Folgen)";
+}
+
+/// <param name="Season">Staffel in dieser Zählweise, 0 für Specials.</param>
+/// <param name="Number">Folge in dieser Zählweise, ab 1.</param>
+/// <param name="StandardSeason">Staffel nach TMDb-Zählung.</param>
+/// <param name="StandardNumber">Folge nach TMDb-Zählung.</param>
+public sealed record TmdbOrderedEpisode(int Season, int Number, int StandardSeason, int StandardNumber);
+
 public enum ExternalIdSource
 {
     Imdb,

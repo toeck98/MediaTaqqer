@@ -56,7 +56,9 @@ internal sealed class ImportFixture : IDisposable
 
         var tmdb = Server.CreateService(_settings);
         var decisions = new ImportDecisions(_database);
-        Analyzer = new ImportAnalyzer(new FileService(TestAccess.Everything), _details, new TitleMatcher(tmdb, decisions), new EpisodeResolver(tmdb), decisions);
+        EpisodeResolver = new EpisodeResolver(tmdb, decisions);
+        Decisions = decisions;
+        Analyzer = new ImportAnalyzer(new FileService(TestAccess.Everything), _details, new TitleMatcher(tmdb, decisions), EpisodeResolver, decisions);
 
         var access = new TestAccess(Temp.Path);
         var bin = new RecycleBin(access, TestAccess.Operations);
@@ -73,6 +75,8 @@ internal sealed class ImportFixture : IDisposable
             .AddShow(2, "Haus des Geldes", 2017, new() { [1] = TmdbCatalog.Episodes(13) }, original: "La casa de papel", language: "es", others: ["Money Heist"])
             .AddShow(3, "Das Büro", 2005, new() { [0] = TmdbCatalog.Episodes(3), [1] = TmdbCatalog.Episodes(6) }, original: "The Office", popularity: 90)
             .AddShow(4, "The Office", 2001, new() { [1] = TmdbCatalog.Episodes(6) }, popularity: 20)
+            .AddOrder("dvd", 1, 3, (0, [(1, 10)]), (1, [(1, 2), (1, 1), (2, 1)]), (2, [(1, 3)]))
+            .AddOrder("absolut", 1, 2, (1, [(1, 1), (1, 2), (2, 5), (3, 1)]))
             .AddMovie(10, "Inception", 2010, runtime: 148)
             .AddMovie(11, "Die Verurteilten", 1994, original: "The Shawshank Redemption", runtime: 142)
             .AddMovie(12, "Dune", 1984, popularity: 20, runtime: 137)
@@ -88,6 +92,8 @@ internal sealed class ImportFixture : IDisposable
     public OperationHistory History { get; }
     public InboxSession Session { get; }
     public TMDbService Tmdb { get; }
+    public EpisodeResolver EpisodeResolver { get; }
+    public ImportDecisions Decisions { get; }
     public SettingsService Settings => _settings;
     public InboxSettings Inbox { get; }
 

@@ -1,5 +1,6 @@
 @inject TMDbService TmdbService
 @inject EpisodeResolver EpisodeResolver
+@inject ImportDecisions Decisions
 @inject IFileAccessPolicy Policy
 
 @* Titel, Folge und Ordner einer Datei von Hand festlegen *@
@@ -78,6 +79,18 @@
                 </MudGrid>
             }
 
+            @if (_chosen != null && _season == null && _orders.Count > 0)
+            {
+                <MudSelect T="string" @bind-Value="_orderId" Label="Die Dateien zählen nach" Variant="Variant.Outlined" Margin="Margin.Dense"
+                           HelperText="Gilt für alle Dateien dieser Serie. In der Bibliothek stehen immer die Nummern von TMDb.">
+                    <MudSelectItem T="string" Value="@string.Empty">TMDb (Ausstrahlung)</MudSelectItem>
+                    @foreach (var order in _orders)
+                    {
+                        <MudSelectItem T="string" Value="@order.Id">@order.DisplayName</MudSelectItem>
+                    }
+                </MudSelect>
+            }
+
             @if (_chosen != null && SimilarCount > 0 && _season == null)
             {
                 <MudCheckBox @bind-Value="_includeSimilar" Color="Color.Primary" Dense="true"
@@ -127,6 +140,8 @@
     private IReadOnlyList<TmdbSeasonItem> _seasons = [];
     private IReadOnlyList<EpisodeInfo> _available = [];
     private int? _season;
+    private IReadOnlyList<TmdbEpisodeOrder> _orders = [];
+    private string _orderId = string.Empty;
     private IReadOnlyCollection<int> _episodes = [];
     private bool _includeSimilar = true;
     private string? _folder;
@@ -164,6 +179,8 @@
     private Task ChooseAsync(Hit hit) => RunAsync(async () =>
     {
         _seasons = _kind == MediaKind.Show ? (await TmdbService.GetTvShowAsync(hit.Id)).Seasons.Where(s => s.EpisodeCount > 0).ToList() : [];
+        _orders = _kind == MediaKind.Show ? await TmdbService.GetEpisodeOrdersAsync(hit.Id) : [];
+        _orderId = _kind == MediaKind.Show ? Decisions.FindOrder(hit.Id) ?? string.Empty : string.Empty;
         _chosen = hit;
         _hits = [];
     });
@@ -197,7 +214,7 @@
     {
         var choice = _chosen == null
             ? null
-            : new ManualChoice(_kind, _chosen.Id, _season, _season == null ? null : _episodes.Order().ToList());
+            : new ManualChoice(_kind, _chosen.Id, _season, _season == null ? null : _episodes.Order().ToList(), _orderId.Length == 0 ? null : _orderId);
         MudDialog.Close(DialogResult.Ok(new Assignment(choice, _includeSimilar && _season == null, _folder)));
     }
 }

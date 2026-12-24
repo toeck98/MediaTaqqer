@@ -28,6 +28,14 @@ internal sealed record TmdbSeasonResponse(List<TmdbEpisodeResult>? Episodes);
 
 internal sealed record TmdbEpisodeResult(int EpisodeNumber, string? Name, DateTime? AirDate, int? Runtime, string? Overview, double VoteAverage);
 
+internal sealed record TmdbEpisodeGroupResult(string Id, string? Name, int Type, int EpisodeCount);
+
+internal sealed record TmdbEpisodeGroupResponse(string Id, string? Name, int Type, List<TmdbEpisodeGroupPart>? Groups);
+
+internal sealed record TmdbEpisodeGroupPart(int Order, List<TmdbGroupedEpisode>? Episodes);
+
+internal sealed record TmdbGroupedEpisode(int Order, int SeasonNumber, int EpisodeNumber);
+
 internal sealed record TmdbExternalIds(string? ImdbId, int? TvdbId);
 
 internal sealed record TmdbMovieAlternativeTitles(List<TmdbAlternativeTitle>? Titles);
