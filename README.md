@@ -9,6 +9,7 @@ Die Anwendung ersetzt und modernisiert den ursprünglichen WinForms-Dateimanager
 ## 🚀 Kernfunktionen
 
 - **Eingang**: Erkennt neue Filme und Folgen, nennt bei Zweifeln den Grund und sortiert sie nach Bestätigung in die Bibliothek ein.
+- **Überwachter Eingang**: Liest Neues auf Wunsch selbst ein, sobald es vollständig ist, und sortiert auf Wunsch zweifelsfrei Erkanntes gleich ein. Beides ist ab Werk aus.
 - **Bibliothek**: Zeigt den Bestand mit Postern und Spuren, findet fehlende Folgen und Dubletten und benennt Titel auf Wunsch einheitlich um.
 - **Spuren nach Profil**: Prüft Sprachen und Standardspuren im ganzen Bestand, korrigiert sie gesammelt und schreibt MKV-Dateien auf Wunsch ohne überflüssige Sprachen neu.
 - **Jellyfin-Anbindung**: Meldet Jellyfin geänderte Dateien und zeigt, was dort falsch oder gar nicht erkannt wurde.
@@ -102,7 +103,24 @@ MediaTaqqer schickt nach jedem Auftrag ein JSON wie dieses:
 }
 ```
 
-`state` ist `success`, `warning`, `error` oder `cancelled`. In der Automation steht der Text zum Beispiel unter `{{ trigger.json.message }}`.
+`state` ist `success`, `warning`, `error` oder `cancelled`. Hat die Überwachung etwas Neues gefunden, das auf deine Entscheidung
+wartet, kommt das Ereignis `inbox_ready`. In der Automation steht der Text zum Beispiel unter `{{ trigger.json.message }}`.
+
+### Eingang überwachen
+
+Unter *Einstellungen → Eingang & Bibliothek* lässt sich die Überwachung je Ordner einschalten. MediaTaqqer sieht alle 30 Sekunden nach und liest
+Neues ein, wenn sich daran zwei Minuten lang nichts geändert hat und keine angefangenen Downloads (`.part`, `.!qB` usw.) darin liegen.
+„Automatisch einsortieren“ verschiebt nur, was zweifelsfrei erkannt wurde. Alles andere wartet auf der Seite *Eingang*.
+
+Ein Download-Programm kann einen fertigen Ordner auch selbst anmelden, dann entfällt die Wartezeit. Den Schlüssel dafür erzeugst du
+unter *Einstellungen → Schnittstelle*:
+
+```bash
+curl -H "X-Api-Key: SCHLÜSSEL" --data-urlencode "path=/downloads/fertig/Serie.S01" http://mediataqqer:8080/api/inbox
+```
+
+Der Pfad darf auch der des anderen Programms sein, gesucht wird der Name am Ende in den Eingangsordnern. Ohne `path` wird alles
+eingelesen, was dort liegt.
 
 ### Tests
 

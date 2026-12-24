@@ -1,5 +1,6 @@
 using Bunit;
 using MediaTaqqer.Components.Pages;
+using MediaTaqqer.Components.Shared;
 using MediaTaqqer.Core.FileSystem;
 using MediaTaqqer.Library.Tests;
 using MediaTaqqer.Services.Jobs;
@@ -31,6 +32,7 @@ public sealed class LibraryPageTests : BunitContext, IAsyncLifetime
         Services.AddSingleton(_fixture.Duplicates);
         Services.AddSingleton(_fixture.Remuxer);
         Services.AddSingleton<LibraryJobs>();
+        Services.AddSingleton(_fixture.Sessions);
     }
 
     public Task InitializeAsync() => _jobs.StartAsync(CancellationToken.None);
@@ -64,6 +66,26 @@ public sealed class LibraryPageTests : BunitContext, IAsyncLifetime
         Assert.Contains("fehlen", page.Markup);
 
         await ClickAsync(page, ".mud-chip", "Fehlende Folgen");
+        page.WaitForAssertion(() => Assert.Contains("Dark (2017)", Assert.Single(page.FindAll(".poster")).TextContent));
+    }
+
+    [Fact]
+    public async Task Overview_ShowsWhatIsOpenAndLeadsThere()
+    {
+        await _fixture.ConfigureAsync(s => s.Inboxes.Add(_fixture.Inbox));
+        var overview = Render<OverviewPanel>();
+        Assert.DoesNotContain("Zu tun", overview.Markup);
+
+        AddFiles();
+        await _fixture.Scanner.ScanAsync();
+        _fixture.Add("Dark.S01E02.mkv");
+        await _fixture.Session.ReadAsync(_fixture.Inbox);
+        overview.WaitForAssertion(() => Assert.Contains("Im Eingang (1)", overview.Markup));
+        overview.WaitForAssertion(() => Assert.Contains("Fehlende Folgen (1)", string.Join(' ', overview.FindAll("a").Select(a => a.TextContent.Trim()))));
+
+        var link = overview.FindAll("a").Single(a => a.TextContent.Contains("Fehlende Folgen")).GetAttribute("href")!;
+        Services.GetRequiredService<NavigationManager>().NavigateTo(link);
+        var page = Render<LibraryPage>();
         page.WaitForAssertion(() => Assert.Contains("Dark (2017)", Assert.Single(page.FindAll(".poster")).TextContent));
     }
 

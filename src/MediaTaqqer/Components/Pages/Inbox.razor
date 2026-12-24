@@ -1,6 +1,6 @@
 @page "/inbox"
 @inherits JobPage
-@inject InboxSession Session
+@inject InboxSessions Sessions
 @inject SettingsService SettingsService
 @inject IFileAccessPolicy Policy
 @inject IDialogService DialogService
@@ -34,7 +34,7 @@
     <div class="d-flex flex-wrap align-center gap-3">
         @if (_settings.Inboxes.Count > 1)
         {
-            <MudSelect T="string" @bind-Value="_inboxPath" Label="Eingangsordner" Variant="Variant.Outlined" Margin="Margin.Dense" Disabled="IsBusy" Style="max-width: 420px;">
+            <MudSelect T="string" Value="_inboxPath" ValueChanged="Open" Label="Eingangsordner" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 420px;">
                 @foreach (var inbox in _settings.Inboxes)
                 {
                     <MudSelectItem Value="@inbox.Path">@Policy.ToDisplayPath(inbox.Path)</MudSelectItem>
@@ -51,7 +51,7 @@
         @if (Session is { ReadAt: { } readAt, Inbox: { } current })
         {
             <MudText Typo="Typo.caption" Color="Color.Secondary">
-                @(_settings.Inboxes.Count > 1 ? $"{Policy.ToDisplayPath(current.Path)}, " : "")Stand @readAt.ToLocalTime().ToString("HH:mm"), einsortiert wird durch @ModeText(current.Mode)
+                Stand @readAt.ToLocalTime().ToString("HH:mm"), einsortiert wird durch @ModeText(current.Mode)
             </MudText>
         }
     </div>
@@ -216,15 +216,17 @@
         Done
     }
 
-    protected override string JobKey => "inbox";
+    protected override string JobKey => InboxJobs.JobKey;
 
     private AppSettings? _settings;
     private string _inboxPath = string.Empty;
+    private InboxSession _session = null!;
     private View _view;
     private bool _isChanging;
 
     /// <summary>Während eines Auftrags oder einer Änderung ist die Liste nur zum Ansehen da.</summary>
     private bool IsBlocked => IsBusy || _isChanging;
+    private InboxSession Session => _session;
     private int SelectedCount => Session.Rows.Count(r => r.IsSelected);
     private List<InboxRow> VisibleRows => Session.Rows.Where(r => Matches(r, _view)).ToList();
     private List<InboxRow> Undecided => Session.Rows.Where(r => r.Plan.NeedsChoice).ToList();
@@ -241,14 +243,24 @@
 
     protected override async Task OnInitializedAsync()
     {
-        Session.OnChanged += Refresh;
-        _settings = await SettingsService.GetSettingsAsync();
-        _inboxPath = (_settings.Inboxes.Find(i => i.Path == Session.Inbox?.Path) ?? _settings.Inboxes.FirstOrDefault())?.Path ?? string.Empty;
+        var settings = await SettingsService.GetSettingsAsync();
+
+        // Am ehesten interessiert der Ordner, in dem etwas wartet
+        Open((settings.Inboxes.Find(i => Sessions.Get(i.Path).Rows.Count > 0) ?? settings.Inboxes.FirstOrDefault())?.Path ?? string.Empty);
+        _settings = settings;
+    }
+
+    private void Open(string inboxPath)
+    {
+        if (_session != null) _session.OnChanged -= Refresh;
+        _inboxPath = inboxPath;
+        _session = Sessions.Get(inboxPath);
+        _session.OnChanged += Refresh;
     }
 
     public override void Dispose()
     {
-        Session.OnChanged -= Refresh;
+        if (_session != null) _session.OnChanged -= Refresh;
         base.Dispose();
     }
 

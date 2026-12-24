@@ -36,31 +36,33 @@ public sealed class ImportAnalyzer(
 {
     private readonly IReadOnlyList<IImportRule> _rules = ImportRules.Default(timeProvider);
 
+    /// <param name="entries">Nur diese Dateien und Ordner direkt im Eingang ansehen. Sie sind vollständig, auch wenn sie sich gerade erst geändert haben.</param>
     /// <exception cref="TmdbException">TMDb ist nicht nutzbar. Ohne Titeldaten hat ein Vorschlag keinen Sinn.</exception>
     /// <exception cref="ExternalToolException">mkvmerge fehlt.</exception>
     public async Task<(List<ImportItem> Items, List<ScanProblem> Problems)> AnalyzeAsync(
-        string inboxPath, IProgress<(int Done, int Total, string FileName)>? progress = null, CancellationToken ct = default)
+        string inboxPath, IProgress<(int Done, int Total, string FileName)>? progress = null, CancellationToken ct = default, IReadOnlyCollection<string>? entries = null)
     {
         var scan = await fileService.ScanDirectoryAsync(inboxPath, recursive: true, FileService.AllVideoExtensions, ct);
+        var files = entries == null ? scan.Files : scan.Files.Where(f => entries.Any(e => PathText.IsEqualOrBelow(f.FullPath, e))).ToList();
         var items = new List<ImportItem>();
 
         // Alle Folgen einer Serie fragen denselben Titel an, einmal suchen genügt
         var titles = new Dictionary<string, TitleMatch>();
-        foreach (var file in scan.Files)
+        foreach (var file in files)
         {
             ct.ThrowIfCancellationRequested();
-            progress?.Report((items.Count, scan.Files.Count, file.FileName));
-            items.Add(await AnalyzeFileAsync(file, inboxPath, titles, ct));
+            progress?.Report((items.Count, files.Count, file.FileName));
+            items.Add(await AnalyzeFileAsync(file, inboxPath, entries != null, titles, ct));
         }
 
-        progress?.Report((items.Count, scan.Files.Count, string.Empty));
+        progress?.Report((items.Count, files.Count, string.Empty));
         return (items, scan.Problems);
     }
 
-    private async Task<ImportItem> AnalyzeFileAsync(MediaFile file, string inboxPath, Dictionary<string, TitleMatch> titles, CancellationToken ct)
+    private async Task<ImportItem> AnalyzeFileAsync(MediaFile file, string inboxPath, bool isComplete, Dictionary<string, TitleMatch> titles, CancellationToken ct)
     {
         var (name, conflicts) = MediaPathParser.Parse(file.FileName, GetFolders(file.DirectoryPath, inboxPath));
-        var candidate = new ImportCandidate { File = file, Name = name, NameConflicts = conflicts };
+        var candidate = new ImportCandidate { File = file, Name = name, NameConflicts = conflicts, IsComplete = isComplete };
         if (name.IsSample || name.IsExtra) return new ImportItem(candidate, []);
 
         candidate = candidate with { Details = await detailsReader.ReadAsync(file.FullPath, ct) };

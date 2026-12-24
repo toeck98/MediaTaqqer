@@ -93,7 +93,8 @@ internal sealed class ImportFixture : IDisposable
         Tracks = new LibraryTracks(Catalog, Scanner, Compliance, _mkvTool, _settings, History);
         Duplicates = new DuplicateAdvisor(Scanner, bin, History);
         Remuxer = new LibraryRemuxer(Catalog, Scanner, Tracks, _mkvTool, TestAccess.Operations, bin, _volumes, History);
-        Session = new InboxSession(Analyzer, _planner, _executor, Catalog, Scanner);
+        Sessions = new InboxSessions(() => new InboxSession(Analyzer, _planner, _executor, Catalog, Scanner));
+        Watcher = new InboxWatcher(_settings, TestAccess.Everything, Clock);
         Tmdb = tmdb;
 
         Server.BodyFor = new TmdbCatalog()
@@ -116,7 +117,9 @@ internal sealed class ImportFixture : IDisposable
     public StubTmdbServer Server { get; } = new();
     public ImportAnalyzer Analyzer { get; }
     public OperationHistory History { get; }
-    public InboxSession Session { get; }
+    public InboxSessions Sessions { get; }
+    public InboxSession Session => Sessions.Get(Inbox.Path);
+    public InboxWatcher Watcher { get; }
     public LibraryCatalog Catalog { get; }
     public LibraryScanner Scanner { get; }
     public TitleRenamer Renamer { get; }
@@ -199,6 +202,7 @@ internal sealed class ImportFixture : IDisposable
 
     public void Dispose()
     {
+        Watcher.Dispose();
         _database.Dispose();
         Temp.Dispose();
     }

@@ -1,0 +1,48 @@
+@using MediaTaqqer.Services.Access
+@inject NavigationManager Navigation
+
+@* Gespeichert wird zusammen mit den übrigen Einstellungen. *@
+<MudCard Elevation="2" Style="height: 100%;">
+    <MudCardHeader>
+        <CardHeaderAvatar>
+            <MudAvatar Color="Color.Info">
+                <MudIcon Icon="@Icons.Material.Filled.Api" />
+            </MudAvatar>
+        </CardHeaderAvatar>
+        <CardHeaderContent>
+            <MudText Typo="Typo.h6">Schnittstelle</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">Andere Programme melden fertige Downloads an</MudText>
+        </CardHeaderContent>
+    </MudCardHeader>
+    <MudCardContent>
+        <MudStack Spacing="3">
+            @if (string.IsNullOrEmpty(Settings.ApiKey))
+            {
+                <MudText Typo="Typo.body2" Color="Color.Secondary">Die Schnittstelle ist aus. Mit einem Schlüssel schaltest du sie ein.</MudText>
+                <div>
+                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Key" OnClick="@(() => Settings.ApiKey = ApiEndpoints.CreateKey())">Schlüssel erzeugen</MudButton>
+                </div>
+            }
+            else
+            {
+                <MudTextField Value="Settings.ApiKey" T="string" ReadOnly="true" Label="Schlüssel" Variant="Variant.Outlined" InputType="@(_isVisible ? InputType.Text : InputType.Password)"
+                              Adornment="Adornment.End" AdornmentIcon="@(_isVisible ? Icons.Material.Filled.VisibilityOff : Icons.Material.Filled.Visibility)"
+                              AdornmentAriaLabel="Schlüssel anzeigen oder verbergen" OnAdornmentClick="@(() => _isVisible = !_isVisible)"
+                              HelperText="Gilt nach dem Speichern" />
+                <MudText Typo="Typo.body2" Color="Color.Secondary">Aufruf nach einem fertigen Download:</MudText>
+                <pre style="white-space: pre-wrap; overflow-wrap: anywhere; font-size: .8rem;">curl -H "X-Api-Key: SCHLÜSSEL" --data-urlencode "path=/pfad/zum/download" @(Navigation.BaseUri.TrimEnd('/'))@ApiEndpoints.InboxPath</pre>
+                <div class="d-flex flex-wrap gap-2">
+                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" OnClick="@(() => Settings.ApiKey = ApiEndpoints.CreateKey())">Neuer Schlüssel</MudButton>
+                    <MudButton Variant="Variant.Outlined" Color="Color.Error" OnClick="@(() => Settings.ApiKey = string.Empty)">Ausschalten</MudButton>
+                </div>
+            }
+        </MudStack>
+    </MudCardContent>
+</MudCard>
+
+@code {
+    /// <summary>Wird direkt bearbeitet.</summary>
+    [Parameter, EditorRequired] public AppSettings Settings { get; set; } = null!;
+
+    private bool _isVisible;
+}

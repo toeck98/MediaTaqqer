@@ -26,7 +26,7 @@ public sealed class InboxPageTests : BunitContext, IAsyncLifetime
         Services.AddSingleton(_jobs);
         Services.AddSingleton<IFileAccessPolicy>(TestAccess.Everything);
         Services.AddSingleton(_fixture.Settings);
-        Services.AddSingleton(_fixture.Session);
+        Services.AddSingleton(_fixture.Sessions);
         Services.AddSingleton(_fixture.Tmdb);
         Services.AddSingleton(_fixture.EpisodeResolver);
         Services.AddSingleton(_fixture.Decisions);

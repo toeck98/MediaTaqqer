@@ -67,6 +67,41 @@ public sealed class InboxSession(
         }
     }
 
+    /// <summary>
+    /// Nimmt neu angekommene Dateien und Ordner in die Liste auf. Alles Übrige bleibt, samt allem, was von Hand entschieden wurde.
+    /// </summary>
+    /// <returns>Pfade der Dateien, die vorher nicht in der Liste standen.</returns>
+    public async Task<IReadOnlySet<string>> AddAsync(InboxSettings inbox, IReadOnlyCollection<string> entries, IProgress<int>? progress = null, CancellationToken ct = default)
+    {
+        await _lock.WaitAsync(ct);
+        try
+        {
+            var settings = inbox.Clone();
+            var percent = progress == null ? null : new PercentProgress(progress);
+            var (items, problems) = await analyzer.AnalyzeAsync(settings.Path, percent, ct, entries);
+
+            var known = _selections.Where(s => File.Exists(s.Item.File.FullPath)).ToDictionary(s => s.Item.File.FullPath);
+            var added = items.Select(i => i.File.FullPath).Where(p => !known.ContainsKey(p)).ToHashSet();
+            foreach (var item in items)
+            {
+                var isDecided = known.TryGetValue(item.File.FullPath, out var old) && old.Item.File.FileSizeBytes == item.File.FileSizeBytes
+                    && (old.Item.Candidate.IsManual || old.Choice != ExistingFileChoice.Ask || old.FolderPath != null || old.LibraryPath != null);
+                if (!isDecided) known[item.File.FullPath] = new ImportSelection(item);
+            }
+
+            var snapshot = new LibrarySnapshot();
+            var plan = await planner.PlanAsync(known.Values.ToList(), settings.Mode, snapshot, ct);
+            (Inbox, ReadAt, Problems) = (settings, DateTimeOffset.Now, problems);
+            (_selections, _snapshot, _plan) = ([.. known.Values], snapshot, plan);
+            Publish();
+            return added;
+        }
+        finally
+        {
+            _lock.Release();
+        }
+    }
+
     private sealed class PercentProgress(IProgress<int> progress) : IProgress<(int Done, int Total, string FileName)>
     {
         public void Report((int Done, int Total, string FileName) value) => progress.Report(value.Total == 0 ? 100 : value.Done * 100 / value.Total);
@@ -121,14 +156,22 @@ public sealed class InboxSession(
 
     /// <summary>Sortiert die angehakten Dateien ein. Was gelungen ist, verschwindet aus der Liste.</summary>
     /// <exception cref="IOException">Der Speicherplatz reicht nicht, es wurde nichts geändert.</exception>
-    public async Task<List<ImportFileResult>> ExecuteAsync(IProgress<int>? progress = null, CancellationToken ct = default)
+    public Task<List<ImportFileResult>> ExecuteAsync(IProgress<int>? progress = null, CancellationToken ct = default) => ExecuteAsync(r => r.IsSelected, progress, ct);
+
+    /// <summary>Sortiert ohne Rückfrage ein, was ohne jeden Zweifel erkannt wurde. Wo schon jemand eingegriffen hat, entscheidet weiter dieser Mensch.</summary>
+    /// <param name="paths">Nur diese Dateien.</param>
+    /// <exception cref="IOException">Der Speicherplatz reicht nicht, es wurde nichts geändert.</exception>
+    public Task<List<ImportFileResult>> ExecuteSureAsync(IReadOnlySet<string> paths, IProgress<int>? progress = null, CancellationToken ct = default) => ExecuteAsync(
+        r => paths.Contains(r.Path) && r.IsSelected && r.Plan is { IsPreselected: true, Item.Candidate.IsManual: false, Selection.Choice: ExistingFileChoice.Ask }, progress, ct);
+
+    private async Task<List<ImportFileResult>> ExecuteAsync(Func<InboxRow, bool> filter, IProgress<int>? progress, CancellationToken ct)
     {
         await _lock.WaitAsync(ct);
         try
         {
             if (Inbox == null) return [];
 
-            var results = await executor.ExecuteAsync(Rows.Where(r => r.IsSelected).Select(r => r.Plan).ToList(), Inbox, progress, ct);
+            var results = await executor.ExecuteAsync(Rows.Where(filter).Select(r => r.Plan).ToList(), Inbox, progress, ct);
             foreach (var result in results)
             {
                 var path = result.Plan.Item.File.FullPath;

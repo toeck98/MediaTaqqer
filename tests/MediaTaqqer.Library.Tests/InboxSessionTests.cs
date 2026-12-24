@@ -119,4 +119,38 @@ public sealed class InboxSessionTests : IDisposable
         copy.LibraryNaming.Episode = "x";
         Assert.Equal((TransferMode.Hardlink, "S{Staffel}E{Folge}"), (loaded.Inboxes[0].Mode, loaded.LibraryNaming.Episode));
     }
+
+    [Fact]
+    public async Task Adding_KeepsEarlierDecisions()
+    {
+        var office = _fixture.Add("The Office S01E01.mkv");
+        await Session.ReadAsync(_fixture.Inbox);
+        await Session.AssignAsync([office], new ManualChoice(MediaKind.Show, 4));
+        var dark = _fixture.Add("Dark.S01E01.mkv");
+        _fixture.Add("Dune.mkv", 155);
+
+        var added = await Session.AddAsync(_fixture.Inbox, [office, dark]);
+
+        Assert.Equal([dark], added);
+        Assert.Equal(2, Session.Rows.Count);
+        Assert.Contains("The Office (2001)", Row("The Office S01E01.mkv").Plan.TargetPath);
+        Assert.True(Row("Dark.S01E01.mkv").IsSelected);
+    }
+
+    [Fact]
+    public async Task ImportingSureFiles_SkipsDoubtsAndManualChoices()
+    {
+        var office = _fixture.Add("The Office S01E01.mkv");
+        await Session.ReadAsync(_fixture.Inbox);
+        await Session.AssignAsync([office], new ManualChoice(MediaKind.Show, 4));
+        var dark = _fixture.Add("Dark.S01E01.mkv");
+        var other = _fixture.Add("Dark.S01E02.mkv");
+        var dune = _fixture.Add("Dune.mkv", 155);
+        await Session.AddAsync(_fixture.Inbox, [dark, other, dune]);
+
+        var results = await Session.ExecuteSureAsync(new HashSet<string> { office, dark, dune });
+
+        Assert.Equal([dark], results.Select(r => r.Plan.Item.File.FullPath));
+        Assert.Equal(["Dark.S01E02.mkv", "Dune.mkv", "The Office S01E01.mkv"], _fixture.FilesIn("eingang"));
+    }
 }
