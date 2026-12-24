@@ -1,0 +1,32 @@
+@inject JobService Jobs
+
+@* Fortschritt eines wartenden oder laufenden Auftrags mit Abbrechen *@
+@if (Job is { IsFinished: false })
+{
+    <div class="d-flex align-center gap-4 @Class">
+        <div class="flex-grow-1" style="min-width: 0;">
+            <MudText Typo="Typo.body2" Class="text-truncate">@Job.Title: @StateText</MudText>
+            <MudProgressLinear Color="Color.Primary" Value="Job.Progress" Indeterminate="@(Job.State == JobState.Queued)" />
+        </div>
+        <MudButton Variant="Variant.Outlined"
+                   Color="Color.Error"
+                   Size="Size.Small"
+                   StartIcon="@Icons.Material.Filled.Cancel"
+                   Disabled="@(Job.State == JobState.Cancelling)"
+                   OnClick="@(() => Jobs.Cancel(Job))">
+            Abbrechen
+        </MudButton>
+    </div>
+}
+
+@code {
+    [Parameter] public Job? Job { get; set; }
+    [Parameter] public string? Class { get; set; }
+
+    private string StateText => Job!.State switch
+    {
+        JobState.Queued => "wartet",
+        JobState.Cancelling => "wird nach der aktuellen Datei abgebrochen",
+        _ => $"{Job.Progress} %"
+    };
+}

@@ -3,16 +3,45 @@
 @inject OperationHistory History
 @inject UndoDialog UndoDialog
 @inject IFileAccessPolicy Policy
+@inject JobService Jobs
 
-<PageTitle>Verlauf - MediaTaqqer</PageTitle>
+<PageTitle>Aufträge & Verlauf - MediaTaqqer</PageTitle>
 
 <MudText Typo="Typo.h5" Class="mb-1">
     <MudIcon Icon="@Icons.Material.Filled.History" Class="mr-2" />
-    Verlauf
+    Aufträge & Verlauf
 </MudText>
 <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">
     Alle Änderungen an deinen Dateien. Sie lassen sich auch nach einem Neustart zurücknehmen.
 </MudText>
+
+@if (_jobs.Count > 0)
+{
+    <MudText Typo="Typo.h6" Class="mb-2">Aufträge seit dem Start</MudText>
+    <MudPaper Elevation="2" Class="pa-4 mb-6">
+        @foreach (var job in _jobs)
+        {
+            <div @key="job" class="my-2">
+                @if (!job.IsFinished)
+                {
+                    <JobProgress Job="job" />
+                }
+                else
+                {
+                    <MudText Typo="Typo.body2">
+                        <MudText Inline="true" Typo="Typo.caption" Color="Color.Secondary">@job.CreatedAt.ToString("HH:mm")</MudText>
+                        @job.Title: @job.Outcome?.Message
+                    </MudText>
+                    @foreach (var (file, error) in job.Outcome?.Errors ?? [])
+                    {
+                        <MudText Typo="Typo.caption" Color="Color.Error" Class="d-block pl-4">@(file.Length == 0 ? error : $"{Policy.ToDisplayPath(file)}: {error}")</MudText>
+                    }
+                }
+            </div>
+        }
+    </MudPaper>
+    <MudText Typo="Typo.h6" Class="mb-2">Verlauf</MudText>
+}
 
 @if (_operations.Count == 0)
 {
@@ -86,6 +115,7 @@ else
 }
 
 @code {
+    private IReadOnlyList<Job> _jobs = [];
     private List<Operation> _operations = [];
     private long? _openId;
     private List<FileChange> _changes = [];
@@ -95,10 +125,22 @@ else
     protected override void OnInitialized()
     {
         _operations = History.GetOperations();
+        _jobs = Jobs.Jobs;
         History.OnChanged += Reload;
+        Jobs.OnChanged += HandleJobChanged;
     }
 
-    public void Dispose() => History.OnChanged -= Reload;
+    public void Dispose()
+    {
+        History.OnChanged -= Reload;
+        Jobs.OnChanged -= HandleJobChanged;
+    }
+
+    private void HandleJobChanged(Job job) => InvokeAsync(() =>
+    {
+        _jobs = Jobs.Jobs;
+        StateHasChanged();
+    });
 
     private void Reload() => InvokeAsync(() =>
     {

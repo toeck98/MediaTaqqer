@@ -9,6 +9,7 @@ using MediaTaqqer.Library.MediaTools;
 using MediaTaqqer.Library.Online;
 using MediaTaqqer.Library.Settings;
 using MediaTaqqer.Services;
+using MediaTaqqer.Services.Jobs;
 using MudBlazor.Services;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -50,6 +51,8 @@ builder.Services.AddSingleton(services => new AppDatabase(
     Path.Combine(AppDataPaths.GetBaseDirectory(), AppDatabase.FileName), services.GetRequiredService<ILogger<AppDatabase>>()));
 builder.Services.AddSingleton<OperationHistory>();
 builder.Services.AddScoped<UndoDialog>();
+builder.Services.AddSingleton<JobService>();
+builder.Services.AddHostedService(services => services.GetRequiredService<JobService>());
 
 var app = builder.Build();
 
