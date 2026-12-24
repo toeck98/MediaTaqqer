@@ -9,6 +9,9 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 
 ## [Unreleased]
 
+### Hinzugefügt
+- **Lizenz**: MediaTaqqer steht jetzt unter der MIT-Lizenz.
+
 ### Behoben
 - **Einstellungspfad unter Linux**: Fehlt `~/.config` (frische Benutzer, Container, CI-Runner), wurde der Pfad relativ zum Arbeitsverzeichnis gebildet und die App brach mit `IOException` ab. Einstellungen und Presets nutzen jetzt immer einen absoluten Pfad (`AppDataPaths`).
 - **Docker-Image**: Einstellungen und Presets liegen nun tatsächlich im Volume `/data` (`/data/MediaTaqqer`); das zuvor fehlende `_framework/blazor.web.js` ist wieder enthalten.

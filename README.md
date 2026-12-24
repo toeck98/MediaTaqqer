@@ -48,3 +48,10 @@ dotnet build
 dotnet run --project src/MediaTaqqer/MediaTaqqer.csproj
 ```
 
+---
+
+## 📄 Lizenz
+
+MediaTaqqer steht unter der [MIT-Lizenz](LICENSE).
+
+Ausnahme: Die Dateien mit eigenem Copyright-Hinweis unter `reference/Filemanager/Filemanager/Filemanager/NEbml_easy/` stammen von Oleg Zee und stehen unter den dort genannten Bedingungen (ebenfalls MIT).
