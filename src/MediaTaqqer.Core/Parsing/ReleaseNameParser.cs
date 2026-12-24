@@ -69,7 +69,8 @@ public static partial class ReleaseNameParser
     [GeneratedRegex(@"(?<![\p{L}\p{N}])sample(?![\p{L}\p{N}])", Options)]
     private static partial Regex Sample();
 
-    [GeneratedRegex(@"[ -](trailer|featurette|behindthescenes|behind the scenes|deleted( scenes?)?|deletedscene|interview|scene|short|clip|making ?of|teaser|extra)s?\d*$", Options)]
+    /// <summary>Endungen, an denen Jellyfin Zusatzmaterial erkennt, dazu eindeutige Bezeichnungen mit Leerzeichen</summary>
+    [GeneratedRegex(@"(-(trailer|teaser|featurette|behindthescenes|deleted|deletedscene|interview|scene|short|clip|extra|other)| (trailer|teaser|featurette|making of|behind the scenes|deleted scenes?))s?\d*$", Options)]
     private static partial Regex Extra();
 
     [GeneratedRegex(@"(?<![\p{L}\p{N}])(specials?|sp|ova|oad|bonusfolge|sonderfolge)(?![\p{L}\p{N}])", Options)]

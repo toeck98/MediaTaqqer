@@ -13,6 +13,7 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 - **Zwischenspeicher für Online-Daten**: Antworten von TMDb und wunschliste.de gelten einen Tag. Das spart Anfragen und Wartezeit, in den Einstellungen lässt er sich leeren.
 
 ### Geändert
+- **Dateinamen lesen**: Neu geschrieben und an über 200 Namensmustern geprüft. „Staffel 1 Folge 3“, „1. Staffel“, `S01E05a`, Datumsangaben und durchlaufend gezählte Folgen werden erkannt, Titel wie „Blade Runner 2049“, „1923“ oder „S.W.A.T.“ bleiben ganz.
 - **Titelsprache**: Hat eine Folge in der eingestellten Sprache noch keinen Titel („Folge 5“), gilt der Originaltitel.
 - **Anfragelimit von TMDb**: MediaTaqqer wartet kurz und versucht es erneut, statt sofort einen Fehler zu melden.
 
