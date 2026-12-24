@@ -149,7 +149,7 @@ public class UndoWorkflowTests
         temp.CreateFile("Filme/Inception (2010).srt", "sub");
         var before = Tree(temp);
 
-        var files = await new FileService().ScanDirectoryAsync(root);
+        var files = (await new FileService().ScanDirectoryAsync(root)).Files;
         var plan = _packer.PlanMoviePacking(root, files);
         var packed = await _packer.ExecutePackingAsync(plan, deleteEmptySourceFolders: false);
         _undo.RecordOperation("Filme in Einzelordner packen", packed.MovedFiles, packed.CreatedDirectories);

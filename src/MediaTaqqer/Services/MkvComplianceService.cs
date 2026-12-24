@@ -180,7 +180,9 @@ public class MkvComplianceService
         CancellationToken ct = default)
     {
         var scanResult = new ComplianceScanResult();
-        var mediaFiles = await _fileService.ScanDirectoryAsync(folderPath, recursive, [".mkv"], ct);
+        var scan = await _fileService.ScanDirectoryAsync(folderPath, recursive, [".mkv"], ct);
+        scanResult.Problems = scan.Problems;
+        var mediaFiles = scan.Files;
 
         int total = mediaFiles.Count;
         int current = 0;

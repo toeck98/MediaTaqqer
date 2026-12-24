@@ -46,6 +46,9 @@ public class ComplianceScanResult
     public int FailedFiles => Results.Count(r => !r.Passed);
     public int AutoFixableViolationsCount => Results.SelectMany(r => r.Violations).Count(v => v.IsAutoFixable);
     public List<FileComplianceResult> Results { get; set; } = [];
+
+    /// <summary>Ordner und Dateien, die nicht gelesen und deshalb auch nicht geprüft werden konnten.</summary>
+    public List<ScanProblem> Problems { get; set; } = [];
 }
 
 /// <summary>Eine Datei aus dem Preset-Verzeichnis: entweder erfolgreich geladen oder mit Fehlertext.</summary>

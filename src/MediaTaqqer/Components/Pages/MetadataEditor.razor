@@ -227,7 +227,12 @@ else if (!string.IsNullOrEmpty(_selectedFolder))
     {
         if (Directory.Exists(_selectedFolder))
         {
-            _files = await FileService.ScanDirectoryAsync(_selectedFolder, _recursive);
+            var scan = await FileService.ScanDirectoryAsync(_selectedFolder, _recursive);
+            _files = scan.Files;
+            if (scan.HasProblems)
+            {
+                Snackbar.Add($"Nicht alles konnte gelesen werden: {scan.FormatProblems()}", Severity.Warning);
+            }
 
             // Metadaten für Titel-Tags parallel nachladen
             foreach (var file in _files)

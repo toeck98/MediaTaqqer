@@ -235,7 +235,12 @@ else if (!_mkvFiles.Any() && !string.IsNullOrEmpty(_selectedFolder))
     {
         if (Directory.Exists(_selectedFolder))
         {
-            _mkvFiles = await FileService.ScanDirectoryAsync(_selectedFolder, recursive: false, [".mkv"]);
+            var scan = await FileService.ScanDirectoryAsync(_selectedFolder, recursive: false, [".mkv"]);
+            _mkvFiles = scan.Files;
+            if (scan.HasProblems)
+            {
+                Snackbar.Add($"Nicht alles konnte gelesen werden: {scan.FormatProblems()}", Severity.Warning);
+            }
             if (_mkvFiles.Any())
             {
                 await SelectFile(_mkvFiles.First());
