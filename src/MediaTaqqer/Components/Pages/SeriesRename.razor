@@ -1,5 +1,5 @@
 @page "/series-rename"
-@implements IDisposable
+@inherits JobPage
 @inject FileService FileService
 @inject RenameService RenameService
 @inject EpisodeScraperService ScraperService
@@ -386,10 +386,6 @@
             </MudAlert>
         }
 
-        @if (_isRenaming)
-        {
-            <MudProgressLinear Color="Color.Primary" Value="_renameProgress" Class="my-4" />
-        }
     </MudCardContent>
     <MudCardActions Class="justify-space-between pa-4">
         <div class="d-flex align-center gap-2">
@@ -412,23 +408,13 @@
             }
         </div>
         <div class="d-flex align-center gap-2">
-            @if (_isRenaming)
-            {
-                <MudButton Variant="Variant.Filled"
-                           Color="Color.Error"
-                           Size="Size.Large"
-                           StartIcon="@Icons.Material.Filled.Cancel"
-                           OnClick="CancelOperation">
-                    Abbrechen
-                </MudButton>
-            }
             <MudButton Variant="Variant.Filled"
                        Color="Color.Primary"
                        Size="Size.Large"
                        StartIcon="@Icons.Material.Filled.CheckCircle"
-                       Disabled="_isRenaming || !_previewJobs.Any(j => j.Status == RenameStatus.Ok) || _previewJobs.Any(j => j.Status == RenameStatus.Conflict)"
+                       Disabled="IsBusy || !_previewJobs.Any(j => j.Status == RenameStatus.Ok) || _previewJobs.Any(j => j.Status == RenameStatus.Conflict)"
                        OnClick="ExecuteRenaming">
-                @(_isRenaming ? "Wird umbenannt..." : "Umbenennung ausführen (Strg+Enter)")
+                @(IsBusy ? "Wird umbenannt..." : "Umbenennung ausführen (Strg+Enter)")
             </MudButton>
         </div>
     </MudCardActions>
@@ -509,10 +495,8 @@
     private int _selectedFileIndex = -1;
     private int _selectedEpisodeIndex = -1;
 
-    private bool _isRenaming = false;
-    private int _renameProgress = 0;
+    protected override string JobKey => "series-rename";
     private RenameExecutionResult? _lastExecutionResult;
-    private CancellationTokenSource? _renameCts;
 
     private bool IsNamingPatternValid => NamingPatternFormatter.TryValidate(_profile.NamingPattern, out _);
 
@@ -741,73 +725,27 @@
         StateHasChanged();
     }
 
-    private async Task ExecuteRenaming()
+    private void ExecuteRenaming()
     {
         if (!_previewJobs.Any(j => j.Status == RenameStatus.Ok)) return;
 
-        _isRenaming = true;
-        _renameProgress = 0;
-        _renameCts = new CancellationTokenSource();
-
-        var progress = new Progress<int>(p =>
+        var jobs = _previewJobs;
+        var title = $"Umbenennen: {_profile.SeriesName}";
+        StartJob(title, JobLane.Foreground, async (progress, ct) =>
         {
-            _renameProgress = p;
-            StateHasChanged();
+            using var recording = History.Begin(title);
+            var result = await RenameService.ExecuteRenamesAsync(jobs, progress, ct, recording);
+            var message = $"{result.SuccessCount} {(result.SuccessCount == 1 ? "Datei" : "Dateien")} umbenannt";
+            if (result.WasCancelled) message += ", dann abgebrochen";
+            if (result.Errors.Count > 0) message += $", {result.Errors.Count} Fehler: {Path.GetFileName(result.Errors[0].File)}: {result.Errors[0].Error}";
+            return new JobOutcome(message, result.Errors, result.WasCancelled, result);
         });
-
-        try
-        {
-            using (var recording = History.Begin($"Umbenennen: {_profile.SeriesName}"))
-            {
-                _lastExecutionResult = await RenameService.ExecuteRenamesAsync(_previewJobs, progress, _renameCts.Token, recording);
-            }
-
-            if (_lastExecutionResult.WasCancelled)
-            {
-                Snackbar.Add("Vorgang abgebrochen.", Severity.Warning);
-                if (_lastExecutionResult.SuccessCount > 0)
-                {
-                    Snackbar.Add($"{_lastExecutionResult.SuccessCount} Datei(en) wurden bereits umbenannt (über 'Rückgängig' umkehrbar).", Severity.Info);
-                }
-            }
-            else if (_lastExecutionResult.Errors.Any())
-            {
-                var details = string.Join(" | ", _lastExecutionResult.Errors.Take(3).Select(e => $"{Path.GetFileName(e.File)}: {e.Error}"));
-                Snackbar.Add($"{_lastExecutionResult.SuccessCount} Dateien umbenannt, {_lastExecutionResult.Errors.Count} Fehler: {details}", Severity.Warning);
-            }
-            else
-            {
-                Snackbar.Add($"Erfolgreich {_lastExecutionResult.SuccessCount} Dateien umbenannt!", Severity.Success);
-            }
-
-            // Nach Umbenennung (auch nach Abbruch) Ordner neu scannen
-            await LoadFolderFiles();
-        }
-        catch (OperationCanceledException)
-        {
-            Snackbar.Add("Vorgang abgebrochen.", Severity.Warning);
-        }
-        catch (Exception ex)
-        {
-            Snackbar.Add($"Fehler bei der Umbenennung: {ex.Message}", Severity.Error);
-        }
-        finally
-        {
-            _renameCts?.Dispose();
-            _renameCts = null;
-            _isRenaming = false;
-        }
     }
 
-    private void CancelOperation()
+    protected override async Task OnJobFinishedAsync(Job job)
     {
-        _renameCts?.Cancel();
-    }
-
-    public void Dispose()
-    {
-        // Seite wird verlassen: laufende Umbenennung kooperativ stoppen
-        _renameCts?.Cancel();
+        _lastExecutionResult = job.Outcome?.Result as RenameExecutionResult;
+        await LoadFolderFiles();
     }
 
     private async Task UndoLastAction()
@@ -892,9 +830,9 @@
         }
         else if (e.CtrlKey && e.Key.Equals("Enter", StringComparison.OrdinalIgnoreCase))
         {
-            if (!_isRenaming && _previewJobs.Any(j => j.Status == RenameStatus.Ok) && !_previewJobs.Any(j => j.Status == RenameStatus.Conflict))
+            if (!IsBusy && _previewJobs.Any(j => j.Status == RenameStatus.Ok) && !_previewJobs.Any(j => j.Status == RenameStatus.Conflict))
             {
-                await ExecuteRenaming();
+                ExecuteRenaming();
             }
         }
     }

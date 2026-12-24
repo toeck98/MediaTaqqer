@@ -327,7 +327,8 @@ public class MkvComplianceService
                     batch.SuccessCount++;
 
                     // Entferne behobene Verstöße
-                    file.Violations.RemoveAll(v => v.IsAutoFixable);
+                    // Neue Liste statt RemoveAll: Die Oberfläche kann die alte gerade anzeigen
+                    file.Violations = file.Violations.Where(v => !v.IsAutoFixable).ToList();
                 }
                 catch (Exception ex)
                 {

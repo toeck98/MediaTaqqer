@@ -1,4 +1,5 @@
 @page "/metadata-editor"
+@inherits JobPage
 @inject MetadataService MetadataService
 @inject FileService FileService
 @inject SettingsService SettingsService
@@ -33,7 +34,7 @@
                            StartIcon="@Icons.Material.Filled.Refresh"
                            FullWidth="true"
                            OnClick="LoadFiles"
-                           Disabled="_isProcessing">
+                           Disabled="IsBusy">
                     Laden
                 </MudButton>
             </MudItem>
@@ -103,8 +104,8 @@
                            Size="Size.Large"
                            StartIcon="@Icons.Material.Filled.Schedule"
                            OnClick="ApplyDates"
-                           Disabled="_isProcessing">
-                    @(_isProcessing ? "Aktualisiere Zeitstempel..." : $"Zeitstempel für {_files.Count} Dateien anwenden")
+                           Disabled="IsBusy">
+                    @(IsBusy ? "Aktualisiere Zeitstempel..." : $"Zeitstempel für {_files.Count} Dateien anwenden")
                 </MudButton>
             </MudPaper>
         </MudTabPanel>
@@ -118,7 +119,7 @@
                                Color="Color.Primary"
                                StartIcon="@Icons.Material.Filled.DriveFileRenameOutline"
                                OnClick="SetTitlesFromFileName"
-                               Disabled="_isProcessing">
+                               Disabled="IsBusy">
                         Dateiname als Titel-Tag setzen
                     </MudButton>
                 </MudStack>
@@ -127,7 +128,7 @@
                            Color="Color.Error"
                            StartIcon="@Icons.Material.Filled.DeleteSweep"
                            OnClick="ClearAllTitles"
-                           Disabled="_isProcessing">
+                           Disabled="IsBusy">
                     Alle Titel-Tags entfernen
                 </MudButton>
             </MudPaper>
@@ -160,10 +161,6 @@
         </MudTabPanel>
     </MudTabs>
 
-    @if (_isProcessing)
-    {
-        <MudProgressLinear Color="Color.Primary" Value="_processProgress" Class="mb-4" />
-    }
 }
 else if (!string.IsNullOrEmpty(_selectedFolder))
 {
@@ -187,9 +184,7 @@ else if (!string.IsNullOrEmpty(_selectedFolder))
     // Titel-Felder
     private bool _replaceUmlauts = false;
 
-    // Status
-    private bool _isProcessing = false;
-    private int _processProgress = 0;
+    protected override string JobKey => "metadata-editor";
 
     protected override async Task OnInitializedAsync()
     {
@@ -240,113 +235,52 @@ else if (!string.IsNullOrEmpty(_selectedFolder))
         return _sequential ? start.AddMinutes(index) : start;
     }
 
-    private async Task ApplyDates()
+    private void ApplyDates()
     {
-        if (!_files.Any()) return;
+        if (_files.Count == 0) return;
 
+        var files = _files;
         var start = (_startDate ?? DateTime.Today).Date.Add(_startTime ?? TimeSpan.Zero);
-        _isProcessing = true;
-        _processProgress = 0;
-
-        var progress = new Progress<int>(p =>
+        var (sequential, updateFilesystem, updateHeaders) = (_sequential, _updateFilesystem, _updateHeaders);
+        StartJob("Zeitstempel setzen", JobLane.Background, async (progress, ct) =>
         {
-            _processProgress = p;
-            StateHasChanged();
+            var result = await MetadataService.ApplyDatesAsync(files, start, sequential, updateFilesystem, updateHeaders, progress, ct);
+            return CreateOutcome(result.SuccessCount, result.Errors, ct);
         });
-
-        try
-        {
-            var res = await MetadataService.ApplyDatesAsync(_files, start, _sequential, _updateFilesystem, _updateHeaders, progress);
-            if (res.Errors.Any())
-            {
-                var details = string.Join(" | ", res.Errors.Take(3).Select(e => $"{Path.GetFileName(e.File)}: {e.Error}"));
-                Snackbar.Add($"Zeitstempel für {res.SuccessCount} Dateien angewendet, {res.Errors.Count} Fehler: {details}", Severity.Warning);
-            }
-            else
-            {
-                Snackbar.Add($"Zeitstempel für {res.SuccessCount} Dateien erfolgreich angewendet!", Severity.Success);
-            }
-            await LoadFiles();
-        }
-        catch (Exception ex)
-        {
-            Snackbar.Add($"Fehler: {ex.Message}", Severity.Error);
-        }
-        finally
-        {
-            _isProcessing = false;
-        }
     }
 
-    private async Task SetTitlesFromFileName()
+    private static JobOutcome CreateOutcome(int successCount, List<(string File, string Error)> errors, CancellationToken ct)
     {
-        if (!_files.Any()) return;
-
-        _isProcessing = true;
-        _processProgress = 0;
-
-        var progress = new Progress<int>(p =>
-        {
-            _processProgress = p;
-            StateHasChanged();
-        });
-
-        try
-        {
-            var titleResult = await MetadataService.SetTitlesFromFileNameAsync(_files, _replaceUmlauts, progress);
-            if (titleResult.HasErrors)
-            {
-                Snackbar.Add($"Titel-Tags für {titleResult.SuccessCount} Dateien gesetzt, {titleResult.Errors.Count} Fehler: {titleResult.FormatErrorSummary()}", Severity.Warning);
-            }
-            else
-            {
-                Snackbar.Add($"Titel-Tags für {titleResult.SuccessCount} Dateien erfolgreich gesetzt!", Severity.Success);
-            }
-            await LoadFiles();
-        }
-        catch (Exception ex)
-        {
-            Snackbar.Add($"Fehler: {ex.Message}", Severity.Error);
-        }
-        finally
-        {
-            _isProcessing = false;
-        }
+        var message = $"{successCount} {(successCount == 1 ? "Datei" : "Dateien")} geändert";
+        if (ct.IsCancellationRequested) message += ", dann abgebrochen";
+        if (errors.Count > 0) message += $", {errors.Count} Fehler: {Path.GetFileName(errors[0].File)}: {errors[0].Error}";
+        return new JobOutcome(message, errors, ct.IsCancellationRequested);
     }
 
-    private async Task ClearAllTitles()
+    protected override Task OnJobFinishedAsync(Job job) => LoadFiles();
+
+    private void SetTitlesFromFileName()
     {
-        if (!_files.Any()) return;
+        if (_files.Count == 0) return;
 
-        _isProcessing = true;
-        _processProgress = 0;
-
-        var progress = new Progress<int>(p =>
+        var files = _files;
+        var replaceUmlauts = _replaceUmlauts;
+        StartJob("Titel-Tags setzen", JobLane.Background, async (progress, ct) =>
         {
-            _processProgress = p;
-            StateHasChanged();
+            var result = await MetadataService.SetTitlesFromFileNameAsync(files, replaceUmlauts, progress, ct);
+            return CreateOutcome(result.SuccessCount, result.Errors, ct);
         });
+    }
 
-        try
+    private void ClearAllTitles()
+    {
+        if (_files.Count == 0) return;
+
+        var files = _files;
+        StartJob("Titel-Tags entfernen", JobLane.Background, async (progress, ct) =>
         {
-            var clearResult = await MetadataService.ClearTitlesAsync(_files, progress);
-            if (clearResult.HasErrors)
-            {
-                Snackbar.Add($"Titel-Tags aus {clearResult.SuccessCount} Dateien entfernt, {clearResult.Errors.Count} Fehler: {clearResult.FormatErrorSummary()}", Severity.Warning);
-            }
-            else
-            {
-                Snackbar.Add($"Titel-Tags aus {clearResult.SuccessCount} Dateien entfernt!", Severity.Info);
-            }
-            await LoadFiles();
-        }
-        catch (Exception ex)
-        {
-            Snackbar.Add($"Fehler: {ex.Message}", Severity.Error);
-        }
-        finally
-        {
-            _isProcessing = false;
-        }
+            var result = await MetadataService.ClearTitlesAsync(files, progress, ct);
+            return CreateOutcome(result.SuccessCount, result.Errors, ct);
+        });
     }
 }

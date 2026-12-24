@@ -13,6 +13,7 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 - **Freigaben**: MediaTaqqer greift nur noch auf Ordner zu, die in den Einstellungen freigegeben sind. Ohne Freigabe lassen sich keine Dateien öffnen. Zuletzt benutzte Ordner werden zum Übernehmen vorgeschlagen, im Docker-Image ist `/media` bereits freigegeben.
 
 ### Hinzugefügt
+- **Aufträge im Hintergrund**: Umbenennen, Packen, Compliance-Check, Auto-Fix, Zeitstempel und Titel-Tags laufen weiter, wenn der Browser geschlossen oder die Seite gewechselt wird. Eine Leiste am unteren Rand zeigt den Fortschritt und bricht ab. Lange Prüfungen blockieren kurze Aktionen wie das Umbenennen nicht.
 - **Verlauf**: Umbenennen, Packen, GoPro, Spuränderungen und Auto-Fix stehen dauerhaft im Verlauf und lassen sich auch nach einem Neustart oder Absturz zurücknehmen. Vor dem Zurücknehmen fragt MediaTaqqer nach, vorhandene Dateien werden dabei nie überschrieben.
 - **Schreibgeschützte Freigaben**: Solche Ordner lassen sich ansehen und prüfen, aber nicht verändern.
 

@@ -1,4 +1,5 @@
 @page "/quick-tools"
+@inherits JobPage
 @inject GoProRenameService GoProService
 @inject SettingsService SettingsService
 @inject FileService FileService
@@ -83,8 +84,8 @@
                                    Color="Color.Success"
                                    StartIcon="@Icons.Material.Filled.Check"
                                    OnClick="ExecuteGoPro"
-                                   Disabled="_isProcessing">
-                            @(_isProcessing ? "Wird umbenannt..." : $"Jetzt {_goproPlan.Count} Clips umbenennen")
+                                   Disabled="IsBusy">
+                            @(IsBusy ? "Wird umbenannt..." : $"Jetzt {_goproPlan.Count} Clips umbenennen")
                         </MudButton>
                     </MudPaper>
                 }
@@ -139,7 +140,8 @@
     private string _goproFolder = string.Empty;
     private string _goproBaseName = string.Empty;
     private List<GoProRenameItem> _goproPlan = [];
-    private bool _isProcessing = false;
+
+    protected override string JobKey => "quick-tools";
 
     private void PlanGoPro()
     {
@@ -150,38 +152,26 @@
         }
     }
 
-    private async Task ExecuteGoPro()
+    private void ExecuteGoPro()
     {
-        if (!_goproPlan.Any()) return;
+        if (_goproPlan.Count == 0) return;
 
-        _isProcessing = true;
+        var plan = _goproPlan;
+        var title = $"GoPro-Umbenennung: {_goproBaseName}";
+        StartJob(title, JobLane.Foreground, async (progress, ct) =>
+        {
+            using var recording = History.Begin(title);
+            var result = await GoProService.ExecuteGoProRenameAsync(plan, progress, ct, recording);
+            var message = $"{result.SuccessCount} {(result.SuccessCount == 1 ? "Clip" : "Clips")} umbenannt";
+            if (result.HasErrors) message += $", {result.Errors.Count} Fehler: {result.FormatErrorSummary()}";
+            return new JobOutcome(message, result.Errors, ct.IsCancellationRequested);
+        });
+    }
 
-        try
-        {
-            GoProRenameResult goproResult;
-            using (var recording = History.Begin($"GoPro-Umbenennung: {_goproBaseName}"))
-            {
-                goproResult = await GoProService.ExecuteGoProRenameAsync(_goproPlan, journal: recording);
-            }
-
-            if (goproResult.HasErrors)
-            {
-                Snackbar.Add($"{goproResult.SuccessCount} GoPro-Dateien umbenannt, {goproResult.Errors.Count} Fehler: {goproResult.FormatErrorSummary()}", Severity.Warning);
-            }
-            else
-            {
-                Snackbar.Add($"Erfolgreich {goproResult.SuccessCount} GoPro-Dateien umbenannt!", Severity.Success);
-            }
-            _goproPlan.Clear();
-        }
-        catch (Exception ex)
-        {
-            Snackbar.Add($"Fehler: {ex.Message}", Severity.Error);
-        }
-        finally
-        {
-            _isProcessing = false;
-        }
+    protected override Task OnJobFinishedAsync(Job job)
+    {
+        _goproPlan = [];
+        return Task.CompletedTask;
     }
 
     private async Task LaunchMkvToolNixGui()

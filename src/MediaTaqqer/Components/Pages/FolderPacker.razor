@@ -1,5 +1,5 @@
 @page "/folder-packer"
-@implements IDisposable
+@inherits JobPage
 @inject FolderPackerService PackerService
 @inject FileService FileService
 @inject SettingsService SettingsService
@@ -186,8 +186,8 @@
                            Size="Size.Large"
                            StartIcon="@Icons.Material.Filled.DriveFileMove"
                            OnClick="ExecuteConsolidation"
-                           Disabled="_isProcessing">
-                    @(_isProcessing ? "Packe Episoden..." : $"Jetzt {_consolidationPlan.Count} Dateien in Staffelordner packen")
+                           Disabled="IsBusy">
+                    @(IsBusy ? "Packe Episoden..." : $"Jetzt {_consolidationPlan.Count} Dateien in Staffelordner packen")
                 </MudButton>
             </MudPaper>
         }
@@ -210,7 +210,7 @@
                                StartIcon="@Icons.Material.Filled.Search"
                                FullWidth="true"
                                OnClick="ScanMoviesFolder"
-                               Disabled="_isProcessing">
+                               Disabled="IsBusy">
                         Filme scannen & Vorschau
                     </MudButton>
                 </MudItem>
@@ -256,26 +256,13 @@
                            Size="Size.Large"
                            StartIcon="@Icons.Material.Filled.DriveFileMove"
                            OnClick="ExecuteMoviePacking"
-                           Disabled="_isProcessing">
-                    @(_isProcessing ? "Verschiebe Filme..." : "Filme in Einzelordner verschieben")
+                           Disabled="IsBusy">
+                    @(IsBusy ? "Verschiebe Filme..." : "Filme in Einzelordner verschieben")
                 </MudButton>
             </MudPaper>
         }
     </MudTabPanel>
 </MudTabs>
-
-@if (_isProcessing)
-{
-    <div class="d-flex align-center gap-4 my-4">
-        <MudProgressLinear Color="Color.Primary" Value="_processProgress" Class="flex-grow-1" />
-        <MudButton Variant="Variant.Filled"
-                   Color="Color.Error"
-                   StartIcon="@Icons.Material.Filled.Cancel"
-                   OnClick="CancelOperation">
-            Abbrechen
-        </MudButton>
-    </div>
-}
 
 @code {
     // Modus 1: Staffelordner packen
@@ -292,9 +279,7 @@
     private string _moviesFolder = string.Empty;
     private List<PackerPlanItem> _moviePackingPlan = [];
 
-    private bool _isProcessing = false;
-    private int _processProgress = 0;
-    private CancellationTokenSource? _processCts;
+    protected override string JobKey => "folder-packer";
 
     private async Task AddSourceFolders()
     {
@@ -421,13 +406,13 @@
     private void RemoveSourceFolder(string folder)
     {
         _sourceFolders.Remove(folder);
-        _consolidationPlan.Clear();
+        _consolidationPlan = [];
     }
 
     private void ClearSourceFolders()
     {
         _sourceFolders.Clear();
-        _consolidationPlan.Clear();
+        _consolidationPlan = [];
         Snackbar.Add("Quellordner geleert.", Severity.Info);
     }
 
@@ -446,88 +431,44 @@
         }
     }
 
-    private async Task ExecuteConsolidation()
+    private void ExecuteConsolidation() => StartPacking("Staffelordner packen", _consolidationPlan, _deleteEmptySourceFolders);
+
+    private void StartPacking(string title, List<PackerPlanItem> plan, bool deleteEmptySourceFolders)
     {
-        if (!_consolidationPlan.Any()) return;
+        if (plan.Count == 0) return;
 
-        _isProcessing = true;
-        _processProgress = 0;
-        _processCts = new CancellationTokenSource();
-
-        var progress = new Progress<int>(p =>
+        StartJob(title, JobLane.Foreground, async (progress, ct) =>
         {
-            _processProgress = p;
-            StateHasChanged();
+            using var recording = History.Begin(title);
+            var result = await PackerService.ExecutePackingAsync(plan, deleteEmptySourceFolders, progress, ct, recording);
+            var message = $"{result.SuccessCount} {(result.SuccessCount == 1 ? "Datei" : "Dateien")} einsortiert";
+            if (result.WasCancelled) message += ", dann abgebrochen";
+            if (result.Errors.Count > 0) message += $", {result.Errors.Count} Fehler: {Path.GetFileName(result.Errors[0].Source)}: {result.Errors[0].Error}";
+            return new JobOutcome(message, result.Errors, result.WasCancelled, plan);
         });
+    }
 
-        try
+    /// <summary>Nach einem Abbruch oder Fehler zeigt die neu berechnete Vorschau, was noch übrig ist.</summary>
+    protected override async Task OnJobFinishedAsync(Job job)
+    {
+        var isComplete = job.State == JobState.Succeeded;
+        if (ReferenceEquals(job.Outcome?.Result, _consolidationPlan))
         {
-            PackerExecutionResult res;
-            using (var recording = History.Begin("Staffelordner packen"))
+            if (isComplete)
             {
-                res = await PackerService.ExecutePackingAsync(_consolidationPlan, _deleteEmptySourceFolders, progress, _processCts.Token, recording);
-            }
-
-            ShowPackingResult(res, $"{res.SuccessCount} Dateien erfolgreich in den Staffelordner gepackt!");
-
-            if (res.WasCancelled)
-            {
-                // Teilweise ausgeführt: Plan neu berechnen, damit er den tatsächlichen Stand zeigt
-                PlanConsolidation();
+                _consolidationPlan = [];
+                _sourceFolders.Clear();
             }
             else
             {
-                _consolidationPlan.Clear();
-                _sourceFolders.Clear();
+                PlanConsolidation();
             }
         }
-        catch (OperationCanceledException)
+        else if (ReferenceEquals(job.Outcome?.Result, _moviePackingPlan))
         {
-            Snackbar.Add("Vorgang abgebrochen.", Severity.Warning);
+            if (isComplete) _moviePackingPlan = [];
+            else await ScanMoviesFolder();
         }
-        catch (Exception ex)
-        {
-            Snackbar.Add($"Fehler: {ex.Message}", Severity.Error);
-        }
-        finally
-        {
-            _processCts?.Dispose();
-            _processCts = null;
-            _isProcessing = false;
-        }
-    }
-
-    private void CancelOperation()
-    {
-        _processCts?.Cancel();
-    }
-
-    private void ShowPackingResult(PackerExecutionResult res, string successMessage)
-    {
-        if (res.WasCancelled)
-        {
-            Snackbar.Add("Vorgang abgebrochen.", Severity.Warning);
-            if (res.SuccessCount > 0)
-            {
-                Snackbar.Add($"{res.SuccessCount} Datei(en) wurden bereits verschoben.", Severity.Info);
-            }
-        }
-
-        if (res.Errors.Any())
-        {
-            var details = string.Join(" | ", res.Errors.Take(3).Select(e => $"{Path.GetFileName(e.Source)}: {e.Error}"));
-            Snackbar.Add($"{res.SuccessCount} Dateien verarbeitet, {res.Errors.Count} Fehler: {details}", Severity.Warning);
-        }
-        else if (!res.WasCancelled)
-        {
-            Snackbar.Add(successMessage, Severity.Success);
-        }
-    }
-
-    public void Dispose()
-    {
-        // Seite wird verlassen: laufenden Vorgang kooperativ stoppen
-        _processCts?.Cancel();
     }
 
     private async Task OnMoviesFolderPicked(string folder)
@@ -557,53 +498,5 @@
         }
     }
 
-    private async Task ExecuteMoviePacking()
-    {
-        if (!_moviePackingPlan.Any()) return;
-
-        _isProcessing = true;
-        _processProgress = 0;
-        _processCts = new CancellationTokenSource();
-
-        var progress = new Progress<int>(p =>
-        {
-            _processProgress = p;
-            StateHasChanged();
-        });
-
-        try
-        {
-            PackerExecutionResult res;
-            using (var recording = History.Begin("Filme in Einzelordner packen"))
-            {
-                res = await PackerService.ExecutePackingAsync(_moviePackingPlan, deleteEmptySourceFolders: false, progress, _processCts.Token, recording);
-            }
-
-            ShowPackingResult(res, $"{res.SuccessCount} Dateien in Jellyfin-Einzelordner einsortiert!");
-
-            if (res.WasCancelled)
-            {
-                // Teilweise ausgeführt: Ordner neu einlesen, damit die Vorschau den tatsächlichen Stand zeigt
-                await ScanMoviesFolder();
-            }
-            else
-            {
-                _moviePackingPlan.Clear();
-            }
-        }
-        catch (OperationCanceledException)
-        {
-            Snackbar.Add("Vorgang abgebrochen.", Severity.Warning);
-        }
-        catch (Exception ex)
-        {
-            Snackbar.Add($"Fehler: {ex.Message}", Severity.Error);
-        }
-        finally
-        {
-            _processCts?.Dispose();
-            _processCts = null;
-            _isProcessing = false;
-        }
-    }
+    private void ExecuteMoviePacking() => StartPacking("Filme in Einzelordner packen", _moviePackingPlan, deleteEmptySourceFolders: false);
 }

@@ -4,7 +4,7 @@
 @inject SettingsService SettingsService
 @inject IFileAccessPolicy Policy
 @inject ISnackbar Snackbar
-@implements IDisposable
+@inherits JobPage
 
 <PageTitle>MKV Compliance-Check - MediaTaqqer</PageTitle>
 
@@ -34,8 +34,8 @@
                            StartIcon="@Icons.Material.Filled.Search"
                            FullWidth="true"
                            OnClick="StartScan"
-                           Disabled="_isScanning || _isFixing">
-                    @(_isScanning ? "Scanne MKVs..." : "Bibliothek scannen")
+                           Disabled="IsBusy">
+                    @(IsBusy ? "Scanne MKVs..." : "Bibliothek scannen")
                 </MudButton>
             </MudItem>
         </MudGrid>
@@ -51,7 +51,7 @@
                            HelperText="@($"Gespeicherte Presets: {PresetDirectory}")"
                            Variant="Variant.Outlined"
                            Margin="Margin.Dense"
-                           Disabled="_isScanning || _isFixing">
+                           Disabled="IsBusy">
                     @foreach (var preset in _presets)
                     {
                         <MudSelectItem T="CompliancePreset" Value="@preset">@preset.Name</MudSelectItem>
@@ -71,7 +71,7 @@
                            StartIcon="@Icons.Material.Filled.Save"
                            FullWidth="true"
                            OnClick="SavePreset"
-                           Disabled="string.IsNullOrWhiteSpace(_presetName) || _isScanning || _isFixing">
+                           Disabled="string.IsNullOrWhiteSpace(_presetName) || IsBusy">
                     Als Preset speichern
                 </MudButton>
             </MudItem>
@@ -101,22 +101,7 @@
     </MudCardContent>
 </MudCard>
 
-@if (_isScanning)
-{
-    <MudCard Elevation="2" Class="pa-4 mb-4">
-        <MudText Typo="Typo.subtitle2" Class="mb-2">MKV-Dateien werden analysiert... (@_scanProgress%)</MudText>
-        <MudProgressLinear Color="Color.Primary" Value="_scanProgress" Class="my-2" />
-        <MudButton Variant="Variant.Outlined"
-                   Color="Color.Error"
-                   Size="Size.Small"
-                   StartIcon="@Icons.Material.Filled.Cancel"
-                   Disabled="_isCancelling"
-                   OnClick="CancelOperation">
-            @(_isCancelling ? "Wird abgebrochen..." : "Abbrechen")
-        </MudButton>
-    </MudCard>
-}
-else if (_scanResult != null)
+@if (_scanResult != null)
 {
     @if (_scanResult.Problems.Count > 0)
     {
@@ -210,26 +195,13 @@ else if (_scanResult != null)
                            Color="Color.Success"
                            Size="Size.Medium"
                            StartIcon="@Icons.Material.Filled.AutoFixHigh"
-                           Disabled="_isFixing || _scanResult.AutoFixableViolationsCount == 0"
+                           Disabled="IsBusy || _scanResult.AutoFixableViolationsCount == 0"
                            OnClick="ExecuteAutoFix">
-                    @(_isFixing ? "Behebe Verstöße..." : $"Alle {_scanResult.AutoFixableViolationsCount} Verstöße auto-fixen")
+                    @($"Alle {_scanResult.AutoFixableViolationsCount} Verstöße auto-fixen")
                 </MudButton>
             </CardHeaderActions>
         </MudCardHeader>
         <MudCardContent>
-            @if (_isFixing)
-            {
-                <MudProgressLinear Color="Color.Success" Value="_fixProgress" Class="my-3" />
-                <MudButton Variant="Variant.Outlined"
-                           Color="Color.Error"
-                           Size="Size.Small"
-                           StartIcon="@Icons.Material.Filled.Cancel"
-                           Disabled="_isCancelling"
-                           OnClick="CancelOperation">
-                    @(_isCancelling ? "Wird abgebrochen..." : "Abbrechen")
-                </MudButton>
-            }
-
             <MudTable Items="FilteredResults" Dense="true" Hover="true" Elevation="0" Outlined="true" FixedHeader="true" Height="420px">
                 <HeaderContent>
                     <MudTh Style="width: 50px;">Status</MudTh>
@@ -300,13 +272,8 @@ else if (_scanResult != null)
     private bool _recursive = true;
     private List<ComplianceRule> _rules = [];
     private ComplianceScanResult? _scanResult;
-    private bool _isScanning = false;
-    private int _scanProgress = 0;
-    private bool _isFixing = false;
-    private int _fixProgress = 0;
+    protected override string JobKey => "mkv-compliance";
     private string _filter = "failed";
-    private CancellationTokenSource? _cts;
-    private bool _isCancelling;
 
     private IEnumerable<FileComplianceResult> FilteredResults
     {
@@ -330,6 +297,8 @@ else if (_scanResult != null)
 
     protected override async Task OnInitializedAsync()
     {
+        // Ergebnis des letzten Laufs wieder anzeigen, auch wenn die Seite zwischendurch zu war
+        _scanResult = Jobs.Jobs.Select(j => j.Key == JobKey ? j.Outcome?.Result as ComplianceScanResult : null).FirstOrDefault(result => result != null);
         _rules = CompliancePreset.CreateDefault().Rules;
         await LoadPresetsAsync(CompliancePreset.CreateDefault().Name);
 
@@ -419,7 +388,7 @@ else if (_scanResult != null)
         await SettingsService.AddRecentFolderAsync(folder);
     }
 
-    private async Task StartScan()
+    private void StartScan()
     {
         if (!Policy.IsAccessibleFolder(_selectedFolder))
         {
@@ -427,99 +396,50 @@ else if (_scanResult != null)
             return;
         }
 
-        using var cts = new CancellationTokenSource();
-        _cts = cts;
-        _isCancelling = false;
-        _isScanning = true;
-        _scanProgress = 0;
-
-        var progress = new Progress<int>(p =>
+        var folder = _selectedFolder;
+        // Eigene Kopien: Während des Laufs darf jemand die Regeln weiter bearbeiten
+        var rules = _rules.Select(r => r.Clone()).ToList();
+        var recursive = _recursive;
+        StartJob($"Compliance-Check: {Policy.ToDisplayPath(folder)}", JobLane.Background, async (progress, ct) =>
         {
-            _scanProgress = p;
-            StateHasChanged();
+            var result = await ComplianceService.ScanFolderAsync(folder, rules, recursive, progress, ct);
+            var message = result.WasCancelled
+                ? $"abgebrochen nach {result.TotalFiles} MKVs, der Rest fehlt im Ergebnis"
+                : $"{result.TotalFiles} MKVs geprüft, {result.FailedFiles} mit Verstößen";
+            return new JobOutcome(message, WasCancelled: result.WasCancelled, Result: result);
         });
-
-        try
-        {
-            _scanResult = await ComplianceService.ScanFolderAsync(_selectedFolder, _rules, _recursive, progress, cts.Token);
-            if (_scanResult.WasCancelled)
-            {
-                Snackbar.Add($"Scan abgebrochen: {_scanResult.TotalFiles} MKVs geprüft, der Rest fehlt im Ergebnis.", Severity.Warning);
-                return;
-            }
-
-            Snackbar.Add($"Scan abgeschlossen: {_scanResult.TotalFiles} MKVs geprüft, {_scanResult.FailedFiles} mit Verstößen.", Severity.Info);
-        }
-        catch (Exception ex)
-        {
-            Snackbar.Add($"Fehler beim Scannen: {ex.Message}", Severity.Error);
-        }
-        finally
-        {
-            _isScanning = false;
-            _cts = null;
-        }
     }
 
-    private async Task ExecuteAutoFix()
+    private void ExecuteAutoFix()
     {
         if (_scanResult == null || !_scanResult.Results.Any()) return;
 
-        using var cts = new CancellationTokenSource();
-        _cts = cts;
-        _isCancelling = false;
-        _isFixing = true;
-        _fixProgress = 0;
-
-        var progress = new Progress<int>(p =>
+        var files = _scanResult.Results.ToList();
+        var title = $"Auto-Fix: {_selectedPreset?.Name ?? "eigene Regeln"}";
+        StartJob(title, JobLane.Background, async (progress, ct) =>
         {
-            _fixProgress = p;
-            StateHasChanged();
+            using var recording = History.Begin(title);
+            var result = await ComplianceService.AutoFixAsync(files, progress, ct, recording);
+            var message = $"{result.SuccessCount} {(result.SuccessCount == 1 ? "MKV" : "MKVs")} korrigiert";
+            if (result.WasCancelled) message += ", dann abgebrochen";
+            if (result.HasErrors) message += $", {result.Errors.Count} Fehler: {result.FormatErrorSummary()}";
+            return new JobOutcome(message, result.Errors, result.WasCancelled, result);
         });
-
-        try
-        {
-            BatchResult fixResult;
-            using (var recording = History.Begin($"Auto-Fix: {_selectedPreset?.Name ?? "eigene Regeln"}"))
-            {
-                fixResult = await ComplianceService.AutoFixAsync(_scanResult.Results, progress, cts.Token, recording);
-            }
-
-            if (fixResult.HasErrors)
-            {
-                Snackbar.Add($"{fixResult.SuccessCount} MKV-Dateien korrigiert, {fixResult.Errors.Count} fehlgeschlagen: {fixResult.FormatErrorSummary()}", Severity.Warning);
-            }
-            else
-            {
-                Snackbar.Add($"{fixResult.SuccessCount} MKV-Dateien erfolgreich auf Jellyfin-Standard korrigiert!", Severity.Success);
-            }
-
-            if (fixResult.WasCancelled)
-            {
-                Snackbar.Add("Auto-Fix abgebrochen. Bereits korrigierte Dateien lassen sich im Verlauf zurücknehmen.", Severity.Warning);
-                return;
-            }
-
-            // Re-Scan um aktuelle Konformität zu bestätigen
-            await StartScan();
-        }
-        catch (Exception ex)
-        {
-            Snackbar.Add($"Fehler beim Auto-Fix: {ex.Message}", Severity.Error);
-        }
-        finally
-        {
-            _isFixing = false;
-            _cts = null;
-        }
     }
 
-    private void CancelOperation()
+    protected override Task OnJobFinishedAsync(Job job)
     {
-        _isCancelling = true;
-        _cts?.Cancel();
+        switch (job.Outcome?.Result)
+        {
+            case ComplianceScanResult scanResult:
+                _scanResult = scanResult;
+                break;
+            case BatchResult { WasCancelled: false }:
+                StartScan(); // bestätigt den neuen Stand
+                break;
+        }
+
+        return Task.CompletedTask;
     }
 
-    /// <summary>Wer die Seite verlässt, sieht das Ergebnis nicht mehr: Lauf nach der aktuellen Datei beenden.</summary>
-    public void Dispose() => _cts?.Cancel();
 }

@@ -1,0 +1,48 @@
+@implements IDisposable
+@inject JobService Jobs
+@inject ISnackbar Snackbar
+
+@* Leiste am unteren Rand, auf jeder Seite sichtbar, solange Aufträge laufen. Meldet auch deren Ende. *@
+@if (_active.Count > 0)
+{
+    <MudPaper Elevation="8" Class="pa-3" Style="position: sticky; bottom: 0; z-index: 10;">
+        @foreach (var job in _active)
+        {
+            <JobProgress @key="job" Job="job" Class="my-1" />
+        }
+    </MudPaper>
+}
+
+@code {
+    private List<Job> _active = [];
+
+    protected override void OnInitialized()
+    {
+        Refresh();
+        Jobs.OnChanged += HandleChanged;
+        Jobs.OnFinished += HandleFinished;
+    }
+
+    public void Dispose()
+    {
+        Jobs.OnChanged -= HandleChanged;
+        Jobs.OnFinished -= HandleFinished;
+    }
+
+    private void Refresh() => _active = Jobs.Jobs.Where(j => !j.IsFinished).Reverse().ToList();
+
+    private void HandleChanged(Job job) => InvokeAsync(() =>
+    {
+        Refresh();
+        StateHasChanged();
+    });
+
+    private void HandleFinished(Job job) => InvokeAsync(() => Snackbar.Add($"{job.Title}: {job.Outcome!.Message}", GetSeverity(job.State)));
+
+    private static Severity GetSeverity(JobState state) => state switch
+    {
+        JobState.Succeeded => Severity.Success,
+        JobState.Failed => Severity.Error,
+        _ => Severity.Warning
+    };
+}
