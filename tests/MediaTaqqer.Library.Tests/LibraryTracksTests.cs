@@ -46,7 +46,7 @@ public sealed class LibraryTracksTests : IDisposable
         var entry = await AddShowAsync(("S01E01.mkv", ["audio:ger*", "audio:spa", "sub:ger*"]));
         _fixture.Catalog.SetTitleProfile(MediaKind.Show, 2, CompliancePreset.Anime);
 
-        Assert.Contains("'ger' statt 'es'", Assert.Single(await CheckAsync(entry)));
+        Assert.Contains("Deutsch statt Spanisch", Assert.Single(await CheckAsync(entry)));
 
         _fixture.Catalog.Clear();
         await _fixture.Scanner.ScanAsync();
@@ -63,7 +63,7 @@ public sealed class LibraryTracksTests : IDisposable
         await _fixture.ConfigureAsync(s => s.ShowProfile = "Englisch");
         var entry = await AddShowAsync(("S01E01.mkv", ["audio:ger*", "audio:eng"]));
 
-        Assert.Contains("'ger' statt 'eng'", Assert.Single(await CheckAsync(entry)));
+        Assert.Contains("Deutsch statt Englisch", Assert.Single(await CheckAsync(entry)));
 
         // Gibt es das eingestellte Profil nicht mehr, gilt das mitgelieferte
         await _fixture.ConfigureAsync(s => s.ShowProfile = "gelöscht");

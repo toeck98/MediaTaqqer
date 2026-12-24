@@ -49,7 +49,7 @@ public sealed class LibraryJobs(JobService jobs, LibraryScanner scanner, Library
     }
 
     private static JobOutcome Describe(BatchResult result, string verb) =>
-        new($"{Count(result.SuccessCount, "Datei", "Dateien")} {verb}.", result.Errors.Select(e => (Path.GetFileName(e.Item1), e.Item2)).ToList(), result.WasCancelled);
+        new($"{Count(result.SuccessCount, "Datei", "Dateien")} {verb}{(result.Errors.Count > 0 ? $", {result.Errors.Count} fehlgeschlagen" : "")}.", result.Errors.Select(e => (Path.GetFileName(e.Item1), e.Item2)).ToList(), result.WasCancelled);
 
     private static string Count(int count, string one, string many) => $"{count} {(count == 1 ? one : many)}";
 }

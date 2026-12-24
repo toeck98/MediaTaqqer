@@ -109,6 +109,23 @@ public sealed class LibraryRemuxerTests : IDisposable
         Assert.Equal(["S01E01.de.forced.srt", "S01E01.mkv"], _fixture.FilesIn(Folder));
     }
 
+    [Fact]
+    public async Task Success_KeepsPermissionsAndTimestamp()
+    {
+        var plans = await PlanAsync();
+        var path = plans[0].Plan.FilePath;
+        var time = new DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc);
+        const UnixFileMode mode = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.GroupRead | UnixFileMode.GroupWrite;
+        File.SetLastWriteTimeUtc(path, time);
+        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(path, mode);
+
+        Assert.Empty((await _fixture.Remuxer.ExecuteAsync(plans)).Errors);
+
+        Assert.Equal("neu", Read());
+        Assert.Equal(time, File.GetLastWriteTimeUtc(path));
+        if (!OperatingSystem.IsWindows()) Assert.Equal(mode, File.GetUnixFileMode(path));
+    }
+
     [Theory]
     [InlineData(49.7, 4)]
     [InlineData(50.3, 4)]

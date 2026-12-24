@@ -9,6 +9,19 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 
 ## [Unreleased]
 
+## [2.3.0] - 2026-12-24
+
+### Hinzugefügt
+- **Profile für Spuren**: Je ein Profil für Filme und Serien, einzelne Titel können abweichen. Mitgeliefert sind „Deutsch“, „Anime“ (Originalton mit deutschen Untertiteln) und das bisherige „Jellyfin Standard (Deutsch)“. Eigene Presets gelten weiter und lassen sich auf der Seite Compliance-Check bearbeiten.
+- **Verstöße in der Bibliothek**: MediaTaqqer zeigt bei jeder Datei, was vom Profil abweicht, und korrigiert Standard- und Forced-Angaben für ganze Titel oder eine Auswahl.
+- **Sprache eintragen**: Spuren ohne Sprachangabe lassen sich für alle gleich aufgebauten Dateien einer Serie auf einmal benennen.
+- **Spuren bereinigen**: Entfernt auf Wunsch andere Sprachen, sortiert die Spuren und bettet Untertiteldateien ein, ohne Bild und Ton umzurechnen. Deutsch, die Originalsprache und Spuren ohne Sprachangabe bleiben immer. Die neue Datei wird erst geprüft, dann kommt das Original in den Papierkorb; der Vorgang lässt sich zurücknehmen.
+- **Empfehlung bei Dubletten**: MediaTaqqer vergleicht Quelle, Auflösung und Größe und nennt die bessere Datei. Gelöscht wird nichts von selbst.
+
+### Geändert
+- **Eingang**: Bei schon vorhandenen Folgen und Filmen steht dabei, ob die neue Datei besser oder schlechter ist.
+- **Compliance-Check**: Meldungen nennen Sprachen mit deutschem Namen statt mit Kürzel.
+
 ## [2.2.0] - 2026-12-24
 
 ### Hinzugefügt

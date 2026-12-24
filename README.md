@@ -10,6 +10,7 @@ Die Anwendung ersetzt und modernisiert den ursprünglichen WinForms-Dateimanager
 
 - **Eingang**: Erkennt neue Filme und Folgen, nennt bei Zweifeln den Grund und sortiert sie nach Bestätigung in die Bibliothek ein.
 - **Bibliothek**: Zeigt den Bestand mit Postern und Spuren, findet fehlende Folgen und Dubletten und benennt Titel auf Wunsch einheitlich um.
+- **Spuren nach Profil**: Prüft Sprachen und Standardspuren im ganzen Bestand, korrigiert sie gesammelt und schreibt MKV-Dateien auf Wunsch ohne überflüssige Sprachen neu.
 - **Serien- & Film-Umbenennung**: Direkte Konvertierung in das offizielle Jellyfin-Format (`S01E01`, Multi-Episodes `S01E01-E02`).
 - **Episodenguides**: Scraping von wunschliste.de, TMDb-API-Anbindung sowie manuelle Listen.
 - **Sidecar-Sync**: Synchrones Mit-Umbenennen externer Untertitel (`.ger.forced.srt`), `.nfo` und Vorschaubilder.

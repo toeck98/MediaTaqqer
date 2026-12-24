@@ -120,7 +120,7 @@ public sealed class LibraryRemuxer(
         {
             await WriteAsync(plan, part, report, ct);
             EnsureMatches(plan, before, await mkvTool.GetFileInfoAsync(part, ct));
-            KeepTimestamp(file, part);
+            KeepAttributes(file, part);
         }
         catch
         {
@@ -207,11 +207,12 @@ public sealed class LibraryRemuxer(
         return part;
     }
 
-    /// <summary>Die Datei ist inhaltlich dieselbe, Medienserver sollen sie nicht für neu halten.</summary>
-    private static void KeepTimestamp(FileInfo source, string part)
+    /// <summary>Die Datei ist inhaltlich dieselbe: Medienserver sollen sie weiter lesen dürfen und nicht für neu halten.</summary>
+    private static void KeepAttributes(FileInfo source, string part)
     {
         try
         {
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(part, source.UnixFileMode);
             File.SetLastWriteTimeUtc(part, source.LastWriteTimeUtc);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
