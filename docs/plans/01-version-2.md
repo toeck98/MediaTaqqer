@@ -1,6 +1,6 @@
 # Plan 01 – MediaTaqqer 2: vom Umbenenner zur Medienwerkstatt
 
-> **Status:** Entscheidungen getroffen am 24.12.2026 ([Abschnitt 9](#9-entscheidungen)), noch nichts umgesetzt.
+> **Status:** Entscheidungen getroffen am 24.12.2026 ([Abschnitt 9](#9-entscheidungen)). M0 ist umgesetzt (v1.4.0).
 > Vorbilder: ComicBäqqer (Architektur, Bedienung) und Sonarr/Radarr/Bazarr (Import, Benennung, Qualitätsregeln). Abschnitt 3.2
 > bis 3.4 beruht auf deren gelesenem Quellcode.
 
@@ -224,7 +224,7 @@ Bestehende Werkzeuge bleiben über die ganze Umbauzeit nutzbar und werden erst e
 
 Jeder Meilenstein ist einzeln nutzbar und wird als Release veröffentlicht. Größe: S = ein kleiner PR, M = ein größerer, L = mehrere PRs.
 
-### M0 – Richtig umbenennen (v1.4.0)
+### M0 – Richtig umbenennen (v1.4.0) ✅
 
 Behebt Fehler, die heute falsche Dateinamen erzeugen. Unabhängig von allem Weiteren und **zuerst umzusetzen**.
 
@@ -234,7 +234,7 @@ Behebt Fehler, die heute falsche Dateinamen erzeugen. Unabhängig von allem Weit
 | 0.2 | Stapel in zwei Phasen über Zwischennamen; Konfliktprüfung gegen den Endzustand; bei Fehler Rückkehr zum Ausgangsnamen (F4) | M |
 | 0.3 | Fehler aus TMDb und Verzeichnisscan anzeigen, Schlüsseltest in den Einstellungen (F5) | S |
 | 0.4 | Compliance: externe Untertitel, mehrere Standardspuren, vollständige ISO-639-Zuordnung, Abbrechen (F6, F7) | M |
-| 0.5 | CI baut das Docker-Image und ruft Startseite und `blazor.web.js` ab | S |
+| 0.5 | CI baut das Docker-Image, ruft Startseite und `blazor.web.js` ab und testet mit echtem MKVToolNix und ExifTool | S |
 
 **Abnahme:** Für die drei nachgestellten Fälle aus 2.1 gibt es Tests, die heute fehlschlagen und danach bestehen. Keine Datei ohne
 erkannte Folge kann ausgeführt werden. Verschieben um eins funktioniert.

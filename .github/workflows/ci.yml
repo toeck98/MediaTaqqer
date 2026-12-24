@@ -44,3 +44,30 @@ jobs:
 
       - name: Test
         run: dotnet test --configuration Release --no-build --verbosity normal
+
+  docker:
+    name: Docker image & real tools
+    # Eigene Branches sind schon über "push" abgedeckt, Pull Requests nur aus Forks
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: >-
+      ${{ github.event_name != 'pull_request'
+      && fromJSON('["self-hosted", "linux", "x64", "proxmox"]')
+      || 'ubuntu-latest' }}
+    env:
+      IMAGE: mediataqqer:ci-${{ github.run_id }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Test with real MKVToolNix and ExifTool
+        run: docker build --file tests/Dockerfile .
+
+      - name: Build image
+        run: docker build --tag "$IMAGE" .
+
+      - name: Smoke test
+        run: scripts/smoke-test.sh "$IMAGE"
+
+      - name: Remove image
+        if: always()
+        run: docker image rm --force "$IMAGE"

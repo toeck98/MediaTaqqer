@@ -9,12 +9,23 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-24
+
 ### Hinzugefügt
+- **Folgen von Hand zuordnen**: Datei und Folge auswählen, „Zuordnen“. Die Listen zeigen, welche Datei zu welcher Folge gehört, welche offen ist und welche Folge keine Datei hat.
 - **Compliance-Check abbrechen**: Scan und Auto-Fix lassen sich abbrechen. Die gerade bearbeitete Datei wird dabei immer fertig geschrieben.
 - **TMDb-Key prüfen**: Die Einstellungen testen den eingetragenen API-Key auf Knopfdruck.
 - **Lizenz**: MediaTaqqer steht jetzt unter der MIT-Lizenz.
 
+### Geändert
+- **Zuordnung nach Nummer**: Dateien werden über die Staffel- und Folgennummer im Dateinamen zugeordnet statt über ihre Position in der Liste. „Der Reihe nach“ gibt es weiter, aber nur noch auf Knopfdruck.
+
 ### Behoben
+- **Falsche Folgennamen bei Lücken**: Fehlte eine Datei, bekamen alle folgenden Dateien den Namen der falschen Folge. Dateien ohne erkannte Folge oder aus einer anderen Staffel werden jetzt nicht mehr umbenannt.
+- **Umbenennen im Kreis**: Tauschen und Verschieben um eins (01→02, 02→03) funktioniert, bei einem Fehler wird der Ausgangszustand wiederhergestellt.
+- **Häkchen „Sidecars“** hatte keine Wirkung.
+- **Umlaute unter Linux und in Docker**: Ohne gesetzte Sprachumgebung schnitt MKVToolNix Spur- und Dateinamen am ersten Umlaut ab (aus „Größe“ wurde „Gr“). Externe Programme laufen jetzt immer mit UTF-8.
+- **Datum setzen abbrechen**: Ein Abbruch beendet `mkvpropedit` und ExifTool nicht mehr mitten im Schreiben.
 - **MKV-Editor und Auto-Fix änderten keine Dateien**: Spuren wurden mit einem falschen Selektor angesprochen, `mkvpropedit` lehnte deshalb jede Änderung ab. Beide Funktionen arbeiten jetzt mit echten Dateien.
 - **Compliance-Check, Standardspuren**: Sind mehrere Audio- oder Untertitelspuren zugleich Standard, wird das jetzt erkannt und auf eine Spur korrigiert. Kommentarspuren werden dabei nicht mehr zum Standard.
 - **Compliance-Check, externe Untertitel**: Untertiteldateien neben dem Video (z. B. `Film.de.forced.srt`) zählen mit und lösen keine falsche Meldung mehr aus.

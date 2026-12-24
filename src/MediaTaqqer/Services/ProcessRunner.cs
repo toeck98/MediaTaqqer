@@ -19,6 +19,15 @@ public class ProcessRunner : IProcessRunner
         _logger = logger ?? NullLogger<ProcessRunner>.Instance;
     }
 
+    /// <summary>Welche Zeichenkodierung ein Programm annimmt: LC_ALL geht vor LC_CTYPE, das vor LANG.</summary>
+    internal static bool UsesUtf8Locale(string? lcAll, string? lcCtype, string? lang)
+    {
+        var effective = new[] { lcAll, lcCtype, lang }.FirstOrDefault(value => !string.IsNullOrEmpty(value));
+        return effective != null &&
+               (effective.Contains("UTF-8", StringComparison.OrdinalIgnoreCase) ||
+                effective.Contains("UTF8", StringComparison.OrdinalIgnoreCase));
+    }
+
     public async Task<ProcessResult> RunAsync(
         string fileName,
         IReadOnlyList<string> arguments,
@@ -44,6 +53,16 @@ public class ProcessRunner : IProcessRunner
         foreach (var argument in arguments)
         {
             psi.ArgumentList.Add(argument);
+        }
+
+        if (!OperatingSystem.IsWindows() && !UsesUtf8Locale(
+                Environment.GetEnvironmentVariable("LC_ALL"),
+                Environment.GetEnvironmentVariable("LC_CTYPE"),
+                Environment.GetEnvironmentVariable("LANG")))
+        {
+            // In Containern und Systemdiensten fehlt die Sprachumgebung oft. MKVToolNix schneidet Dateinamen und
+            // Spurnamen dann am ersten Umlaut ab, ohne einen Fehler zu melden.
+            psi.Environment["LC_ALL"] = "C.UTF-8";
         }
 
         using var process = new Process { StartInfo = psi };
