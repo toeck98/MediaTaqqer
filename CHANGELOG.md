@@ -9,6 +9,13 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 
 ## [Unreleased]
 
+## [2.4.0] - 2026-12-24
+
+### Hinzugefügt
+- **Jellyfin-Anbindung**: Nach Einsortieren, Umbenennen, Spurenänderungen und Zurücknehmen nennt MediaTaqqer Jellyfin genau die geänderten Pfade. Ein voller Bibliotheksscan ist dafür nicht mehr nötig. Ist Jellyfin gerade aus, holt MediaTaqqer die Meldung nach. Die Pfadzuordnung zwischen beiden Programmen schlägt „Verbindung prüfen“ vor.
+- **Jellyfin-Abgleich**: Neue Seite, die zeigt, was Jellyfin falsch oder gar nicht erkannt hat, welche Dateien dort fehlen und welche es nicht mehr gibt.
+- **Webhook**: Meldet beendete Aufträge als JSON an eine eigene Adresse, zum Beispiel an Home Assistant.
+
 ## [2.3.0] - 2026-12-24
 
 ### Hinzugefügt

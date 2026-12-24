@@ -1,6 +1,6 @@
 # Plan 01 – MediaTaqqer 2: vom Umbenenner zur Medienwerkstatt
 
-> **Status:** Entscheidungen getroffen am 24.12.2026 ([Abschnitt 9](#9-entscheidungen)). M0 (v1.4.0), M1 (v2.0.0), M2 (v2.1.0, ohne Paket 2.9), M3 (v2.2.0) und M4 (v2.3.0) sind umgesetzt.
+> **Status:** Entscheidungen getroffen am 24.12.2026 ([Abschnitt 9](#9-entscheidungen)). M0 (v1.4.0), M1 (v2.0.0), M2 (v2.1.0, ohne Paket 2.9), M3 (v2.2.0), M4 (v2.3.0) und M5 (v2.4.0) sind umgesetzt.
 > Vorbilder: ComicBäqqer (Architektur, Bedienung) und Sonarr/Radarr/Bazarr (Import, Benennung, Qualitätsregeln). Abschnitt 3.2
 > bis 3.4 beruht auf deren gelesenem Quellcode.
 
@@ -311,7 +311,7 @@ bereits ausgestrahlten Folgen. Der Bestand lässt sich löschen und verlustfrei 
 **Abnahme:** Nach einem Remux stimmen Laufzeit (99,5 bis 100,5 %) und verbleibende Spuren mit dem Plan überein, sonst bleibt das Original. Bestehende
 Presets werden übernommen.
 
-### M5 – Jellyfin-Anbindung (v2.4.0)
+### M5 – Jellyfin-Anbindung (v2.4.0) ✅
 
 | Paket | Inhalt | Größe |
 |---|---|---|

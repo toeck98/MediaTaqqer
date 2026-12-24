@@ -1,0 +1,99 @@
+@inject JellyfinClient Client
+@inject ISnackbar Snackbar
+@inject IFileAccessPolicy Policy
+
+@* Gespeichert wird zusammen mit den übrigen Einstellungen. *@
+<MudCard Elevation="2" Style="height: 100%;">
+    <MudCardHeader>
+        <CardHeaderAvatar>
+            <MudAvatar Color="Color.Primary">
+                <MudIcon Icon="@Icons.Material.Filled.LiveTv" />
+            </MudAvatar>
+        </CardHeaderAvatar>
+        <CardHeaderContent>
+            <MudText Typo="Typo.h6">Jellyfin</MudText>
+            <MudText Typo="Typo.body2" Color="Color.Secondary">Änderungen sofort anzeigen und Erkanntes abgleichen</MudText>
+        </CardHeaderContent>
+    </MudCardHeader>
+    <MudCardContent>
+        <MudStack Spacing="3">
+            <MudTextField @bind-Value="Value.Url" Label="Adresse" Placeholder="http://server:8096" Immediate="true" Variant="Variant.Outlined"
+                          HelperText="Wie im Browser. Leer lassen, wenn du Jellyfin nicht anbinden möchtest." />
+            <MudTextField @bind-Value="Value.ApiKey" Label="API-Schlüssel" InputType="InputType.Password" Immediate="true" Variant="Variant.Outlined"
+                          HelperText="In Jellyfin unter Dashboard, API-Schlüssel anlegen" />
+            <div class="d-flex align-center gap-3">
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Cable" Disabled="@(_isChecking || !Value.IsConfigured)" OnClick="CheckAsync">
+                    @(_isChecking ? "Prüfe …" : "Verbindung prüfen")
+                </MudButton>
+                @if (_isChecking)
+                {
+                    <MudProgressCircular Indeterminate="true" Size="Size.Small" Color="Color.Primary" />
+                }
+            </div>
+            @if (Value.IsConfigured)
+            {
+                <MudSwitch @bind-Value="Value.ReportChanges" Color="Color.Primary" Label="Jellyfin geänderte Dateien melden" />
+                @if (Libraries.Count > 0)
+                {
+                    <div>
+                        <MudText Typo="Typo.subtitle2">Wo sieht Jellyfin diese Ordner?</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">Leer heißt: unter demselben Pfad. „Verbindung prüfen“ trägt Vorschläge ein.</MudText>
+                    </div>
+                    @foreach (var path in Libraries.Select(l => l.Path).Where(p => p.Length > 0).Distinct())
+                    {
+                        <MudTextField @key="path" T="string" Value="@(Value.GetRemotePath(path) ?? string.Empty)" ValueChanged="@(v => SetRemotePath(path, v))"
+                                      Label="@Policy.ToDisplayPath(path)" Placeholder="@path" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                    }
+                }
+                @if (_locations.Count > 0)
+                {
+                    <MudText Typo="Typo.body2" Color="Color.Secondary">Ordner in Jellyfin: @string.Join(", ", _locations)</MudText>
+                }
+            }
+        </MudStack>
+    </MudCardContent>
+</MudCard>
+
+@code {
+    /// <summary>Wird direkt bearbeitet.</summary>
+    [Parameter, EditorRequired] public JellyfinSettings Value { get; set; } = null!;
+    [Parameter, EditorRequired] public IReadOnlyList<LibrarySettings> Libraries { get; set; } = [];
+
+    private bool _isChecking;
+    private List<string> _locations = [];
+
+    private void SetRemotePath(string local, string remote)
+    {
+        Value.Paths.RemoveAll(p => p.Local == local);
+        if (!string.IsNullOrWhiteSpace(remote)) Value.Paths.Add(new JellyfinPath { Local = local, Remote = remote.Trim() });
+    }
+
+    private async Task CheckAsync()
+    {
+        _isChecking = true;
+        try
+        {
+            var info = await Client.GetInfoAsync(Value);
+            var folders = await Client.GetFoldersAsync(Value);
+            _locations = folders.SelectMany(f => f.Locations).ToList();
+
+            var open = 0;
+            foreach (var library in Libraries.Where(l => l.Path.Length > 0 && Value.GetRemotePath(l.Path) == null))
+            {
+                if (JellyfinPathMapper.Propose(library, folders) is not { } remote) open++;
+                else if (remote != library.Path) SetRemotePath(library.Path, remote);
+            }
+
+            if (open > 0) Snackbar.Add("Verbunden. Nicht jeder Ordner ließ sich zuordnen, bitte unten ergänzen und speichern.", Severity.Warning);
+            else Snackbar.Add($"Verbunden mit {info.ServerName}, Jellyfin {info.Version}. Mit 'Einstellungen speichern' übernehmen.", Severity.Success);
+        }
+        catch (JellyfinException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _isChecking = false;
+        }
+    }
+}

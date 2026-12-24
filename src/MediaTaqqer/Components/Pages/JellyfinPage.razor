@@ -1,0 +1,163 @@
+@page "/jellyfin"
+@inherits JobPage
+@inject SettingsService SettingsService
+@inject LibraryCatalog Catalog
+@inject JellyfinCheck Check
+@inject JellyfinUpdater Updater
+@inject IFileAccessPolicy Policy
+@inject ISnackbar Snackbar
+
+<PageTitle>Jellyfin-Abgleich - MediaTaqqer</PageTitle>
+
+<MudText Typo="Typo.h5" Class="mb-1">
+    <MudIcon Icon="@Icons.Material.Filled.LiveTv" Class="mr-2" />
+    Jellyfin-Abgleich
+</MudText>
+<MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">
+    Vergleicht deine Bibliothek mit dem, was Jellyfin daraus gemacht hat. Dabei ändert sich nichts.
+</MudText>
+
+@if (_settings == null)
+{
+    <MudProgressCircular Indeterminate="true" Color="Color.Primary" />
+}
+else if (!_settings.Jellyfin.IsConfigured)
+{
+    <MudAlert Severity="Severity.Info">Trage zuerst in den <MudLink Href="/settings">Einstellungen</MudLink> Adresse und API-Schlüssel von Jellyfin ein.</MudAlert>
+}
+else if (!_hasCatalog)
+{
+    <MudAlert Severity="Severity.Info">Lies zuerst die <MudLink Href="/library">Bibliothek</MudLink> ein, damit es etwas zu vergleichen gibt.</MudAlert>
+}
+else
+{
+    <MudStack Row="true" AlignItems="AlignItems.Center" Spacing="3" Wrap="Wrap.Wrap" Class="mb-4">
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" StartIcon="@Icons.Material.Filled.CompareArrows" Disabled="IsBusy" OnClick="Compare">
+            @(IsBusy ? "Vergleiche …" : "Abgleichen")
+        </MudButton>
+        @if (Reportable.Count > 0)
+        {
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Refresh" Disabled="@(IsBusy || _isReporting)" OnClick="ReportAsync">
+                Jellyfin neu einlesen lassen
+            </MudButton>
+        }
+        @if (Check.Latest is { } latest)
+        {
+            <MudText Typo="Typo.body2" Color="Color.Secondary">Stand @latest.CreatedAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm"), @latest.TitleCount Titel verglichen</MudText>
+        }
+    </MudStack>
+
+    @if (IsBusy)
+    {
+        <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mb-4" />
+    }
+
+    @if (Check.Latest is { } report)
+    {
+        @if (report.Findings.Count == 0)
+        {
+            <MudAlert Severity="Severity.Success">Jellyfin zeigt alles so, wie es in der Bibliothek liegt.</MudAlert>
+        }
+        @foreach (var group in report.Findings.GroupBy(f => f.Kind))
+        {
+            <MudPaper Elevation="2" Class="pa-4 mb-4">
+                <MudText Typo="Typo.h6">@GetTitle(group.Key) (@group.Count())</MudText>
+                <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-2">@GetHint(group.Key)</MudText>
+                @foreach (var finding in group.Take(_shown.GetValueOrDefault(group.Key, PageSize)))
+                {
+                    <MudDivider />
+                    <div class="d-flex align-center flex-wrap gap-2 py-2">
+                        <div class="flex-grow-1" style="min-width: 0; flex-basis: 20rem;">
+                            <MudText Typo="Typo.body1">@finding.Title</MudText>
+                            <MudText Typo="Typo.body2" Color="Color.Secondary" Style="overflow-wrap: anywhere;">@finding.Message</MudText>
+                        </div>
+                        @if (finding.TitleId is { } titleId)
+                        {
+                            <MudButton Size="Size.Small" Href="@($"/library/{titleId}")">Bibliothek</MudButton>
+                        }
+                        @if (finding.ItemId is { } itemId)
+                        {
+                            <MudButton Size="Size.Small" Href="@JellyfinClient.GetWebAddress(_settings.Jellyfin, itemId)" Target="_blank" rel="noopener noreferrer" EndIcon="@Icons.Material.Filled.OpenInNew">Jellyfin</MudButton>
+                        }
+                    </div>
+                }
+                @if (group.Count() > _shown.GetValueOrDefault(group.Key, PageSize))
+                {
+                    <MudButton Size="Size.Small" OnClick="@(() => _shown[group.Key] = _shown.GetValueOrDefault(group.Key, PageSize) + PageSize)">Weitere zeigen</MudButton>
+                }
+            </MudPaper>
+        }
+    }
+}
+
+@code {
+    private const int PageSize = 50;
+
+    protected override string JobKey => "jellyfin";
+
+    private readonly Dictionary<JellyfinFindingKind, int> _shown = [];
+    private AppSettings? _settings;
+    private bool _hasCatalog;
+    private bool _isReporting;
+
+    private List<string> Reportable => Check.Latest?.Findings.Where(f => f.CanReport).SelectMany(f => f.Paths).ToList() ?? [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        _hasCatalog = await Task.Run(() => Catalog.GetTitles().Count > 0);
+        _settings = await SettingsService.GetSettingsAsync();
+    }
+
+    private void Compare()
+    {
+        var check = Check;
+        StartJob("Mit Jellyfin abgleichen", JobLane.Background, async (_, ct) =>
+        {
+            var count = (await check.RunAsync(ct)).Findings.Count;
+            return new JobOutcome(count switch
+            {
+                0 => "Jellyfin zeigt alles richtig.",
+                1 => "1 Abweichung gefunden.",
+                _ => $"{count} Abweichungen gefunden."
+            });
+        });
+    }
+
+    private async Task ReportAsync()
+    {
+        _isReporting = true;
+        try
+        {
+            await Updater.ReportAsync(_settings!, Reportable);
+            Snackbar.Add("Gemeldet. Jellyfin wartet meist eine Minute und liest die Pfade dann ein.", Severity.Success);
+        }
+        catch (JellyfinException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _isReporting = false;
+        }
+    }
+
+    private static string GetTitle(JellyfinFindingKind kind) => kind switch
+    {
+        JellyfinFindingKind.UnknownFolder => "Ordner ohne Bibliothek",
+        JellyfinFindingKind.WrongTitle => "Falsch erkannt",
+        JellyfinFindingKind.Unidentified => "Nicht erkannt",
+        JellyfinFindingKind.WrongEpisode => "Andere Folge",
+        JellyfinFindingKind.Missing => "Fehlt in Jellyfin",
+        _ => "Nicht mehr vorhanden"
+    };
+
+    private static string GetHint(JellyfinFindingKind kind) => kind switch
+    {
+        JellyfinFindingKind.UnknownFolder => "Diese Ordner wurden nicht verglichen.",
+        JellyfinFindingKind.WrongTitle or JellyfinFindingKind.Unidentified =>
+            "In Jellyfin hilft „Identifizieren“ im Menü des Titels. Dauerhaft hilft die ID im Ordnernamen, die „Umbenennen“ in der Bibliothek ergänzt.",
+        JellyfinFindingKind.WrongEpisode => "Meist passt der Dateiname nicht zum Schema. „Umbenennen“ in der Bibliothek bringt ihn in Form.",
+        JellyfinFindingKind.Missing => "Vielleicht hat Jellyfin die Dateien noch nicht eingelesen.",
+        _ => "Verschwindet, sobald Jellyfin die Pfade neu einliest."
+    };
+}

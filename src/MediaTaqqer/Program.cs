@@ -8,9 +8,11 @@ using MediaTaqqer.Library.Data;
 using MediaTaqqer.Library.Health;
 using MediaTaqqer.Library.History;
 using MediaTaqqer.Library.Import;
+using MediaTaqqer.Library.Jellyfin;
 using MediaTaqqer.Library.MediaTools;
 using MediaTaqqer.Library.Online;
 using MediaTaqqer.Library.Settings;
+using MediaTaqqer.Library.Webhooks;
 using MediaTaqqer.Services;
 using MediaTaqqer.Services.Access;
 using MediaTaqqer.Services.Jobs;
@@ -38,6 +40,11 @@ builder.Services.AddHttpClient(EpisodeScraperService.HttpClientName, client =>
     });
 // Ohne die üblichen Protokolleinträge, denn die Adressen enthalten den API-Key
 builder.Services.AddHttpClient(TMDbService.HttpClientName).RemoveAllLoggers();
+// Bei Webhooks ist die Adresse selbst das Geheimnis. Umleitungen nähmen den Schlüssel von Jellyfin nicht mit
+builder.Services.AddHttpClient(WebhookSender.HttpClientName).RemoveAllLoggers()
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddHttpClient(JellyfinClient.HttpClientName, client => client.Timeout = Timeout.InfiniteTimeSpan).RemoveAllLoggers()
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, AutomaticDecompression = DecompressionMethods.All });
 builder.Services.AddAccessControl(AppDataPaths.GetBaseDirectory());
 builder.Services.AddSingleton<SettingsService>();
 builder.Services.AddSingleton<FileAccessPolicy>();
@@ -78,6 +85,11 @@ builder.Services.AddSingleton(services => new AppDatabase(
     Path.Combine(AppDataPaths.GetBaseDirectory(), AppDatabase.FileName), services.GetRequiredService<ILogger<AppDatabase>>()));
 builder.Services.AddSingleton<OperationHistory>();
 builder.Services.AddSingleton(services => ActivatorUtilities.CreateInstance<SystemCheck>(services, AppDataPaths.GetBaseDirectory()));
+builder.Services.AddSingleton<JellyfinClient>();
+builder.Services.AddSingleton<JellyfinUpdater>();
+builder.Services.AddSingleton<JellyfinCheck>();
+builder.Services.AddSingleton<WebhookSender>();
+builder.Services.AddHostedService<NotificationService>();
 builder.Services.AddSingleton<LibraryJobs>();
 builder.Services.AddScoped<UndoDialog>();
 builder.Services.AddSingleton<JobService>();

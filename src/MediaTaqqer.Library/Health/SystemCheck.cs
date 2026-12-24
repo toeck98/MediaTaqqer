@@ -1,4 +1,5 @@
 using MediaTaqqer.Core.FileSystem;
+using MediaTaqqer.Library.Jellyfin;
 using MediaTaqqer.Library.MediaTools;
 using MediaTaqqer.Library.Online;
 using MediaTaqqer.Library.Settings;
@@ -27,6 +28,7 @@ public sealed class SystemCheck(
     MetadataService metadata,
     SettingsService settingsService,
     TMDbService tmdb,
+    JellyfinClient jellyfin,
     string dataDirectory)
 {
     /// <summary>Darunter warnt die Prüfung. Eine einzelne Folge in 4K passt dann oft schon nicht mehr.</summary>
@@ -50,7 +52,7 @@ public sealed class SystemCheck(
         await _lock.WaitAsync(ct);
         try
         {
-            var groups = await Task.WhenAll(CheckToolsAsync(ct), CheckRootsAsync(ct), CheckDataDirectoryAsync(ct), CheckTmdbAsync(ct));
+            var groups = await Task.WhenAll(CheckToolsAsync(ct), CheckRootsAsync(ct), CheckDataDirectoryAsync(ct), CheckTmdbAsync(ct), CheckJellyfinAsync(ct));
             Latest = items = groups.SelectMany(g => g).ToList();
         }
         finally
@@ -186,6 +188,24 @@ public sealed class SystemCheck(
             return [new SystemCheckItem(name, CheckState.Ok, "Erreichbar, der API-Key gilt")];
         }
         catch (TmdbException ex)
+        {
+            return [new SystemCheckItem(name, CheckState.Warning, ex.Message)];
+        }
+    }
+
+    /// <summary>Ohne Jellyfin geht alles andere auch, deshalb erscheint es nur, wenn es eingerichtet ist.</summary>
+    private async Task<List<SystemCheckItem>> CheckJellyfinAsync(CancellationToken ct)
+    {
+        const string name = "Jellyfin";
+        var settings = (await settingsService.GetSettingsAsync()).Jellyfin;
+        if (!settings.IsConfigured) return [];
+
+        try
+        {
+            var info = await jellyfin.GetInfoAsync(settings, ct);
+            return [new SystemCheckItem(name, CheckState.Ok, $"Erreichbar, Version {info.Version}")];
+        }
+        catch (JellyfinException ex)
         {
             return [new SystemCheckItem(name, CheckState.Warning, ex.Message)];
         }
