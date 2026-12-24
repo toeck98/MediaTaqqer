@@ -13,7 +13,7 @@
     MKV Compliance-Check & Auto-Fix
 </MudText>
 <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-4">
-    Prüfe deine gesamte Bibliothek automatisch auf deutsches Standard-Audio und German Forced Untertitel – und korrigiere Verstöße mit 1 Klick.
+    Prüft einen beliebigen Ordner nach einem Profil. Für eingelesene Titel geht das direkt in der Bibliothek.
 </MudText>
 
 <!-- Konfiguration & Scan-Leiste -->
@@ -47,8 +47,8 @@
                            Value="_selectedPreset"
                            ValueChanged="OnPresetSelected"
                            ToStringFunc="@(p => p?.Name ?? string.Empty)"
-                           Label="Regel-Preset"
-                           HelperText="@($"Gespeicherte Presets: {PresetDirectory}")"
+                           Label="Profil"
+                           HelperText="Dieselben Profile prüfen auch die Bibliothek"
                            Variant="Variant.Outlined"
                            Margin="Margin.Dense"
                            Disabled="IsBusy">
@@ -60,7 +60,7 @@
             </MudItem>
             <MudItem xs="12" md="5">
                 <MudTextField @bind-Value="_presetName"
-                              Label="Name des neuen / zu überschreibenden Presets"
+                              Label="Speichern unter dem Namen"
                               Variant="Variant.Outlined"
                               Margin="Margin.Dense"
                               Immediate="true" />
@@ -72,24 +72,39 @@
                            FullWidth="true"
                            OnClick="SavePreset"
                            Disabled="string.IsNullOrWhiteSpace(_presetName) || IsBusy">
-                    Als Preset speichern
+                    Profil speichern
                 </MudButton>
             </MudItem>
         </MudGrid>
 
         <!-- Regel-Konfiguration -->
         <MudExpansionPanels Elevation="0" Class="mt-3">
-            <MudExpansionPanel Text="Aktive Compliance-Regeln anpassen">
+            <MudExpansionPanel Text="Regeln anpassen">
                 <MudGrid>
                     @foreach (var rule in _rules)
                     {
                         <MudItem xs="12" md="6">
                             <MudPaper Class="pa-3 d-flex align-center justify-space-between" Outlined="true">
                                 <div>
-                                    <MudText Typo="Typo.body2" Class="font-weight-bold">@rule.Description</MudText>
-                                    <MudText Typo="Typo.caption" Color="Color.Secondary">
-                                        Typ: @rule.Type | Sprache: @rule.Language @(rule.MustBeForced ? "| Nur Forced" : "")
-                                    </MudText>
+                                    <MudText Typo="Typo.body2" Class="font-weight-bold">@rule.Summary</MudText>
+                                    @if (rule.Type is not (ComplianceRuleType.OnlyForcedSubDefault or ComplianceRuleType.NoUndefinedLanguage))
+                                    {
+                                        <MudSelect T="string" Value="@NormalizeLanguage(rule.Language)" ValueChanged="@(value => rule.Language = value)" Variant="Variant.Text" Margin="Margin.Dense" aria-label="Sprache der Regel">
+                                            @if (rule.Type != ComplianceRuleType.UnneededLanguages)
+                                            {
+                                                <MudSelectItem T="string" Value="@ComplianceRule.OriginalLanguage">Originalsprache (nur in der Bibliothek)</MudSelectItem>
+                                            }
+                                            @foreach (var (key, name) in LanguageCodes.Names)
+                                            {
+                                                <MudSelectItem T="string" Value="@key">@name</MudSelectItem>
+                                            }
+                                        </MudSelect>
+                                    }
+                                    @if (rule.Type == ComplianceRuleType.DefaultSubtitle)
+                                    {
+                                        <MudCheckBox @bind-Value="rule.MustBeForced" Label="Nur erzwungene" Dense="true" Size="Size.Small" />
+                                        <MudCheckBox @bind-Value="rule.IgnoreMissing" Label="Nur falls vorhanden" Dense="true" Size="Size.Small" />
+                                    }
                                 </div>
                                 <MudSwitch @bind-Value="rule.IsEnabled" Color="Color.Primary" />
                             </MudPaper>
@@ -293,13 +308,12 @@
     private List<CompliancePreset> _presets = [];
     private CompliancePreset? _selectedPreset;
     private string _presetName = string.Empty;
-    private static string PresetDirectory => MkvComplianceService.GetDefaultPresetDirectory();
 
     protected override async Task OnInitializedAsync()
     {
         // Ergebnis des letzten Laufs wieder anzeigen, auch wenn die Seite zwischendurch zu war
         _scanResult = Jobs.Jobs.Select(j => j.Key == JobKey ? j.Outcome?.Result as ComplianceScanResult : null).FirstOrDefault(result => result != null);
-        _rules = CompliancePreset.CreateDefault().Rules;
+        _rules = WithAllTypes(CompliancePreset.CreateDefault());
         await LoadPresetsAsync(CompliancePreset.CreateDefault().Name);
 
         var settings = await SettingsService.GetSettingsAsync();
@@ -317,26 +331,18 @@
     {
         try
         {
-            var entries = await ComplianceService.ListPresetsAsync();
-
-            var invalidCount = entries.Count(e => !e.IsValid);
+            var (profiles, invalid) = await ComplianceService.GetProfilesAsync();
+            var invalidCount = invalid.Count;
             if (invalidCount > 0)
             {
-                Snackbar.Add($"{invalidCount} Preset-Datei(en) sind ungültig und werden ignoriert (Details im Log).", Severity.Warning);
+                Snackbar.Add($"{invalidCount} Profil-Dateien sind ungültig und werden ignoriert (Details im Log).", Severity.Warning);
             }
 
-            var presets = entries.Where(e => e.Preset != null).Select(e => e.Preset!).ToList();
-            var builtIn = CompliancePreset.CreateDefault();
-            if (!presets.Any(p => string.Equals(p.Name, builtIn.Name, StringComparison.OrdinalIgnoreCase)))
-            {
-                presets.Insert(0, builtIn);
-            }
-
-            _presets = presets;
+            _presets = profiles;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Snackbar.Add($"Preset-Ordner konnte nicht gelesen werden: {ex.Message}", Severity.Error);
+            Snackbar.Add($"Die Profile konnten nicht gelesen werden: {ex.Message}", Severity.Error);
             _presets = [CompliancePreset.CreateDefault()];
         }
 
@@ -350,16 +356,25 @@
         _selectedPreset = preset;
 
         // Mit Kopien arbeiten: Schalter in der UI sollen das geladene Preset nicht verändern
-        _rules = preset.Rules.Select(r => r.Clone()).ToList();
+        _rules = WithAllTypes(preset);
         _presetName = preset.Name;
     }
+
+    /// <summary>Kopie der Regeln. Fehlende Arten kommen ausgeschaltet dazu, damit sie sich einschalten lassen.</summary>
+    private static List<ComplianceRule> WithAllTypes(CompliancePreset preset) =>
+    [
+        .. preset.Rules.Select(r => r.Clone()),
+        .. Enum.GetValues<ComplianceRuleType>().Where(t => preset.Rules.All(r => r.Type != t)).Select(t => new ComplianceRule { Type = t, IsEnabled = false })
+    ];
+
+    private static string NormalizeLanguage(string language) => language == ComplianceRule.OriginalLanguage ? language : LanguageCodes.Normalize(language);
 
     private async Task SavePreset()
     {
         var name = _presetName.Trim();
         if (name.Length == 0)
         {
-            Snackbar.Add("Bitte einen Preset-Namen angeben.", Severity.Warning);
+            Snackbar.Add("Bitte einen Namen angeben.", Severity.Warning);
             return;
         }
 
@@ -371,14 +386,14 @@
                 Rules = _rules.Select(r => r.Clone()).ToList()
             };
 
-            var path = await ComplianceService.SavePresetToDirectoryAsync(preset);
-            Snackbar.Add($"Preset '{name}' gespeichert: {path}", Severity.Success);
+            await ComplianceService.SavePresetToDirectoryAsync(preset);
+            Snackbar.Add($"Profil „{name}“ gespeichert.", Severity.Success);
 
             await LoadPresetsAsync(name);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            Snackbar.Add($"Preset konnte nicht gespeichert werden: {ex.Message}", Severity.Error);
+            Snackbar.Add($"Das Profil konnte nicht gespeichert werden: {ex.Message}", Severity.Error);
         }
     }
 

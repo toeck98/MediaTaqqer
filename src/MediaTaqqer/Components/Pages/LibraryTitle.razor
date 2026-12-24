@@ -3,6 +3,8 @@
 @inject LibraryCatalog Catalog
 @inject LibraryJobs LibraryJobs
 @inject LibraryScanner Scanner
+@inject LibraryTracks Tracks
+@inject DuplicateAdvisor DuplicateAdvisor
 @inject IFileAccessPolicy Policy
 @inject IDialogService DialogService
 @inject NavigationManager Navigation
@@ -62,6 +64,29 @@
                        OnClick="@(() => RenameTitlesDialog.ShowAsync(DialogService, LibraryJobs, [entry.Title.Id]))">Umbenennen</MudButton>
             <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="IsBlocked" StartIcon="@Icons.Material.Filled.Refresh" OnClick="@(() => ChangeAsync(() => Scanner.ScanTitlesAsync([(entry.Title.Kind, entry.Title.Path)])))">Neu einlesen</MudButton>
         </div>
+        @if (entry.Files.Count > 0 && _profiles is { } profiles)
+        {
+            <div class="d-flex flex-wrap align-center gap-3 mt-3">
+                <MudSelect T="string" Value="@(profiles.GetOwnName(entry.Title) ?? string.Empty)" ValueChanged="SetProfile" Label="Profil für die Spuren" Variant="Variant.Outlined" Margin="Margin.Dense"
+                           Disabled="@(IsBlocked || entry.Title.TmdbId == null)" Style="max-width: 380px;">
+                    <MudSelectItem T="string" Value="@string.Empty">Vorgabe (@profiles.GetDefaultName(entry.Title.Kind))</MudSelectItem>
+                    @foreach (var name in profiles.Names)
+                    {
+                        <MudSelectItem T="string" Value="@name">@name</MudSelectItem>
+                    }
+                </MudSelect>
+                @if (_fixableFiles > 0)
+                {
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="IsBlocked" StartIcon="@Icons.Material.Filled.AutoFixHigh" OnClick="@(() => LibraryJobs.Fix([entry.Title.Id]))">
+                        Spuren in @_fixableFiles @(_fixableFiles == 1 ? "Datei" : "Dateien") korrigieren
+                    </MudButton>
+                }
+                @if (_unnamed.Count > 0)
+                {
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="IsBlocked" StartIcon="@Icons.Material.Filled.Translate" OnClick="SetLanguagesAsync">Sprache eintragen</MudButton>
+                }
+            </div>
+        }
         <JobProgress Job="ActiveJob" Class="mt-3" />
         @if (_isChanging)
         {
@@ -70,6 +95,37 @@
     </div>
 </MudPaper>
 
+@if (_duplicates.Count > 0)
+{
+    <MudPaper Class="pa-4 mb-4" Elevation="1">
+        <MudText Typo="Typo.h6" Class="mb-2">Mehrfach vorhanden</MudText>
+        @foreach (var advice in _duplicates)
+        {
+            <div class="mb-3">
+                @if (advice.Duplicate.Episode is { } number)
+                {
+                    <MudText Typo="Typo.body2" Class="font-weight-bold">@($"S{advice.Duplicate.Season:00}E{number:00}")</MudText>
+                }
+                @foreach (var file in advice.Duplicate.Files)
+                {
+                    <CatalogFileRow @key="file.Path" File="file" Folder="@entry.Title.Path" />
+                }
+                @if (advice.Keep is { } keep)
+                {
+                    <div class="d-flex flex-wrap align-center gap-3 pl-6">
+                        <MudText Typo="Typo.body2" Style="overflow-wrap: anywhere;">Empfehlung: „@keep.FileName“ behalten (@advice.Reason)</MudText>
+                        <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="IsBlocked" OnClick="@(() => DiscardAsync(advice))">@(advice.Discard.Count == 1 ? "Andere in den Papierkorb" : $"{advice.Discard.Count} andere in den Papierkorb")</MudButton>
+                    </div>
+                }
+                else
+                {
+                    <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pl-6">Keine Empfehlung: @advice.Reason</MudText>
+                }
+            </div>
+        }
+    </MudPaper>
+}
+
 @if (_unknown.Count > 0)
 {
     <MudPaper Class="pa-4 mb-4" Elevation="1">
@@ -77,7 +133,7 @@
         <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-2">Die Folge fehlt im Namen oder ist bei TMDb nicht bekannt.</MudText>
         @foreach (var file in _unknown)
         {
-            <CatalogFileRow @key="file.Path" File="file" Folder="@entry.Title.Path" />
+            <CatalogFileRow @key="file.Path" File="file" Folder="@entry.Title.Path" Violations="@_violations.GetValueOrDefault(file.Path)" />
         }
     </MudPaper>
 }
@@ -91,7 +147,7 @@
         }
         @foreach (var file in entry.Files)
         {
-            <CatalogFileRow @key="file.Path" File="file" Folder="@entry.Title.Path" />
+            <CatalogFileRow @key="file.Path" File="file" Folder="@entry.Title.Path" Violations="@_violations.GetValueOrDefault(file.Path)" />
         }
     </MudPaper>
 }
@@ -128,7 +184,7 @@ else
                             </MudText>
                             @foreach (var file in row.Files)
                             {
-                                <CatalogFileRow @key="file.Path" File="file" Folder="@entry.Title.Path" />
+                                <CatalogFileRow @key="file.Path" File="file" Folder="@entry.Title.Path" Violations="@_violations.GetValueOrDefault(file.Path)" />
                             }
                         </div>
                     }
@@ -157,6 +213,11 @@ else
     private List<SeasonView> _seasons = [];
     private List<CatalogFile> _unknown = [];
     private List<CatalogTitle> _sameTitle = [];
+    private ProfileSet? _profiles;
+    private Dictionary<string, List<ComplianceViolation>> _violations = [];
+    private int _fixableFiles;
+    private List<UnnamedTracks> _unnamed = [];
+    private List<DuplicateAdvice> _duplicates = [];
     private bool IsBlocked => IsBusy || _isChanging;
 
     protected override void OnInitialized()
@@ -183,6 +244,13 @@ else
     {
         var id = Id;
         var entry = await Task.Run(() => Catalog.GetEntry(id));
+        var profiles = await Tracks.GetProfilesAsync();
+        var checks = entry == null ? [] : Tracks.Check(entry, profiles);
+        _profiles = profiles;
+        _violations = checks.Where(c => !c.Passed).ToDictionary(c => c.FilePath, c => c.Violations);
+        _fixableFiles = checks.Count(c => c.Violations.Any(v => v.IsAutoFixable));
+        _unnamed = entry == null ? [] : LibraryTracks.FindUnnamed(entry.Files);
+        _duplicates = entry == null ? [] : LibraryReports.GetDuplicates(entry).Select(d => DuplicateAdvisor.GetAdvice(d, profiles.GetAudioLanguage(entry.Title))).ToList();
         _seasons = entry == null ? [] : BuildSeasons(entry);
         _unknown = entry == null ? [] : LibraryReports.GetUnknownFiles(entry);
         _sameTitle = entry is { Title: { IsMatched: true, TmdbId: { } tmdbId } title } ? Catalog.FindTitles(title.Kind, tmdbId).Where(t => t.Id != id).ToList() : [];
@@ -207,6 +275,36 @@ else
         : date > DateTime.Today ? $"kommt am {date:dd.MM.yyyy}"
         : row.IsMissing ? $"fehlt, ausgestrahlt am {date:dd.MM.yyyy}"
         : "nicht vorhanden";
+
+    private void SetProfile(string name)
+    {
+        var title = _entry!.Title;
+        Catalog.SetTitleProfile(title.Kind, title.TmdbId!.Value, name.Length == 0 ? null : name);
+    }
+
+    private async Task SetLanguagesAsync()
+    {
+        var entry = _entry!;
+        var parameters = new DialogParameters<SetLanguagesDialog> { { d => d.Tracks, _unnamed }, { d => d.OriginalLanguage, entry.Title.OriginalLanguage } };
+        var dialog = await DialogService.ShowAsync<SetLanguagesDialog>(null, parameters, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        if (await dialog.Result is { Canceled: false, Data: List<(UnnamedTracks, string)> choices }) LibraryJobs.SetLanguages(entry, choices);
+    }
+
+    private async Task DiscardAsync(DuplicateAdvice advice)
+    {
+        var entry = _entry!;
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            "In den Papierkorb legen?",
+            $"{string.Join(", ", advice.Discard.Select(f => $"„{f.FileName}“"))}. Behalten wird „{advice.Keep!.FileName}“ ({advice.Reason}). Der Vorgang lässt sich im Verlauf zurücknehmen.",
+            yesText: "In den Papierkorb", cancelText: "Abbrechen");
+        if (confirmed != true) return;
+
+        await ChangeAsync(async () =>
+        {
+            var result = await DuplicateAdvisor.DiscardAsync(entry, advice.Discard);
+            if (result.HasErrors) Snackbar.Add(result.FormatErrorSummary(), Severity.Error);
+        });
+    }
 
     private async Task ChooseTitleAsync()
     {

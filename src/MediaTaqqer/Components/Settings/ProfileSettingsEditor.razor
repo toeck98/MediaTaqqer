@@ -1,0 +1,38 @@
+@inject MkvComplianceService ComplianceService
+
+@* Vorgabe je Titelart. Gespeichert wird zusammen mit den übrigen Einstellungen. *@
+<MudStack Spacing="3">
+    <MudSelect @bind-Value="Settings.MovieProfile" Label="Filme" Variant="Variant.Outlined">
+        @foreach (var name in _names)
+        {
+            <MudSelectItem Value="@name">@name</MudSelectItem>
+        }
+    </MudSelect>
+    <MudSelect @bind-Value="Settings.ShowProfile" Label="Serien" Variant="Variant.Outlined">
+        @foreach (var name in _names)
+        {
+            <MudSelectItem Value="@name">@name</MudSelectItem>
+        }
+    </MudSelect>
+    <MudText Typo="Typo.body2" Color="Color.Secondary">Eigene Profile legst du beim <MudLink Typo="Typo.body2" Href="/mkv-compliance">Compliance-Check</MudLink> an.</MudText>
+</MudStack>
+
+@code {
+    /// <summary>Wird direkt bearbeitet.</summary>
+    [Parameter, EditorRequired] public AppSettings Settings { get; set; } = null!;
+
+    private List<string> _names = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        try
+        {
+            _names = (await ComplianceService.GetProfilesAsync()).Profiles.Select(p => p.Name).ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // Ohne die gespeicherten bleiben die mitgelieferten Profile
+            _names = CompliancePreset.CreateBuiltIn().Select(p => p.Name).ToList();
+        }
+    }
+}

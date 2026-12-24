@@ -22,6 +22,7 @@ public class MkvComplianceService
         Converters = { new JsonStringEnumConverter() }
     };
 
+    private readonly string _presetDirectory;
     private readonly MkvToolService _mkvTool;
     private readonly FileService _fileService;
     private readonly ILogger<MkvComplianceService> _logger;
@@ -29,8 +30,10 @@ public class MkvComplianceService
     public MkvComplianceService(
         MkvToolService mkvTool,
         FileService fileService,
-        ILogger<MkvComplianceService>? logger = null)
+        ILogger<MkvComplianceService>? logger = null,
+        string? presetDirectory = null)
     {
+        _presetDirectory = presetDirectory ?? GetDefaultPresetDirectory();
         _mkvTool = mkvTool;
         _fileService = fileService;
         _logger = logger ?? NullLogger<MkvComplianceService>.Instance;
@@ -90,7 +93,7 @@ public class MkvComplianceService
     {
         ArgumentNullException.ThrowIfNull(preset);
 
-        var path = Path.Combine(directory ?? GetDefaultPresetDirectory(), GetPresetFileName(preset.Name));
+        var path = Path.Combine(directory ?? _presetDirectory, GetPresetFileName(preset.Name));
         await SavePresetAsync(preset, path, ct);
         return path;
     }
@@ -153,7 +156,7 @@ public class MkvComplianceService
     /// </summary>
     public async Task<List<CompliancePresetEntry>> ListPresetsAsync(string? directory = null, CancellationToken ct = default)
     {
-        var folder = directory ?? GetDefaultPresetDirectory();
+        var folder = directory ?? _presetDirectory;
         var entries = new List<CompliancePresetEntry>();
         if (!Directory.Exists(folder)) return entries;
 
