@@ -79,7 +79,11 @@
                                      OnClick="GoUp" />
                     }
 
-                    @if (!_subdirectories.Any())
+                    @if (_loadError != null)
+                    {
+                        <MudAlert Severity="Severity.Error" Dense="true">@_loadError</MudAlert>
+                    }
+                    else if (!_subdirectories.Any())
                     {
                         <MudListItem Disabled="true" Text="Keine Unterordner vorhanden" />
                     }
@@ -180,6 +184,7 @@
     private List<DriveInfo> _drives = [];
     private List<string> _recentFolders = [];
     private List<string> _subdirectories = [];
+    private string? _loadError;
     private readonly HashSet<string> _selectedSubdirs = new(StringComparer.OrdinalIgnoreCase);
 
     private int? _anchorIndex;
@@ -214,13 +219,16 @@
     private void LoadCurrentFolder()
     {
         _anchorIndex = null;
-        if (Directory.Exists(_currentPath))
+        _loadError = null;
+        _subdirectories = [];
+
+        try
         {
             _subdirectories = FileService.GetSubdirectories(_currentPath);
         }
-        else
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            _subdirectories = [];
+            _loadError = $"Ordner konnte nicht gelesen werden: {ex.Message}";
         }
     }
 

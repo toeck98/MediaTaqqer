@@ -6,73 +6,122 @@ public class FileService
 {
     private static readonly string[] DefaultVideoExtensions = [".mkv", ".mp4", ".avi", ".mov", ".m4v", ".wmv"];
 
-    public async Task<List<MediaFile>> ScanDirectoryAsync(
+    /// <summary>
+    /// Sucht Videodateien. Nicht lesbare Unterordner oder Dateien brechen den Scan nicht ab, sondern stehen in
+    /// <see cref="DirectoryScan.Problems"/>; das gilt auch für den Startordner selbst.
+    /// </summary>
+    public Task<DirectoryScan> ScanDirectoryAsync(
         string directoryPath,
         bool recursive = false,
         IEnumerable<string>? extensions = null,
         CancellationToken ct = default)
     {
-        return await Task.Run(() =>
+        var requested = extensions?.ToList();
+        var allowedExtensions = new HashSet<string>(
+            requested is { Count: > 0 } ? requested : DefaultVideoExtensions, StringComparer.OrdinalIgnoreCase);
+
+        return Task.Run(() => Scan(directoryPath, recursive, allowedExtensions, ct), ct);
+    }
+
+    private static DirectoryScan Scan(string rootPath, bool recursive, HashSet<string> allowedExtensions, CancellationToken ct)
+    {
+        var files = new List<MediaFile>();
+        var problems = new List<ScanProblem>();
+
+        // Ordner einzeln abarbeiten statt mit SearchOption.AllDirectories: dort beendet der erste gesperrte
+        // Unterordner die ganze Auflistung.
+        var pending = new Stack<DirectoryInfo>();
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+        pending.Push(new DirectoryInfo(rootPath));
+
+        while (pending.TryPop(out var directory))
         {
-            var result = new List<MediaFile>();
-            if (!Directory.Exists(directoryPath))
-                return result;
-
-            var allowedExts = (extensions != null && extensions.Any())
-                ? new HashSet<string>(extensions, StringComparer.OrdinalIgnoreCase)
-                : new HashSet<string>(DefaultVideoExtensions, StringComparer.OrdinalIgnoreCase);
-
-            var searchOption = recursive ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly;
+            ct.ThrowIfCancellationRequested();
 
             try
             {
-                var directoryInfo = new DirectoryInfo(directoryPath);
-                var files = directoryInfo.EnumerateFiles("*.*", searchOption);
+                // Verknüpfte Ordner werden verfolgt, aber jeder echte Ordner nur einmal (Schutz vor Schleifen)
+                var realPath = directory.ResolveLinkTarget(returnFinalTarget: true)?.FullName ?? directory.FullName;
+                if (!visited.Add(realPath)) continue;
 
-                foreach (var file in files)
+                if (recursive)
                 {
-                    if (ct.IsCancellationRequested) break;
-
-                    if (!allowedExts.Contains(file.Extension))
-                        continue;
-
-                    var mediaFile = new MediaFile
+                    foreach (var subdirectory in directory.EnumerateDirectories())
                     {
-                        FullPath = file.FullName,
-                        FileName = file.Name,
-                        DirectoryPath = file.DirectoryName ?? directoryPath,
-                        Extension = file.Extension,
-                        FileSizeBytes = file.Length,
-                        CreationTime = file.CreationTime,
-                        LastWriteTime = file.LastWriteTime
-                    };
+                        pending.Push(subdirectory);
+                    }
+                }
 
-                    result.Add(mediaFile);
+                foreach (var file in directory.EnumerateFiles())
+                {
+                    ct.ThrowIfCancellationRequested();
+                    if (allowedExtensions.Contains(file.Extension))
+                    {
+                        AddFile(file, files, problems);
+                    }
                 }
             }
-            catch (Exception)
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // Verzeichnislesefehler abfangen
+                problems.Add(new ScanProblem(directory.FullName, DescribeAccessError(ex)));
+            }
+        }
+
+        AssignSidecars(files, problems, ct);
+
+        return new DirectoryScan(files.OrderBy(f => f.FileName, StringComparer.OrdinalIgnoreCase).ToList(), problems);
+    }
+
+    private static void AddFile(FileInfo file, List<MediaFile> files, List<ScanProblem> problems)
+    {
+        try
+        {
+            // Bei Verknüpfungen zählen Größe und Zeiten des Ziels; ein fehlendes Ziel meldet .NET nicht von selbst
+            var content = file.ResolveLinkTarget(returnFinalTarget: true) as FileInfo ?? file;
+            if (!content.Exists)
+            {
+                problems.Add(new ScanProblem(file.FullName, "Ziel der Verknüpfung fehlt"));
+                return;
             }
 
-            AssignSidecars(result, ct);
-
-            return result.OrderBy(f => f.FileName, StringComparer.OrdinalIgnoreCase).ToList();
-        }, ct);
+            files.Add(new MediaFile
+            {
+                FullPath = file.FullName,
+                FileName = file.Name,
+                DirectoryPath = file.DirectoryName ?? string.Empty,
+                Extension = file.Extension,
+                FileSizeBytes = content.Length,
+                CreationTime = content.CreationTime,
+                LastWriteTime = content.LastWriteTime
+            });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // z. B. eine während des Scans gelöschte Datei
+            problems.Add(new ScanProblem(file.FullName, DescribeAccessError(ex)));
+        }
     }
+
+    private static string DescribeAccessError(Exception exception) => exception switch
+    {
+        UnauthorizedAccessException => "Zugriff verweigert",
+        DirectoryNotFoundException => "Ordner nicht gefunden",
+        FileNotFoundException => "Datei nicht gefunden",
+        _ => exception.Message
+    };
 
     /// <summary>
     /// Ordnet Begleitdateien (Untertitel, .nfo, Thumbnails) den gescannten Videos zu.
     /// Pro Verzeichnis wird nur einmal aufgelistet; eine Begleitdatei gehört dem Video mit dem
     /// längsten passenden Basisnamen (Trennzeichen-Regel siehe <see cref="SidecarMatcher"/>).
     /// </summary>
-    private static void AssignSidecars(List<MediaFile> mediaFiles, CancellationToken ct)
+    private static void AssignSidecars(List<MediaFile> mediaFiles, List<ScanProblem> problems, CancellationToken ct)
     {
         var videoPaths = new HashSet<string>(mediaFiles.Select(f => f.FullPath), StringComparer.OrdinalIgnoreCase);
 
         foreach (var group in mediaFiles.GroupBy(f => f.DirectoryPath, StringComparer.OrdinalIgnoreCase))
         {
-            if (ct.IsCancellationRequested) return;
+            ct.ThrowIfCancellationRequested();
 
             var videos = group
                 .Select(f => (File: f, BaseName: Path.GetFileNameWithoutExtension(f.FileName)))
@@ -89,8 +138,9 @@ public class FileService
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                // Begleitdateien sind optional: ein nicht lesbares Verzeichnis führt nur zu fehlenden Sidecars,
-                // die Videos selbst bleiben nutzbar.
+                // Die Videos bleiben nutzbar, fehlende Begleitdateien müssen aber auffallen: sie blieben sonst
+                // beim Umbenennen unbemerkt zurück.
+                problems.Add(new ScanProblem(group.Key, $"Begleitdateien nicht lesbar ({DescribeAccessError(ex)})"));
                 continue;
             }
 
@@ -121,27 +171,20 @@ public class FileService
                 .Where(d => d.IsReady)
                 .ToList();
         }
-        catch
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            // Laufwerke sind nur Abkürzungen im Ordnerdialog, der Pfad lässt sich weiter eintippen
             return [];
         }
     }
 
+    /// <summary>Unterordner, alphabetisch sortiert.</summary>
+    /// <exception cref="IOException">Der Ordner fehlt oder ist nicht lesbar.</exception>
+    /// <exception cref="UnauthorizedAccessException">Der Zugriff wurde verweigert.</exception>
     public List<string> GetSubdirectories(string currentPath)
     {
-        try
-        {
-            if (!Directory.Exists(currentPath))
-                return [];
-
-            return Directory.GetDirectories(currentPath)
-                .OrderBy(d => d, StringComparer.OrdinalIgnoreCase)
-                .ToList();
-        }
-        catch
-        {
-            return [];
-        }
+        return Directory.GetDirectories(currentPath)
+            .OrderBy(d => d, StringComparer.OrdinalIgnoreCase)
+            .ToList();
     }
 }
-

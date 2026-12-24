@@ -112,6 +112,21 @@
 }
 else if (_scanResult != null)
 {
+    @if (_scanResult.Problems.Count > 0)
+    {
+        <MudAlert Severity="Severity.Warning" Class="mb-4">
+            <MudText Typo="Typo.body2">Nicht geprüft, weil nicht lesbar (@_scanResult.Problems.Count):</MudText>
+            @foreach (var problem in _scanResult.Problems.Take(20))
+            {
+                <MudText Typo="Typo.caption" Class="d-block">@problem.Path – @problem.Reason</MudText>
+            }
+            @if (_scanResult.Problems.Count > 20)
+            {
+                <MudText Typo="Typo.caption" Class="d-block">… und @(_scanResult.Problems.Count - 20) weitere</MudText>
+            }
+        </MudAlert>
+    }
+
     <!-- Ergebnis-Statistik Karten -->
     <MudGrid Class="mb-4">
         <MudItem xs="6" sm="3">
@@ -420,7 +435,7 @@ else if (_scanResult != null)
         try
         {
             _scanResult = await ComplianceService.ScanFolderAsync(_selectedFolder, _rules, _recursive, progress);
-            Snackbar.Add($"Scan abgeschlossen: {_scanResult.TotalFiles} MKVs geprüft, {_scanResult.FailedFiles} Verstöße.", Severity.Info);
+            Snackbar.Add($"Scan abgeschlossen: {_scanResult.TotalFiles} MKVs geprüft, {_scanResult.FailedFiles} mit Verstößen.", Severity.Info);
         }
         catch (Exception ex)
         {

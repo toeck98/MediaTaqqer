@@ -564,7 +564,12 @@
     {
         if (Directory.Exists(_selectedFolder))
         {
-            _files = await FileService.ScanDirectoryAsync(_selectedFolder, recursive: false);
+            var scan = await FileService.ScanDirectoryAsync(_selectedFolder, recursive: false);
+            _files = scan.Files;
+            if (scan.HasProblems)
+            {
+                Snackbar.Add($"Nicht alles konnte gelesen werden: {scan.FormatProblems()}", Severity.Warning);
+            }
             _manualAssignments.Clear();
             _selectedFileIndex = -1;
             AutoDetectFromFirstFile();

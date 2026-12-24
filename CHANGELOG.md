@@ -10,9 +10,12 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 ## [Unreleased]
 
 ### Hinzugefügt
+- **TMDb-Key prüfen**: Die Einstellungen testen den eingetragenen API-Key auf Knopfdruck.
 - **Lizenz**: MediaTaqqer steht jetzt unter der MIT-Lizenz.
 
 ### Behoben
+- **TMDb-Fehler sind sichtbar**: Ein abgelehnter API-Key, ein erreichtes Anfragelimit oder eine fehlende Verbindung sahen bisher aus wie „keine Treffer“. Der Dialog nennt jetzt den Grund.
+- **Ordner einlesen**: Ein gesperrter Unterordner oder eine defekte Verknüpfung beendete den Scan stillschweigend. Jetzt wird der Rest gelesen und das Übersprungene angezeigt, auch im Compliance-Check und im Ordnerdialog.
 - **Einstellungspfad unter Linux**: Fehlt `~/.config` (frische Benutzer, Container, CI-Runner), wurde der Pfad relativ zum Arbeitsverzeichnis gebildet und die App brach mit `IOException` ab. Einstellungen und Presets nutzen jetzt immer einen absoluten Pfad (`AppDataPaths`).
 - **Docker-Image**: Einstellungen und Presets liegen nun tatsächlich im Volume `/data` (`/data/MediaTaqqer`); das zuvor fehlende `_framework/blazor.web.js` ist wieder enthalten.
 - **Tests**: Unit-Tests greifen nicht mehr auf das echte Benutzerprofil zu; NuGet-Warnung NU1903 (`Microsoft.Extensions.Validation`) behoben.

@@ -1,5 +1,6 @@
 @page "/settings"
 @inject SettingsService SettingsService
+@inject TMDbService TmdbService
 @inject ISnackbar Snackbar
 @inject IDialogService DialogService
 
@@ -90,7 +91,22 @@ else
                                       Label="TMDb API Key (v3)"
                                       HelperText="Kostenlos erhältlich auf themoviedb.org"
                                       InputType="InputType.Password"
+                                      Immediate="true"
                                       Variant="Variant.Outlined" />
+
+                        <div class="d-flex align-center gap-3">
+                            <MudButton Variant="Variant.Outlined"
+                                       Color="Color.Primary"
+                                       StartIcon="@Icons.Material.Filled.Key"
+                                       Disabled="_isCheckingKey || string.IsNullOrWhiteSpace(_settings.TmdbApiKey)"
+                                       OnClick="CheckTmdbKey">
+                                @(_isCheckingKey ? "Prüfe..." : "Key prüfen")
+                            </MudButton>
+                            @if (_isCheckingKey)
+                            {
+                                <MudProgressCircular Indeterminate="true" Size="Size.Small" Color="Color.Primary" />
+                            }
+                        </div>
 
                         <MudSelect @bind-Value="_settings.TmdbLanguage"
                                    Label="Bevorzugte Sprache"
@@ -225,6 +241,8 @@ else
         }
     }
 
+    private bool _isCheckingKey;
+
     private bool IsNamingPatternValid => NamingPatternFormatter.TryValidate(_settings?.JellyfinNamingPattern, out _);
 
     private string? NamingPatternError
@@ -233,6 +251,26 @@ else
         {
             NamingPatternFormatter.TryValidate(_settings?.JellyfinNamingPattern, out var error);
             return error;
+        }
+    }
+
+    private async Task CheckTmdbKey()
+    {
+        if (_settings == null) return;
+
+        _isCheckingKey = true;
+        try
+        {
+            await TmdbService.CheckApiKeyAsync(_settings.TmdbApiKey);
+            Snackbar.Add("TMDb nimmt den API-Key an. Mit 'Einstellungen speichern' übernehmen.", Severity.Success);
+        }
+        catch (TmdbException ex)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _isCheckingKey = false;
         }
     }
 

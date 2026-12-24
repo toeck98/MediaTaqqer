@@ -364,7 +364,17 @@
 
         if (result != null && !result.Canceled && result.Data is string parentFolder && Directory.Exists(parentFolder))
         {
-            var subdirs = FileService.GetSubdirectories(parentFolder);
+            List<string> subdirs;
+            try
+            {
+                subdirs = FileService.GetSubdirectories(parentFolder);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Snackbar.Add($"Ordner konnte nicht gelesen werden: {ex.Message}", Severity.Error);
+                return;
+            }
+
             if (!subdirs.Any())
             {
                 Snackbar.Add($"Keine Unterordner in '{parentFolder}' gefunden.", Severity.Warning);
@@ -587,10 +597,14 @@
             return;
         }
 
-        var files = await FileService.ScanDirectoryAsync(_moviesFolder, recursive: false);
-        _moviePackingPlan = PackerService.PlanMoviePacking(_moviesFolder, files);
+        var scan = await FileService.ScanDirectoryAsync(_moviesFolder, recursive: false);
+        _moviePackingPlan = PackerService.PlanMoviePacking(_moviesFolder, scan.Files);
 
-        if (!_moviePackingPlan.Any())
+        if (scan.HasProblems)
+        {
+            Snackbar.Add($"Nicht alles konnte gelesen werden: {scan.FormatProblems()}", Severity.Warning);
+        }
+        else if (!_moviePackingPlan.Any())
         {
             Snackbar.Add("Keine Filme im ausgewählten Ordner gefunden.", Severity.Warning);
         }

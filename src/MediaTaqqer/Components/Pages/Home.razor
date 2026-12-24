@@ -300,7 +300,12 @@
         try
         {
             await SettingsService.AddRecentFolderAsync(_selectedFolder);
-            _scannedFiles = await FileService.ScanDirectoryAsync(_selectedFolder, _scanRecursive);
+            var scan = await FileService.ScanDirectoryAsync(_selectedFolder, _scanRecursive);
+            _scannedFiles = scan.Files;
+            if (scan.HasProblems)
+            {
+                Snackbar.Add($"Nicht alles konnte gelesen werden: {scan.FormatProblems()}", Severity.Warning);
+            }
             Snackbar.Add($"{_scannedFiles.Count} Videodateien gefunden.", Severity.Success);
         }
         catch (Exception ex)
