@@ -15,6 +15,7 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 - **Lizenz**: MediaTaqqer steht jetzt unter der MIT-Lizenz.
 
 ### Behoben
+- **MKV-Editor und Auto-Fix änderten keine Dateien**: Spuren wurden mit einem falschen Selektor angesprochen, `mkvpropedit` lehnte deshalb jede Änderung ab. Beide Funktionen arbeiten jetzt mit echten Dateien.
 - **Compliance-Check, Standardspuren**: Sind mehrere Audio- oder Untertitelspuren zugleich Standard, wird das jetzt erkannt und auf eine Spur korrigiert. Kommentarspuren werden dabei nicht mehr zum Standard.
 - **Compliance-Check, externe Untertitel**: Untertiteldateien neben dem Video (z. B. `Film.de.forced.srt`) zählen mit und lösen keine falsche Meldung mehr aus.
 - **Compliance-Check, Sprachen**: Alle Schreibweisen nach ISO 639 (`fr`/`fra`/`fre`, `de-AT` …) werden als dieselbe Sprache erkannt, nicht mehr nur Deutsch und Englisch.

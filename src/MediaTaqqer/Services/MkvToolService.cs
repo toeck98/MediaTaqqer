@@ -190,7 +190,8 @@ public class MkvToolService
         foreach (var group in grouped)
         {
             var (trackUid, trackId) = group.Key;
-            var selector = trackUid.HasValue ? $"track:@{trackUid.Value}" : $"track:{trackId + 1}";
+            // "=" steht für die UID; "@" wäre die Spurnummer
+            var selector = trackUid.HasValue ? $"track:={trackUid.Value}" : $"track:{trackId + 1}";
             args.Add("--edit");
             args.Add(selector);
 

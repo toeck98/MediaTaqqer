@@ -113,8 +113,8 @@ public sealed class MkvToolServiceTests : IDisposable
             new[]
             {
                 @"C:\test.mkv",
-                "--edit", "track:@1002", "--set", "language=ger", "--set", "flag-default=1",
-                "--edit", "track:@1003", "--set", "flag-forced=1"
+                "--edit", "track:=1002", "--set", "language=ger", "--set", "flag-default=1",
+                "--edit", "track:=1003", "--set", "flag-forced=1"
             },
             args.ToArray());
     }
@@ -145,7 +145,7 @@ public sealed class MkvToolServiceTests : IDisposable
 
         var preview = _service.GenerateCommandPreview(@"C:\My Movies\test.mkv", edits);
 
-        Assert.Equal("mkvpropedit \"C:\\My Movies\\test.mkv\" --edit track:@1002 --set \"name=Deutsch Forced\"", preview);
+        Assert.Equal("mkvpropedit \"C:\\My Movies\\test.mkv\" --edit track:=1002 --set \"name=Deutsch Forced\"", preview);
     }
 
     [Fact]
