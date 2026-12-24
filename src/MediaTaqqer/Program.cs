@@ -65,6 +65,8 @@ builder.Services.AddSingleton<ImportAnalyzer>();
 builder.Services.AddSingleton<LibraryCatalog>();
 builder.Services.AddSingleton<LibraryScanner>();
 builder.Services.AddSingleton<TitleRenamer>();
+builder.Services.AddSingleton<LibraryTracks>();
+builder.Services.AddSingleton<DuplicateAdvisor>();
 builder.Services.AddSingleton<FileTransfer>();
 builder.Services.AddSingleton<ImportPlanner>();
 builder.Services.AddSingleton<ImportExecutor>();

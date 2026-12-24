@@ -53,7 +53,8 @@ public sealed class LibraryCatalog(AppDatabase database)
               PRIMARY KEY (title_id, season, number)
             ) WITHOUT ROWID;
             CREATE TABLE catalog_manual_matches (path TEXT PRIMARY KEY, tmdb_id INTEGER NOT NULL);
-            """)
+            """),
+        new("catalog", 2, "CREATE TABLE catalog_title_profiles (kind TEXT NOT NULL, tmdb_id INTEGER NOT NULL, profile TEXT NOT NULL, PRIMARY KEY (kind, tmdb_id));")
     ];
 
     private readonly Lazy<AppDatabase> _database = new(() =>
@@ -210,6 +211,30 @@ public sealed class LibraryCatalog(AppDatabase database)
                 "INSERT INTO catalog_manual_matches (path, tmdb_id) VALUES ($path, $tmdb) ON CONFLICT (path) DO UPDATE SET tmdb_id = excluded.tmdb_id",
                 ("$path", path), ("$tmdb", tmdbId));
         }
+    }
+
+    /// <summary>Abweichende Profile einzelner Titel. Sie hängen an der ID und überleben Umbenennen und Neuaufbau.</summary>
+    public Dictionary<(MediaKind Kind, int TmdbId), string> GetTitleProfiles()
+    {
+        using var connection = _database.Value.OpenConnection();
+        return connection.Query("SELECT kind, tmdb_id, profile FROM catalog_title_profiles", r => (Key: (Enum.Parse<MediaKind>(r.GetString(0)), r.GetInt32(1)), Profile: r.GetString(2)))
+            .ToDictionary(p => p.Key, p => p.Profile);
+    }
+
+    /// <param name="profile"><c>null</c> stellt die Vorgabe wieder her.</param>
+    public void SetTitleProfile(MediaKind kind, int tmdbId, string? profile)
+    {
+        lock (_writeLock)
+        {
+            using var connection = _database.Value.OpenConnection();
+            connection.Execute(
+                profile == null
+                    ? "DELETE FROM catalog_title_profiles WHERE kind = $kind AND tmdb_id = $tmdb"
+                    : "INSERT INTO catalog_title_profiles (kind, tmdb_id, profile) VALUES ($kind, $tmdb, $profile) ON CONFLICT (kind, tmdb_id) DO UPDATE SET profile = excluded.profile",
+                ("$kind", kind.ToString()), ("$tmdb", tmdbId), ("$profile", profile));
+        }
+
+        NotifyChanged();
     }
 
     private const string SelectTitles =

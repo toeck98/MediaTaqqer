@@ -176,6 +176,16 @@ public class MkvComplianceService
         return entries;
     }
 
+    /// <summary>Alle Profile: gespeicherte und die mitgelieferten, die niemand überschrieben hat.</summary>
+    /// <returns>Dazu die Dateien, die sich nicht lesen ließen.</returns>
+    public async Task<(List<CompliancePreset> Profiles, List<CompliancePresetEntry> Invalid)> GetProfilesAsync(string? directory = null, CancellationToken ct = default)
+    {
+        var entries = await ListPresetsAsync(directory, ct);
+        var saved = entries.Where(e => e.Preset != null).Select(e => e.Preset!).ToList();
+        var builtIn = CompliancePreset.CreateBuiltIn().Where(b => !saved.Any(s => s.Name.Equals(b.Name, StringComparison.OrdinalIgnoreCase)));
+        return ([.. builtIn, .. saved], entries.Where(e => !e.IsValid).ToList());
+    }
+
     public async Task<ComplianceScanResult> ScanFolderAsync(
         string folderPath,
         IEnumerable<ComplianceRule> rules,
@@ -246,10 +256,12 @@ public class MkvComplianceService
     }
 
     /// <param name="externalSubtitles">Untertiteldateien neben dem Video; sie zählen für die Regeln mit.</param>
+    /// <param name="originalLanguage">Ohne diese Angabe entfallen Regeln, die sich auf die Originalsprache beziehen.</param>
     public FileComplianceResult CheckFile(
         MkvFileInfo info,
         IEnumerable<ComplianceRule> rules,
-        IReadOnlyList<ExternalSubtitle>? externalSubtitles = null)
+        IReadOnlyList<ExternalSubtitle>? externalSubtitles = null,
+        string? originalLanguage = null)
     {
         var external = externalSubtitles ?? [];
         var result = new FileComplianceResult
@@ -258,7 +270,7 @@ public class MkvComplianceService
             MkvInfo = info
         };
 
-        var activeRules = rules.Where(r => r.IsEnabled).ToList();
+        var activeRules = rules.Where(r => r.IsEnabled).Select(r => Resolve(r, originalLanguage)).OfType<ComplianceRule>().ToList();
 
         foreach (var rule in activeRules)
         {
@@ -278,6 +290,9 @@ public class MkvComplianceService
                     break;
                 case ComplianceRuleType.NoUndefinedLanguage:
                     CheckNoUndefinedLanguage(info, rule, result);
+                    break;
+                case ComplianceRuleType.UnneededLanguages when originalLanguage != null:
+                    CheckUnneededLanguages(info, rule, originalLanguage, result);
                     break;
             }
         }
@@ -416,6 +431,8 @@ public class MkvComplianceService
             return;
         }
 
+        if (rule.IgnoreMissing) return;
+
         AddViolation(info, rule, result,
             $"{DescribeDefaultSubtitles(defaults, expected)} (Kein Untertitel '{expected}' in oder neben der Datei gefunden)", []);
     }
@@ -448,6 +465,27 @@ public class MkvComplianceService
         {
             AddViolation(info, rule, result, $"Kein Forced-Untertitel in Sprache '{rule.Language}' vorhanden", []);
         }
+    }
+
+    /// <summary>Setzt die Originalsprache ein, <c>null</c>, wenn sie nicht bekannt ist.</summary>
+    private static ComplianceRule? Resolve(ComplianceRule rule, string? originalLanguage)
+    {
+        if (rule.Language != ComplianceRule.OriginalLanguage) return rule;
+        if (originalLanguage == null) return null;
+
+        var resolved = rule.Clone();
+        resolved.Language = originalLanguage;
+        return resolved;
+    }
+
+    /// <summary>Nur melden: Entfernen lässt sich eine Spur nur, indem die Datei neu geschrieben wird.</summary>
+    private static void CheckUnneededLanguages(MkvFileInfo info, ComplianceRule rule, string originalLanguage, FileComplianceResult result)
+    {
+        var unneeded = info.Tracks.Where(t => TrackSelection.IsUnneeded(t, [rule.Language, originalLanguage])).ToList();
+        if (unneeded.Count == 0) return;
+
+        var languages = string.Join(", ", unneeded.Select(t => LanguageCodes.GetName(t.Language)).Distinct());
+        AddViolation(info, rule, result, $"{(unneeded.Count == 1 ? "1 Spur" : $"{unneeded.Count} Spuren")} in weiteren Sprachen: {languages}", []);
     }
 
     private static void CheckNoUndefinedLanguage(MkvFileInfo info, ComplianceRule rule, FileComplianceResult result)
