@@ -10,11 +10,11 @@ public sealed record EpisodeMatch(IReadOnlyList<EpisodeInfo> Episodes, ImportIss
 /// <summary>Findet zu den Nummern im Namen die Folgen bei TMDb.</summary>
 public sealed class EpisodeResolver(TMDbService tmdb, ImportDecisions decisions)
 {
-    public async Task<EpisodeMatch> ResolveAsync(int showId, ReleaseName name, CancellationToken ct = default)
+    public async Task<EpisodeMatch> ResolveAsync(int showId, ReleaseName name, CancellationToken ct = default, bool useRememberedOrder = true)
     {
         if (name.Episodes.Count == 0 && name.AbsoluteEpisodes.Count == 0) return new EpisodeMatch([]);
 
-        if (decisions.FindOrder(showId) is { } orderId) return await FindInOrderAsync(showId, orderId, name, ct);
+        if (useRememberedOrder && decisions.FindOrder(showId) is { } orderId) return await FindInOrderAsync(showId, orderId, name, ct);
 
         var seasons = (await tmdb.GetTvShowAsync(showId, ct: ct)).Seasons.Where(s => s.EpisodeCount > 0).ToList();
         if (name is { Season: { } season, Episodes.Count: > 0 }) return await FindAsync(showId, seasons, season, name.Episodes, name.EpisodeTitle, ct);

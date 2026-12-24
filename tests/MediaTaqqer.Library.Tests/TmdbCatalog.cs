@@ -14,6 +14,7 @@ public sealed partial class TmdbCatalog
     private readonly List<Show> _shows = [];
     private readonly List<Movie> _movies = [];
 
+    /// <summary>Staffel n startet im Jahr <paramref name="year"/> + n, je Tag erscheint eine Folge.</summary>
     /// <param name="seasons">Folgentitel je Staffel. Fehlt ein Titel, steht dort „Folge n“.</param>
     public TmdbCatalog AddShow(
         int id, string title, int year, Dictionary<int, string[]> seasons, string? original = null, string language = "en", double popularity = 10, string[]? others = null, int runtime = 0)
@@ -75,9 +76,10 @@ public sealed partial class TmdbCatalog
         if (SeasonAddress().Match(address) is { Success: true } season)
         {
             var show = _shows.Single(s => s.Id == int.Parse(season.Groups[1].Value));
+            var number = int.Parse(season.Groups[2].Value);
             return JsonSerializer.Serialize(new
             {
-                episodes = show.Seasons[int.Parse(season.Groups[2].Value)].Select((title, i) => new { episode_number = i + 1, name = title, runtime = show.Runtime })
+                episodes = show.Seasons[number].Select((title, i) => new { episode_number = i + 1, name = title, runtime = show.Runtime, air_date = $"{show.Year + number}-01-{i + 1:00}" })
             });
         }
 

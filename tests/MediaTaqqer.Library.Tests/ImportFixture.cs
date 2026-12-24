@@ -1,6 +1,7 @@
 using MediaTaqqer.Core.FileSystem;
 using MediaTaqqer.Core.Import;
 using MediaTaqqer.Core.Media;
+using MediaTaqqer.Library.Catalog;
 using MediaTaqqer.Library.Data;
 using MediaTaqqer.Library.History;
 using MediaTaqqer.Library.Import;
@@ -10,6 +11,12 @@ using MediaTaqqer.Library.Settings;
 
 namespace MediaTaqqer.Library.Tests;
 
+internal sealed class MutableClock : TimeProvider
+{
+    public DateTimeOffset Now { get; set; } = new(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+    public override DateTimeOffset GetUtcNow() => Now;
+}
+
 /// <summary>Eingang, Bibliothek und ein kleiner TMDb-Bestand in einem temporären Ordner.</summary>
 internal sealed class ImportFixture : IDisposable
 {
@@ -17,14 +24,19 @@ internal sealed class ImportFixture : IDisposable
     private sealed class FakeDetailsReader() : MediaDetailsReader(null!, TestAccess.Everything)
     {
         public Dictionary<string, int> Minutes { get; } = [];
+        public System.Collections.Concurrent.ConcurrentQueue<string> Reads { get; } = [];
 
-        public override Task<MediaDetails?> ReadAsync(string filePath, CancellationToken ct = default) => Task.FromResult<MediaDetails?>(new MediaDetails
+        public override Task<MediaDetails?> ReadAsync(string filePath, CancellationToken ct = default)
         {
-            Duration = TimeSpan.FromMinutes(Minutes.GetValueOrDefault(Path.GetFileName(filePath), 50)),
-            Width = filePath.Contains("2160p") ? 3840 : 1920,
-            Height = filePath.Contains("2160p") ? 2160 : 1080,
-            AudioTrackCount = 1
-        });
+            Reads.Enqueue(Path.GetFileName(filePath));
+            return Task.FromResult<MediaDetails?>(new MediaDetails
+            {
+                Duration = TimeSpan.FromMinutes(Minutes.GetValueOrDefault(Path.GetFileName(filePath), 50)),
+                Width = filePath.Contains("2160p") ? 3840 : 1920,
+                Height = filePath.Contains("2160p") ? 2160 : 1080,
+                AudioTrackCount = 1
+            });
+        }
     }
 
     private sealed class Volumes(string root) : DiskSpace
@@ -58,7 +70,10 @@ internal sealed class ImportFixture : IDisposable
         var decisions = new ImportDecisions(_database);
         EpisodeResolver = new EpisodeResolver(tmdb, decisions);
         Decisions = decisions;
-        Analyzer = new ImportAnalyzer(new FileService(TestAccess.Everything), _details, new TitleMatcher(tmdb, decisions), EpisodeResolver, decisions);
+        var matcher = new TitleMatcher(tmdb, decisions);
+        Analyzer = new ImportAnalyzer(new FileService(TestAccess.Everything), _details, matcher, EpisodeResolver, decisions);
+        Catalog = new LibraryCatalog(_database);
+        Scanner = new LibraryScanner(Catalog, _settings, new FileService(TestAccess.Everything), TestAccess.Everything, _details, matcher, EpisodeResolver, tmdb, Clock);
 
         var access = new TestAccess(Temp.Path);
         var bin = new RecycleBin(access, TestAccess.Operations);
@@ -91,6 +106,17 @@ internal sealed class ImportFixture : IDisposable
     public ImportAnalyzer Analyzer { get; }
     public OperationHistory History { get; }
     public InboxSession Session { get; }
+    public LibraryCatalog Catalog { get; }
+    public LibraryScanner Scanner { get; }
+    public MutableClock Clock { get; } = new();
+
+    /// <summary>Namen der Dateien, die seit dem letzten Aufruf geöffnet wurden.</summary>
+    public List<string> TakeReads()
+    {
+        var reads = _details.Reads.Order(StringComparer.Ordinal).ToList();
+        _details.Reads.Clear();
+        return reads;
+    }
     public TMDbService Tmdb { get; }
     public EpisodeResolver EpisodeResolver { get; }
     public ImportDecisions Decisions { get; }
