@@ -18,7 +18,7 @@ public sealed partial class LibraryIndex
 {
     private sealed record Folder(string Path, ReleaseName Name)
     {
-        private readonly Lazy<NfoIds?> _nfo = new(() => ReadNfo(Path));
+        private readonly Lazy<NfoIds?> _nfo = new(() => NfoIds.ReadFromFolder(Path));
         public NfoIds? Nfo => _nfo.Value;
     }
 
@@ -79,22 +79,6 @@ public sealed partial class LibraryIndex
         if (tmdbId != null) return tmdbId == title.TmdbId;
         if (imdbId != null && title.ImdbId != null) return imdbId.Equals(title.ImdbId, StringComparison.OrdinalIgnoreCase);
         return tvdbId != null && title.TvdbId != null ? tvdbId == title.TvdbId : null;
-    }
-
-    private static NfoIds? ReadNfo(string folder)
-    {
-        if (NfoIds.Read(Path.Combine(folder, "tvshow.nfo")) is { } show) return show;
-        if (NfoIds.Read(Path.Combine(folder, "movie.nfo")) is { } movie) return movie;
-
-        try
-        {
-            // Bei Filmen heißt die NFO oft wie der Film. Mehrere gehören eher zu Folgen.
-            return Directory.EnumerateFiles(folder, "*.nfo").Take(2).ToList() is [var single] ? NfoIds.Read(single) : null;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
     }
 
     /// <summary>

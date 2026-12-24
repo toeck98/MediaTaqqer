@@ -22,6 +22,23 @@ public sealed partial record NfoIds(int? TmdbId, string? ImdbId, int? TvdbId)
         }
     }
 
+    /// <summary>IDs aus der NFO eines Serien- oder Filmordners.</summary>
+    public static NfoIds? ReadFromFolder(string folder)
+    {
+        if (Read(Path.Combine(folder, "tvshow.nfo")) is { } show) return show;
+        if (Read(Path.Combine(folder, "movie.nfo")) is { } movie) return movie;
+
+        try
+        {
+            // Bei Filmen heißt die NFO oft wie der Film. Mehrere gehören eher zu Folgen.
+            return Directory.EnumerateFiles(folder, "*.nfo").Take(2).ToList() is [var single] ? Read(single) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Liest den Text statt XML: Viele NFO-Dateien hängen eine Adresse an oder bestehen nur aus ihr.</summary>
     public static NfoIds? Parse(string text)
     {

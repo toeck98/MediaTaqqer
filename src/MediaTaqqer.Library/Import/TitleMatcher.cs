@@ -17,10 +17,12 @@ public sealed class TitleMatcher(TMDbService tmdb, ImportDecisions decisions)
     private sealed record Candidate(int Id, string Title, string OriginalTitle, int? Year, double Popularity);
 
     /// <exception cref="TmdbException">TMDb ist nicht erreichbar oder lehnt den API-Key ab.</exception>
-    public async Task<TitleMatch> MatchAsync(ReleaseName name, CancellationToken ct = default)
-    {
-        var kind = name.IsEpisode ? MediaKind.Show : MediaKind.Movie;
+    public Task<TitleMatch> MatchAsync(ReleaseName name, CancellationToken ct = default) =>
+        MatchAsync(name, name.IsEpisode ? MediaKind.Show : MediaKind.Movie, ct);
 
+    /// <inheritdoc cref="MatchAsync(ReleaseName, CancellationToken)"/>
+    public async Task<TitleMatch> MatchAsync(ReleaseName name, MediaKind kind, CancellationToken ct = default)
+    {
         ImportIssue? unknownId = null;
         try
         {
