@@ -1,0 +1,242 @@
+@page "/library/{Id:long}"
+@inherits JobPage
+@inject LibraryCatalog Catalog
+@inject LibraryJobs LibraryJobs
+@inject LibraryScanner Scanner
+@inject IFileAccessPolicy Policy
+@inject IDialogService DialogService
+@inject NavigationManager Navigation
+@inject ISnackbar Snackbar
+
+<PageTitle>@(_entry?.Title.DisplayName ?? "Bibliothek") - MediaTaqqer</PageTitle>
+
+<MudButton StartIcon="@Icons.Material.Filled.ArrowBack" Href="/library" Class="mb-3">Bibliothek</MudButton>
+
+@if (_entry is not { } entry)
+{
+    @if (_isLoaded)
+    {
+        <MudAlert Severity="Severity.Info">Diesen Titel gibt es in der Bibliothek nicht mehr.</MudAlert>
+    }
+    return;
+}
+
+<MudPaper Class="pa-4 mb-4 d-flex flex-wrap gap-4" Elevation="1">
+    @if (entry.Title.PosterUrl is { } poster)
+    {
+        <img src="@poster" alt="" style="width: 120px; border-radius: 4px; align-self: flex-start;" />
+    }
+    <div style="flex: 1 1 280px; min-width: 0;">
+        <MudText Typo="Typo.h5">@entry.Title.DisplayName</MudText>
+        @if (entry.Title.OriginalTitle.Length > 0 && entry.Title.OriginalTitle != entry.Title.Title)
+        {
+            <MudText Typo="Typo.body2" Color="Color.Secondary">@entry.Title.OriginalTitle</MudText>
+        }
+        <MudText Typo="Typo.body2" Color="Color.Secondary" Style="overflow-wrap: anywhere;">@Policy.ToDisplayPath(entry.Title.Path)</MudText>
+        <MudText Typo="Typo.body2" Color="Color.Secondary">
+            @entry.Files.Count @(entry.Files.Count == 1 ? "Datei" : "Dateien"), @FileSizeText.Format(entry.Files.Sum(f => f.SizeBytes))
+            @if (entry.Title.TmdbId is { } tmdbId)
+            {
+                <text>&nbsp;· </text><MudLink Typo="Typo.body2" Href="@($"https://www.themoviedb.org/{(entry.Title.Kind == MediaKind.Movie ? "movie" : "tv")}/{tmdbId}")" Target="_blank" rel="noopener noreferrer">TMDb @tmdbId</MudLink>
+            }
+        </MudText>
+        @if (!entry.Title.IsMatched)
+        {
+            <MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">
+                @(entry.Title.Note ?? (entry.Title.TmdbId == null ? "Der Titel ist nicht erkannt." : "Bitte prüfen, ob das der richtige Titel ist."))
+            </MudAlert>
+        }
+        @foreach (var other in _sameTitle)
+        {
+            <MudAlert @key="other.Id" Severity="Severity.Warning" Dense="true" Class="mt-2">
+                Liegt auch als <MudLink Href="@($"/library/{other.Id}")">@Policy.ToDisplayPath(other.Path)</MudLink> in der Bibliothek.
+            </MudAlert>
+        }
+        <div class="d-flex flex-wrap gap-2 mt-3">
+            @if (entry.Title is { MatchState: TitleMatchState.Check, TmdbId: { } suggestion })
+            {
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" Disabled="IsBlocked" OnClick="@(() => AssignAsync(suggestion))">Stimmt so</MudButton>
+            }
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="IsBlocked" StartIcon="@Icons.Material.Filled.Edit" OnClick="ChooseTitleAsync">Zuordnung ändern</MudButton>
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="@(IsBlocked || !entry.Title.IsMatched)" StartIcon="@Icons.Material.Filled.DriveFileRenameOutline"
+                       OnClick="@(() => RenameTitlesDialog.ShowAsync(DialogService, LibraryJobs, [entry.Title.Id]))">Umbenennen</MudButton>
+            <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="IsBlocked" StartIcon="@Icons.Material.Filled.Refresh" OnClick="@(() => ChangeAsync(() => Scanner.ScanTitlesAsync([(entry.Title.Kind, entry.Title.Path)])))">Neu einlesen</MudButton>
+        </div>
+        <JobProgress Job="ActiveJob" Class="mt-3" />
+        @if (_isChanging)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" Class="mt-3" />
+        }
+    </div>
+</MudPaper>
+
+@if (_unknown.Count > 0)
+{
+    <MudPaper Class="pa-4 mb-4" Elevation="1">
+        <MudText Typo="Typo.h6">Unklare Dateien</MudText>
+        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-2">Die Folge fehlt im Namen oder ist bei TMDb nicht bekannt.</MudText>
+        @foreach (var file in _unknown)
+        {
+            <CatalogFileRow @key="file.Path" File="file" Folder="@entry.Title.Path" />
+        }
+    </MudPaper>
+}
+
+@if (entry.Title.Kind == MediaKind.Movie)
+{
+    <MudPaper Class="pa-4" Elevation="1">
+        @if (entry.Files.Count == 0)
+        {
+            <MudText Color="Color.Secondary">Hier liegt keine Videodatei, vielleicht die Kopie einer DVD oder Blu-ray.</MudText>
+        }
+        @foreach (var file in entry.Files)
+        {
+            <CatalogFileRow @key="file.Path" File="file" Folder="@entry.Title.Path" />
+        }
+    </MudPaper>
+}
+else
+{
+    <MudExpansionPanels MultiExpansion="true" Elevation="1">
+        @foreach (var season in _seasons)
+        {
+            <MudExpansionPanel @key="season.Number" Expanded="@(_seasons.Count == 1)">
+                <TitleContent>
+                    <div class="d-flex flex-wrap align-center gap-3">
+                        <MudText Class="font-weight-bold">@(season.Number == 0 ? "Specials" : $"Staffel {season.Number}")</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">@season.PresentCount von @season.Rows.Count</MudText>
+                        @if (season.MissingCount > 0)
+                        {
+                            <MudText Typo="Typo.body2" Color="Color.Warning">@season.MissingCount @(season.MissingCount == 1 ? "fehlt" : "fehlen")</MudText>
+                        }
+                    </div>
+                </TitleContent>
+                <ChildContent>
+                    @foreach (var row in season.Rows)
+                    {
+                        <div @key="row.Episode.Number" class="py-1" style="border-top: 1px solid var(--mud-palette-divider);">
+                            <MudText Typo="Typo.body2" Color="@(row.Files.Count > 0 ? Color.Default : row.IsMissing ? Color.Warning : Color.Secondary)">
+                                <b>@row.Episode.Number.ToString("00")</b> @row.Episode.Title
+                                @if (row.Files.Count == 0)
+                                {
+                                    <text> · @DescribeAbsence(row)</text>
+                                }
+                                else if (row.Files.Count > 1)
+                                {
+                                    <MudText Inline="true" Typo="Typo.body2" Color="Color.Warning"> · @row.Files.Count Dateien</MudText>
+                                }
+                            </MudText>
+                            @foreach (var file in row.Files)
+                            {
+                                <CatalogFileRow @key="file.Path" File="file" Folder="@entry.Title.Path" />
+                            }
+                        </div>
+                    }
+                </ChildContent>
+            </MudExpansionPanel>
+        }
+    </MudExpansionPanels>
+}
+
+@code {
+    private sealed record EpisodeRow(CatalogEpisode Episode, IReadOnlyList<CatalogFile> Files, bool IsMissing);
+
+    private sealed record SeasonView(int Number, IReadOnlyList<EpisodeRow> Rows)
+    {
+        public int PresentCount => Rows.Count(r => r.Files.Count > 0);
+        public int MissingCount => Rows.Count(r => r.IsMissing);
+    }
+
+    [Parameter] public long Id { get; set; }
+
+    protected override string JobKey => LibraryJobs.JobKey;
+
+    private CatalogEntry? _entry;
+    private bool _isLoaded;
+    private bool _isChanging;
+    private List<SeasonView> _seasons = [];
+    private List<CatalogFile> _unknown = [];
+    private List<CatalogTitle> _sameTitle = [];
+    private bool IsBlocked => IsBusy || _isChanging;
+
+    protected override void OnInitialized()
+    {
+        base.OnInitialized();
+        Catalog.OnChanged += Reload;
+    }
+
+    protected override Task OnParametersSetAsync() => LoadAsync();
+
+    public override void Dispose()
+    {
+        Catalog.OnChanged -= Reload;
+        base.Dispose();
+    }
+
+    private void Reload() => _ = InvokeAsync(async () =>
+    {
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    private async Task LoadAsync()
+    {
+        var id = Id;
+        var entry = await Task.Run(() => Catalog.GetEntry(id));
+        _seasons = entry == null ? [] : BuildSeasons(entry);
+        _unknown = entry == null ? [] : LibraryReports.GetUnknownFiles(entry);
+        _sameTitle = entry is { Title: { IsMatched: true, TmdbId: { } tmdbId } title } ? Catalog.FindTitles(title.Kind, tmdbId).Where(t => t.Id != id).ToList() : [];
+        _entry = entry;
+        _isLoaded = true;
+    }
+
+    private static List<SeasonView> BuildSeasons(CatalogEntry entry)
+    {
+        var missing = LibraryReports.GetMissingEpisodes(entry, DateTime.Today).ToHashSet();
+        var files = entry.Files.Where(f => f.Season != null).SelectMany(f => f.Episodes.Select(e => (Key: (f.Season!.Value, e), File: f))).ToLookup(x => x.Key, x => x.File);
+        return entry.Episodes
+            .GroupBy(e => e.Season)
+            .OrderBy(g => g.Key == 0) // Specials ans Ende
+            .ThenBy(g => g.Key)
+            .Select(g => new SeasonView(g.Key, g.Select(e => new EpisodeRow(e, files[(e.Season, e.Number)].ToList(), missing.Contains(e))).ToList()))
+            .ToList();
+    }
+
+    private static string DescribeAbsence(EpisodeRow row) =>
+        row.Episode.AirDate is not { } date ? "nicht vorhanden, ohne Sendetermin"
+        : date > DateTime.Today ? $"kommt am {date:dd.MM.yyyy}"
+        : row.IsMissing ? $"fehlt, ausgestrahlt am {date:dd.MM.yyyy}"
+        : "nicht vorhanden";
+
+    private async Task ChooseTitleAsync()
+    {
+        var title = _entry!.Title;
+        var parameters = new DialogParameters<FindTitleDialog>
+        {
+            { d => d.Kind, title.Kind },
+            { d => d.FolderName, Path.GetFileName(title.Path) },
+            { d => d.InitialQuery, title.Title }
+        };
+        var dialog = await DialogService.ShowAsync<FindTitleDialog>(null, parameters, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        if (await dialog.Result is { Canceled: false, Data: int tmdbId }) await AssignAsync(tmdbId);
+    }
+
+    private Task AssignAsync(int tmdbId) => ChangeAsync(() => Scanner.AssignAsync(_entry!.Title, tmdbId));
+
+    private async Task ChangeAsync(Func<Task> change)
+    {
+        _isChanging = true;
+        try
+        {
+            await change();
+        }
+        catch (Exception ex) when (ex is TmdbException or IOException or UnauthorizedAccessException or ExternalToolException)
+        {
+            Snackbar.Add(ex.Message, Severity.Error);
+        }
+        finally
+        {
+            _isChanging = false;
+        }
+    }
+}

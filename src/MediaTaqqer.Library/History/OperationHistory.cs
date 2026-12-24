@@ -308,7 +308,9 @@ public sealed class OperationHistory(
             FROM operation_steps mine
             JOIN operation_steps theirs
               ON theirs.operation_id > mine.operation_id
-             AND (theirs.old_path = mine.new_path OR theirs.new_path = mine.new_path OR theirs.new_path = mine.old_path)
+             AND (theirs.old_path = mine.new_path OR theirs.new_path = mine.new_path OR theirs.new_path = mine.old_path
+               OR (theirs.kind = 'MoveDirectory' AND substr(mine.new_path, 1, length(theirs.old_path) + 1) IN (theirs.old_path || '/', theirs.old_path || '\'))
+               OR (mine.kind = 'MoveDirectory' AND substr(theirs.new_path, 1, length(mine.new_path) + 1) IN (mine.new_path || '/', mine.new_path || '\')))
             JOIN operations later ON later.id = theirs.operation_id
             WHERE mine.operation_id = $id
               AND mine.status <> 'Undone' AND theirs.status <> 'Undone'

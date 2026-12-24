@@ -1,6 +1,7 @@
 using MediaTaqqer.Core.FileSystem;
 using MediaTaqqer.Core.Import;
 using MediaTaqqer.Core.Media;
+using MediaTaqqer.Core.Naming;
 using MediaTaqqer.Library.Catalog;
 using MediaTaqqer.Library.Data;
 using MediaTaqqer.Library.History;
@@ -80,9 +81,10 @@ internal sealed class ImportFixture : IDisposable
         _volumes = new Volumes(Temp.Path);
         History = new OperationHistory(_database, TestAccess.Operations, bin, new MkvToolService(_settings, new FakeProcessRunner(), access));
         History.Initialize();
-        _planner = new ImportPlanner(_settings, access, _details, _volumes);
+        _planner = new ImportPlanner(_settings, access, _details, _volumes, Catalog);
         _executor = new ImportExecutor(TestAccess.Operations, new FileTransfer(access, TestAccess.Operations, _volumes), bin, _volumes, History);
-        Session = new InboxSession(Analyzer, _planner, _executor);
+        Renamer = new TitleRenamer(_settings, Catalog, Scanner, new RenameService(TestAccess.Operations), TestAccess.Operations, History);
+        Session = new InboxSession(Analyzer, _planner, _executor, Catalog, Scanner);
         Tmdb = tmdb;
 
         Server.BodyFor = new TmdbCatalog()
@@ -108,6 +110,7 @@ internal sealed class ImportFixture : IDisposable
     public InboxSession Session { get; }
     public LibraryCatalog Catalog { get; }
     public LibraryScanner Scanner { get; }
+    public TitleRenamer Renamer { get; }
     public MutableClock Clock { get; } = new();
 
     /// <summary>Namen der Dateien, die seit dem letzten Aufruf geöffnet wurden.</summary>

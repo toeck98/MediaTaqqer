@@ -1,5 +1,9 @@
 using MediaTaqqer.Core.FileSystem;
 using MediaTaqqer.Core.Import;
+using MediaTaqqer.Library.Catalog;
+using MediaTaqqer.Library.MediaTools;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace MediaTaqqer.Library.Import;
 
@@ -13,7 +17,13 @@ public sealed record InboxRow(ImportPlanItem Plan, bool IsSelected, string? Erro
 /// Der eingelesene Eingang mit allen Entscheidungen. Er lebt unabhängig von der Seite, damit nach einem Seitenwechsel oder
 /// im zweiten Browserfenster nichts verloren ist.
 /// </summary>
-public sealed class InboxSession(ImportAnalyzer analyzer, ImportPlanner planner, ImportExecutor executor)
+public sealed class InboxSession(
+    ImportAnalyzer analyzer,
+    ImportPlanner planner,
+    ImportExecutor executor,
+    LibraryCatalog catalog,
+    LibraryScanner scanner,
+    ILogger<InboxSession>? logger = null)
 {
     private readonly SemaphoreSlim _lock = new(1, 1);
 
@@ -133,11 +143,32 @@ public sealed class InboxSession(ImportAnalyzer analyzer, ImportPlanner planner,
             _snapshot = new LibrarySnapshot();
             _plan = await planner.PlanAsync(_selections, Inbox.Mode, _snapshot, CancellationToken.None);
             Publish();
+            await UpdateCatalogAsync(results);
             return results;
         }
         finally
         {
             _lock.Release();
+        }
+    }
+
+    /// <summary>Trägt die neuen Dateien ein. Wurde die Bibliothek noch nie eingelesen, bliebe das Verzeichnis lückenhaft.</summary>
+    private async Task UpdateCatalogAsync(List<ImportFileResult> results)
+    {
+        var titles = results.Where(r => r.Outcome == ImportOutcome.Success)
+            .Select(r => (r.Plan.Item.Candidate.Title!.Kind, r.Plan.TitleFolder!))
+            .Distinct()
+            .ToList();
+        if (titles.Count == 0 || catalog.GetTitles().Count == 0) return;
+
+        try
+        {
+            await scanner.ScanTitlesAsync(titles);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ExternalToolException)
+        {
+            // Die Dateien sind einsortiert, das nächste Einlesen holt es nach
+            (logger ?? NullLogger<InboxSession>.Instance).LogWarning(ex, "Das Verzeichnis der Bibliothek ließ sich nicht aktualisieren");
         }
     }
 

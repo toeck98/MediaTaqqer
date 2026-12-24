@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using MediaTaqqer.Core.FileSystem;
 using MediaTaqqer.Core.Import;
+using MediaTaqqer.Core.Matching;
 using MediaTaqqer.Core.Media;
 using MediaTaqqer.Core.Parsing;
 using MediaTaqqer.Library.Import;
@@ -183,7 +184,7 @@ public sealed class LibraryScanner(
     {
         ct.ThrowIfCancellationRequested();
         var videos = Directory.EnumerateFiles(folder).Where(f => FileService.IsVideo(f) && !IsExtra(f)).ToList();
-        if (isRoot)
+        if (isRoot || HoldsSeveralMovies(folder, videos))
         {
             titles.AddRange(videos);
         }
@@ -206,6 +207,18 @@ public sealed class LibraryScanner(
                 titles.AddRange(run.Known.Keys.Where(p => PathText.IsEqualOrBelow(p, subfolder)));
             }
         }
+    }
+
+    /// <summary>
+    /// „Action/Alien.mkv“ neben „Action/Dune.mkv“ sind zwei Filme. Beginnen alle Namen mit dem des Ordners, sind es Fassungen
+    /// desselben Films, so hält es auch Jellyfin.
+    /// </summary>
+    private static bool HoldsSeveralMovies(string folder, List<string> videos)
+    {
+        if (videos.Count < 2 || videos.All(v => Path.GetFileName(v).StartsWith(Path.GetFileName(folder), StringComparison.OrdinalIgnoreCase))) return false;
+
+        var titles = videos.Select(v => ReleaseNameParser.Parse(Path.GetFileName(v)).Title).ToList();
+        return titles.Any(t => !TitleComparer.AreEqual(t, titles[0]));
     }
 
     private IEnumerable<string> GetFolders(string folder, Func<string, bool> isIgnored) => Directory.EnumerateDirectories(folder)
@@ -235,7 +248,7 @@ public sealed class LibraryScanner(
         // Leere Serienordner gehören niemandem, bekannte dürfen leer werden
         if (files.Count == 0 && kind == MediaKind.Show && known == null) return;
 
-        var (title, episodes) = await MatchAsync(kind, path, known?.Title, run, ct);
+        var (title, episodes) = await MatchAsync(kind, path, files, known?.Title, run, ct);
         if (kind == MediaKind.Show && title.TmdbId is { } showId) files = await ResolveAbsoluteAsync(showId, files, run, ct);
         catalog.Save(title, files, episodes);
         Interlocked.Add(ref run.Files, files.Count);
@@ -288,7 +301,8 @@ public sealed class LibraryScanner(
         return await detailsReader.ReadAsync(file.FullPath, ct);
     }
 
-    private async Task<(CatalogTitle Title, IReadOnlyList<CatalogEpisode>? Episodes)> MatchAsync(MediaKind kind, string path, CatalogTitle? known, Run run, CancellationToken ct)
+    private async Task<(CatalogTitle Title, IReadOnlyList<CatalogEpisode>? Episodes)> MatchAsync(
+        MediaKind kind, string path, List<CatalogFile> files, CatalogTitle? known, Run run, CancellationToken ct)
     {
         var manual = catalog.FindManualMatch(path);
         var isFresh = known is { IsMatched: true, RefreshedAt: { } refreshed } && _timeProvider.GetUtcNow() - refreshed < RefreshAfter && (manual == null || manual == known.TmdbId);
@@ -303,6 +317,12 @@ public sealed class LibraryScanner(
             if (!name.HasId && !FileService.IsVideo(path) && NfoIds.ReadFromFolder(path) is { } nfo) name = name with { TmdbId = nfo.TmdbId, ImdbId = nfo.ImdbId, TvdbId = nfo.TvdbId };
 
             var match = manual is { } id ? new TitleMatch(await titleMatcher.GetTitleAsync(kind, id, ct), null) : await titleMatcher.MatchAsync(name, kind, ct);
+            if (match.Title == null && kind == MediaKind.Movie && files.Count > 0)
+            {
+                // „Neu/inception.2010.mkv“: Der Ordner sagt nichts, die Datei schon
+                match = await titleMatcher.MatchAsync(ReleaseNameParser.Parse(files[0].FileName), kind, ct);
+            }
+
             if (match.Title is not { } found)
             {
                 return (new CatalogTitle { Kind = kind, Path = path, Title = name.Title.Length > 0 ? name.Title : Path.GetFileName(path), Year = name.Year, Note = match.Issue?.Message }, []);

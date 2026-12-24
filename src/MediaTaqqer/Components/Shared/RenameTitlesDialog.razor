@@ -1,0 +1,96 @@
+@inject TitleRenamer Renamer
+@inject LibraryCatalog Catalog
+
+@* Vorschau: vorhandene Titel nach den Namensvorlagen umbenennen, liefert die gewählten Pläne *@
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">Nach Vorlage umbenennen</MudText>
+    </TitleContent>
+    <DialogContent>
+        @if (_plans == null)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+        }
+        else
+        {
+            <MudStack Spacing="2" Style="max-height: 60vh; overflow-y: auto;">
+                @if (_plans.All(p => !p.HasChanges))
+                {
+                    <MudAlert Severity="Severity.Success" Dense="true">Hier ist nichts umzubenennen.</MudAlert>
+                }
+                @foreach (var plan in _plans)
+                {
+                    <MudPaper @key="plan.Title.Id" Outlined="true" Class="pa-3">
+                        <MudCheckBox T="bool" Value="@_chosen.Contains(plan)" ValueChanged="@(value => Toggle(plan, value))" Dense="true" Disabled="@(!plan.HasChanges)"
+                                     Label="@($"{plan.Title.DisplayName} ({plan.ChangeCount} {(plan.ChangeCount == 1 ? "Änderung" : "Änderungen")})")" />
+                        @foreach (var folder in plan.SeasonFolders.Append(plan.TitleFolder).OfType<FolderRename>())
+                        {
+                            <div class="ml-8 mb-1">
+                                <MudText Typo="Typo.caption" Color="Color.Secondary" Style="overflow-wrap: anywhere;">Ordner @Path.GetFileName(folder.From)</MudText>
+                                <MudText Typo="Typo.body2" Style="overflow-wrap: anywhere;">@Path.GetFileName(folder.To)</MudText>
+                            </div>
+                        }
+                        @{ var files = plan.Files.Where(f => f.Status == RenameStatus.Ok).ToList(); }
+                        @foreach (var file in files.Take(_expanded.Contains(plan) ? files.Count : 3))
+                        {
+                            <div class="ml-8 mb-1">
+                                <MudText Typo="Typo.caption" Color="Color.Secondary" Style="overflow-wrap: anywhere;">@file.OriginalFileName</MudText>
+                                <MudText Typo="Typo.body2" Style="overflow-wrap: anywhere;">@file.NewFileName</MudText>
+                            </div>
+                        }
+                        @if (files.Count > 3 && !_expanded.Contains(plan))
+                        {
+                            <MudButton Size="Size.Small" Class="ml-6" OnClick="@(() => _expanded.Add(plan))">@(files.Count - 3) weitere zeigen</MudButton>
+                        }
+                        @foreach (var problem in plan.Problems)
+                        {
+                            <MudText Typo="Typo.body2" Color="Color.Warning" Class="ml-8" Style="overflow-wrap: anywhere;">@problem</MudText>
+                        }
+                    </MudPaper>
+                }
+            </MudStack>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => MudDialog.Cancel())">Abbrechen</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_chosen.Count == 0)" OnClick="@(() => MudDialog.Close(DialogResult.Ok(_chosen.ToList())))">
+            @(_chosen.Count == 1 ? "1 Titel umbenennen" : $"{_chosen.Count} Titel umbenennen")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = null!;
+    [Parameter, EditorRequired] public IReadOnlyList<long> TitleIds { get; set; } = [];
+
+    private List<TitleRenamePlan>? _plans;
+    private readonly HashSet<TitleRenamePlan> _chosen = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<TitleRenamePlan> _expanded = new(ReferenceEqualityComparer.Instance);
+
+    protected override async Task OnInitializedAsync()
+    {
+        var ids = TitleIds;
+        var plans = await Task.Run(async () =>
+        {
+            var result = new List<TitleRenamePlan>();
+            foreach (var entry in ids.Select(Catalog.GetEntry).OfType<CatalogEntry>()) result.Add(await Renamer.PlanAsync(entry));
+            return result;
+        });
+        _chosen.UnionWith(plans.Where(p => p.HasChanges));
+        _plans = plans;
+    }
+
+    private void Toggle(TitleRenamePlan plan, bool isChosen)
+    {
+        if (isChosen) _chosen.Add(plan);
+        else _chosen.Remove(plan);
+    }
+
+    /// <summary>Zeigt die Vorschau und startet bei Bestätigung den Auftrag.</summary>
+    public static async Task ShowAsync(IDialogService dialogs, LibraryJobs jobs, IReadOnlyList<long> titleIds)
+    {
+        var dialog = await dialogs.ShowAsync<RenameTitlesDialog>(
+            null, new DialogParameters<RenameTitlesDialog> { { d => d.TitleIds, titleIds } }, new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
+        if (await dialog.Result is { Canceled: false, Data: List<TitleRenamePlan> plans }) jobs.Rename(plans);
+    }
+}

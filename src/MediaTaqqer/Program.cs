@@ -64,6 +64,7 @@ builder.Services.AddSingleton<EpisodeResolver>();
 builder.Services.AddSingleton<ImportAnalyzer>();
 builder.Services.AddSingleton<LibraryCatalog>();
 builder.Services.AddSingleton<LibraryScanner>();
+builder.Services.AddSingleton<TitleRenamer>();
 builder.Services.AddSingleton<FileTransfer>();
 builder.Services.AddSingleton<ImportPlanner>();
 builder.Services.AddSingleton<ImportExecutor>();
@@ -74,6 +75,7 @@ builder.Services.AddSingleton(services => new AppDatabase(
     Path.Combine(AppDataPaths.GetBaseDirectory(), AppDatabase.FileName), services.GetRequiredService<ILogger<AppDatabase>>()));
 builder.Services.AddSingleton<OperationHistory>();
 builder.Services.AddSingleton(services => ActivatorUtilities.CreateInstance<SystemCheck>(services, AppDataPaths.GetBaseDirectory()));
+builder.Services.AddSingleton<LibraryJobs>();
 builder.Services.AddScoped<UndoDialog>();
 builder.Services.AddSingleton<JobService>();
 builder.Services.AddHostedService(services => services.GetRequiredService<JobService>());

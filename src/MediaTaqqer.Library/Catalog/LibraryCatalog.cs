@@ -87,6 +87,15 @@ public sealed class LibraryCatalog(AppDatabase database)
         return titles.Select(t => new CatalogEntry(t, files[t.Id].ToList(), episodes[t.Id].ToList())).ToList();
     }
 
+    /// <summary>Alle Einträge zu einem Titel. Mehr als einer heißt, dass er doppelt vorhanden ist.</summary>
+    public List<CatalogTitle> FindTitles(MediaKind kind, int tmdbId)
+    {
+        using var connection = _database.Value.OpenConnection();
+        return connection.Query($"{SelectTitles} WHERE kind = $kind AND tmdb_id = $tmdb ORDER BY path", ReadTitle, ("$kind", kind.ToString()), ("$tmdb", tmdbId))
+            .Where(t => t.IsMatched)
+            .ToList();
+    }
+
     public CatalogEntry? GetEntry(long titleId)
     {
         using var connection = _database.Value.OpenConnection();
@@ -148,6 +157,17 @@ public sealed class LibraryCatalog(AppDatabase database)
 
             transaction.Commit();
             return id;
+        }
+    }
+
+    /// <summary>Der Ordner des Titels heißt jetzt anders. Eine Zuordnung von Hand gilt weiter, auch falls das Umbenennen zurückgenommen wird.</summary>
+    public void ChangePath(CatalogTitle title, string newPath)
+    {
+        if (FindManualMatch(title.Path) is { } manual) RememberManualMatch(newPath, manual);
+        lock (_writeLock)
+        {
+            using var connection = _database.Value.OpenConnection();
+            connection.Execute("UPDATE OR REPLACE catalog_titles SET path = $new WHERE path = $old", ("$new", newPath), ("$old", title.Path));
         }
     }
 

@@ -5,7 +5,7 @@ using MudBlazor;
 namespace MediaTaqqer.Services;
 
 /// <summary>Fragt vor dem Zurücknehmen nach und startet dafür einen Auftrag. Der Vorgang kann Tage alt sein, ein Versehen wäre teuer.</summary>
-public sealed class UndoDialog(OperationHistory history, IDialogService dialogService, JobService jobs)
+public sealed class UndoDialog(OperationHistory history, IDialogService dialogService, JobService jobs, LibraryJobs libraryJobs)
 {
     /// <summary>Liefert <c>true</c>, wenn etwas zurückgenommen wurde.</summary>
     public async Task<bool> ConfirmAndUndoAsync(Operation operation)
@@ -23,6 +23,9 @@ public sealed class UndoDialog(OperationHistory history, IDialogService dialogSe
             return new JobOutcome(result.Message, result.Errors, ct.IsCancellationRequested, result);
         }));
         await job.Completion;
-        return job.Outcome?.Result is UndoResult { RestoredCount: > 0 };
+        if (job.Outcome?.Result is not UndoResult { RestoredCount: > 0 }) return false;
+
+        libraryJobs.RefreshIfUsed();
+        return true;
     }
 }

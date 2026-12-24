@@ -74,7 +74,7 @@
                                      OnClick="GoUp" />
                     }
 
-                    @if (_currentPath == null)
+                    @if (_currentPath == null && _isLoaded)
                     {
                         @foreach (var root in Policy.Roots)
                         {
@@ -195,6 +195,9 @@
 
     /// <summary><c>null</c>: Übersicht der Freigaben.</summary>
     private string? _currentPath;
+
+    /// <summary>Vorher ist nichts anklickbar, denn das Laden legt den Startordner erst fest.</summary>
+    private bool _isLoaded;
     private List<string> _recentFolders = [];
     private List<string> _subdirectories = [];
     private string? _loadError;
@@ -213,6 +216,7 @@
             : _recentFolders.FirstOrDefault() ?? (Policy.Roots is [{ IsAvailable: true } onlyRoot] ? onlyRoot.FullPath : null);
 
         LoadCurrentFolder();
+        _isLoaded = true;
     }
 
     /// <summary>Öffnet den Dialog für einen einzelnen Ordner. <c>null</c>, wenn abgebrochen wurde.</summary>

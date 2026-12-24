@@ -3,6 +3,7 @@ using MediaTaqqer.Core.Import;
 using MediaTaqqer.Core.Media;
 using MediaTaqqer.Core.Naming;
 using MediaTaqqer.Core.Parsing;
+using MediaTaqqer.Library.Catalog;
 using MediaTaqqer.Library.MediaTools;
 using MediaTaqqer.Library.Settings;
 
@@ -20,7 +21,7 @@ public sealed class LibrarySnapshot
 }
 
 /// <summary>Bestimmt für jede Datei den Zielpfad und was dort schon liegt. Ändert nichts.</summary>
-public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy policy, MediaDetailsReader detailsReader, DiskSpace diskSpace)
+public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy policy, MediaDetailsReader detailsReader, DiskSpace diskSpace, LibraryCatalog catalog)
 {
     private static readonly string[] SubtitleFolders = ["subs", "sub", "subtitles", "untertitel"];
 
@@ -129,6 +130,17 @@ public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy po
             {
                 // Ohne diesen Ordner ist unklar, ob es den Titel schon gibt
                 issues.Add(new ImportIssue(ImportLevel.Blocked, snapshot.Problems[library]));
+            }
+        }
+
+        // Das Verzeichnis kennt auch Ordner, die nach nichts klingen und von Hand zugeordnet wurden
+        if (matches.Count == 0)
+        {
+            var known = catalog.FindTitles(title.Kind, title.TmdbId).Where(t => libraries.Any(l => PathText.IsEqualOrBelow(t.Path, PathText.Normalize(l))) && Path.Exists(t.Path)).ToList();
+            matches.AddRange(known.Where(t => !t.IsLooseFile).Select(t => new FolderMatch(t.Path)));
+            if (matches.Count == 0 && known.Count > 0)
+            {
+                issues.Add(new ImportIssue(ImportLevel.Check, $"Den Film gibt es schon als „{Path.GetFileName(known[0].Path)}“ ohne eigenen Ordner."));
             }
         }
 
