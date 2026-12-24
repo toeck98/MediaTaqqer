@@ -2,6 +2,8 @@
 
 > **Status:** Entwurf vom 24.12.2026, noch nichts umgesetzt. Offene Entscheidungen stehen in [Abschnitt 9](#9-offene-entscheidungen).
 > Vorbilder: ComicBäqqer (Architektur, Bedienung) und Sonarr/Radarr/Bazarr (Import, Benennung, Qualitätsregeln).
+> **Zweite Fassung:** Abschnitt 3.2 bis 3.4 beruht jetzt auf dem gelesenen Quellcode der Vorbilder statt auf Vorwissen. Neu sind
+> dadurch die Pakete 3.7, 3.8 und 6.5, die Prüfregeln in 4.5 sowie E9 bis E12.
 
 ## 1. Zielbild
 
@@ -66,25 +68,68 @@ Version 2 kennt die Medien statt nur die Dateien:
 **Kopieren statt gemeinsames Paket:** Die Bausteine werden mit angepasstem Namespace kopiert und die Herkunft vermerkt. Ein
 gemeinsames NuGet-Paket lohnt sich erst, wenn beide Projekte dieselben Teile länger unverändert nutzen.
 
-### 3.2 Aus den *arr-Programmen
+### 3.2 Aus Sonarr und Radarr
 
-| Funktion | Vorbild | Entscheidung | Meilenstein |
+Grundlage: Quellcode vom Dezember 2026, in Auszügen gelesen (Parser, Import, Benennung, Umbenennen, Papierkorb, Systemprüfung).
+
+| Funktion | So machen es die Vorbilder | Entscheidung | Meilenstein |
 |---|---|---|---|
-| Interaktiver Import mit Begründung, warum etwas nicht passt | Sonarr/Radarr „Manual Import“ | Kernfunktion | M3 |
-| Bestandsimport einer vorhandenen Bibliothek | „Library Import“ | Ja | M2 |
-| Namensvorlagen für Ordner und Datei, mit IDs und Medieninfos | „Media Management“ | Ja | M3 |
-| Fehlende Folgen | „Wanted“ | Ja, als Anzeige ohne Suche | M2 |
-| Qualitätsprofil und Upgrade-Regel | „Quality Profiles“ | Vereinfacht: Rangliste statt Punktesystem | M4 |
-| Custom Formats mit Punkten | „Custom Formats“ | Nein, für manuellen Betrieb zu aufwendig | – |
-| Papierkorb mit Aufbewahrung, Prüfung auf freien Speicher | „File Management“ | Ja, von Anfang an | M1 |
-| Verlauf pro Datei | „History“ | Ja | M1 |
-| Systemprüfung | „System → Status“ | Ja | M1 |
-| Hardlink oder Kopie statt Verschieben | „Importing“ | Ja, einstellbar | M3 |
-| NFO-Dateien und Bilder | „Metadata“ | Optional | M5 |
-| Benachrichtigungen | „Connect“ | Jellyfin-Aktualisierung und ein allgemeiner Webhook | M5 |
-| Massenbearbeitung und Tags | „Mass Editor“ | Mehrfachauswahl ja, freie Tags erst bei Bedarf | M2 |
-| Untertitel-Vollständigkeit | Bazarr | Nur anzeigen, was fehlt; kein Download | M4 |
-| Kalender, Indexer, Download-Clients, Import-Listen | alle | Nein, siehe Nicht-Ziele | – |
+| Importprüfung | Viele kleine Regeln, jede liefert eine [Ablehnung mit Grund](https://github.com/Sonarr/Sonarr/blob/f8e9c8e6c363f4d8a225332f772afcff858f1109/src/NzbDrone.Core/MediaFiles/EpisodeImport/ImportDecisionMaker.cs) | Kernfunktion, siehe 4.5 | M3 |
+| Manueller Import | Jede Zeile hat Serie, Staffel, Folgen, Qualität, Sprache und Gruppe [einzeln änderbar](https://github.com/Sonarr/Sonarr/blob/f8e9c8e6c363f4d8a225332f772afcff858f1109/src/NzbDrone.Core/MediaFiles/EpisodeImport/Manual/ManualImportItem.cs), dazu die Gründe | Kernfunktion | M3 |
+| Umbenennen im Bestand | Name entsteht aus der [gespeicherten Zuordnung](https://github.com/Sonarr/Sonarr/blob/f8e9c8e6c363f4d8a225332f772afcff858f1109/src/NzbDrone.Core/MediaFiles/RenameEpisodeFileService.cs), nie aus der Listenposition; Vorschau zeigt nur Abweichungen | Ja, löst F1 bis F3 dauerhaft | M0, M2 |
+| Sicheres Verschieben | [Größe prüfen, bei Fehler zurückrollen](https://github.com/Sonarr/Sonarr/blob/f8e9c8e6c363f4d8a225332f772afcff858f1109/src/NzbDrone.Common/Disk/DiskTransferService.cs), Groß-/Kleinschreibung über Zwischennamen, auf CIFS kopieren statt verschieben | Ja | M0, M1 |
+| Papierkorb | [Aufbewahrung in Tagen](https://github.com/Sonarr/Sonarr/blob/f8e9c8e6c363f4d8a225332f772afcff858f1109/src/NzbDrone.Core/MediaFiles/RecycleBinProvider.cs), Zählung ab dem Löschen, Namenskollisionen durchnummeriert | Ja | M1 |
+| Namensvorlagen | [Platzhalter mit Längenbegrenzung](https://github.com/Sonarr/Sonarr/blob/f8e9c8e6c363f4d8a225332f772afcff858f1109/src/NzbDrone.Core/Organizer/FileNameBuilder.cs), Stile für Doppelfolgen, Ersatz für Doppelpunkte, reservierte Windows-Namen | Ja, mit weniger Platzhaltern | M3 |
+| Beispielvideos | [Laufzeit im Verhältnis zur erwarteten Folge](https://github.com/Sonarr/Sonarr/blob/f8e9c8e6c363f4d8a225332f772afcff858f1109/src/NzbDrone.Core/MediaFiles/EpisodeImport/DetectSample.cs), nicht Dateigröße oder Name allein | Ja | M3 |
+| Extras und Systemordner | [Ausschlussliste](https://github.com/Sonarr/Sonarr/blob/f8e9c8e6c363f4d8a225332f772afcff858f1109/src/NzbDrone.Core/MediaFiles/DiskScanService.cs) für `extras`, `featurettes`, `@eaDir`, `-trailer` und Ähnliches | Ja | M2 |
+| Fassungen und Mehrteiler | Radarr erkennt [Fassungen](https://github.com/Radarr/Radarr/blob/99c855c3b86fa534fce33d0357fd76f5622a09c7/src/NzbDrone.Core/Parser/Parser.cs) wie „Director's Cut“ und [lehnt CD1/CD2 ab](https://github.com/Radarr/Radarr/blob/99c855c3b86fa534fce33d0357fd76f5622a09c7/src/NzbDrone.Core/MediaFiles/MovieImport/Specifications/NotMultiPartSpecification.cs) | Fassungen ja; Mehrteiler erkennen und nachfragen | M3 |
+| Systemprüfung | Unter anderem [fehlende Stammordner](https://github.com/Sonarr/Sonarr/blob/f8e9c8e6c363f4d8a225332f772afcff858f1109/src/NzbDrone.Core/HealthCheck/Checks/RootFolderCheck.cs), schreibgeschützte Laufwerke, nicht beschreibbarer Papierkorb | Ja | M1 |
+| Jellyfin benachrichtigen | Meldet [geänderte Pfade mit Pfadzuordnung](https://github.com/Sonarr/Sonarr/blob/f8e9c8e6c363f4d8a225332f772afcff858f1109/src/NzbDrone.Core/Notifications/MediaBrowser/MediaBrowserProxy.cs) | Ja, gleiches Vorgehen | M5 |
+| Webhook nach Import | Enthält [Serie, Folgen, Pfad und Quelle](https://github.com/Sonarr/Sonarr/blob/f8e9c8e6c363f4d8a225332f772afcff858f1109/src/NzbDrone.Core/Notifications/Webhook/WebhookImportPayload.cs) | MediaTaqqer kann ihn **empfangen**, siehe 6.5 | M6 |
+| Qualitätsprofile | Ersetzt nur bei besserer Qualität oder Punktzahl | Vereinfacht: Rangliste statt Punktesystem | M4 |
+| Custom Formats, Kalender, Indexer, Download-Clients, Import-Listen | – | Nein, siehe Nicht-Ziele | – |
+
+**Umfang des Parsers:** Sonarr hat rund 1.700 und Radarr rund 1.100 Testfälle allein für das Lesen von Namen. Ein eigener Parser
+wird das nicht erreichen. Er deckt deshalb die Muster ab, die im Bestand vorkommen, und fragt sonst nach.
+
+**Lücke der Vorbilder:** Im Sonarr-Parser kommen „Staffel“ und „Folge“ nicht vor, auch nicht in den Tests. Bekannt ist dagegen die
+deutsche Kennzeichnung [`DL` und `ML`](https://github.com/Sonarr/Sonarr/blob/f8e9c8e6c363f4d8a225332f772afcff858f1109/src/NzbDrone.Core/Parser/LanguageParser.cs) (Deutsch plus Originalton). Deutsche Benennung ist damit unser
+eigentlicher Mehrwert.
+
+### 3.3 Aus tinyMediaManager, FileBot, Bazarr, Tdarr und TRaSH Guides
+
+| Vorbild | Gelernt | Entscheidung | Meilenstein |
+|---|---|---|---|
+| tinyMediaManager | [Vorabplan](https://gitlab.com/tinyMediaManager/tinyMediaManager/-/blob/36a40b73bedfe9c465936b9f663a023b2f309bc3/src/main/java/org/tinymediamanager/core/movie/renamer/MovieRenamePreflight.java): alle Quell- und Zielpfade berechnen und doppelte Ziele melden, bevor etwas bewegt wird | Ja, entspricht unserem `OperationPlan` | M0 |
+| tinyMediaManager | [Sperrliste für gefährliche Ordner](https://gitlab.com/tinyMediaManager/tinyMediaManager/-/blob/36a40b73bedfe9c465936b9f663a023b2f309bc3/src/main/java/org/tinymediamanager/core/DatasourceFolderGuard.java): Laufwerkswurzel, Systemordner, eigenes Datenverzeichnis | Ja, beim Anlegen einer Freigabe | M1 |
+| tinyMediaManager | [Staffelwörter in vielen Sprachen](https://gitlab.com/tinyMediaManager/tinyMediaManager/-/blob/36a40b73bedfe9c465936b9f663a023b2f309bc3/src/main/java/org/tinymediamanager/core/tvshow/TvShowEpisodeAndSeasonParser.java), auch „Staffel“ | Ja | M3 |
+| tinyMediaManager | Quelle [fernsehserien.de](https://gitlab.com/tinyMediaManager/tinyMediaManager/-/blob/36a40b73bedfe9c465936b9f663a023b2f309bc3/src/main/java/org/tinymediamanager/scraper/fernsehserien/FernsehserienParser.java): ganze Serie auf einer Seite, mit Staffel, Folge, deutschem und Originaltitel und deutschem Sendedatum | Zusatzquelle neben wunschliste.de | M3 |
+| tinyMediaManager | Wählbare Reihenfolge: Ausstrahlung, DVD, absolut, alternativ | Ja, je Serie | M3 |
+| FileBot | Kommandozeile ordnet [von Haus aus streng](https://www.filebot.net/cli.html) zu, „großzügig“ muss man einschalten | Bestätigt die Leitregel | M3 |
+| FileBot | Wahl zwischen Verschieben, Kopieren, Hardlink und Probelauf; Verlauf mit Rückgängig | Ja | M1, M3 |
+| Bazarr | Sprachprofil: Untertitel nur verlangen, [wenn der Ton nicht schon passt](https://github.com/morpheus65535/bazarr/blob/5406d98d5efa630f7f491216133d81905a819431/bazarr/subtitles/indexer/profile_requirements.py); Forced und Hörgeschädigte getrennt | Ja, als Regel ohne Download | M4 |
+| Tdarr | [Originalsprache plus Wunschsprachen behalten](https://github.com/HaveAGitGat/Tdarr_Plugins/blob/d0d976428480bd3c550981da4fb57d246a137607/Community/Tdarr_Plugin_henk_Keep_Native_Lang_Plus_Eng.js); Spuren **ohne** Sprachangabe bleiben immer | Ja | M4 |
+| Tdarr | [Laufzeit vor und nach der Bearbeitung vergleichen](https://github.com/HaveAGitGat/Tdarr_Plugins/blob/d0d976428480bd3c550981da4fb57d246a137607/FlowPluginsTs/CommunityFlowPlugins/file/compareFileDurationRatio/1.0.0/index.ts), Vorgabe 99,5 bis 100,5 % | Ja, als Prüfung vor dem Tausch | M4 |
+| TRaSH Guides | Getrennte [Namensvorlagen für Jellyfin](https://github.com/TRaSH-Guides/Guides/blob/246d7a82c141eb7bbeebed5adb1c5918d4877e61/docs/json/radarr/naming/radarr-naming.json) mit `[tmdbid-…]` in Ordner und Datei | Bestätigt unsere Vorlage, Technikangaben wahlweise | M3 |
+
+### 3.4 Was wir bewusst anders machen
+
+- **Erst sichern, dann ersetzen:** Sonarr legt beim Upgrade die alte Datei in den Papierkorb und überträgt [danach die
+  neue](https://github.com/Sonarr/Sonarr/blob/f8e9c8e6c363f4d8a225332f772afcff858f1109/src/NzbDrone.Core/MediaFiles/UpgradeMediaFileService.cs). Ohne eingerichteten Papierkorb wird sie direkt gelöscht. Wir übertragen zuerst
+  vollständig unter einem Zwischennamen und tauschen dann. Der Papierkorb ist immer an.
+- **Fehler gehören in die Oberfläche:** Scheitert in Sonarr das Umbenennen einer Datei, steht es nur im Protokoll. Bei uns hat jede
+  Datei ein sichtbares Ergebnis.
+- **Ganzer Stapel statt Datei für Datei:** Konflikte werden gegen den Endzustand aller Dateien geprüft.
+
+### 3.5 Lizenzen und Grenzen der Recherche
+
+Sonarr, Radarr, Bazarr und Tdarr_Plugins stehen unter GPL-3.0. Daraus kommen **nur Ideen, kein Code, keine Regex-Muster und keine
+Testdaten**. tinyMediaManager (Apache-2.0) und TRaSH Guides (MIT) erlauben die Übernahme mit Lizenzhinweis; vorgesehen ist sie
+nicht. MediaTaqqer hat noch keine eigene Lizenz (E12).
+
+Nicht geprüft: Verhalten der laufenden Programme (nur Code und Doku gelesen), der nicht öffentliche Code von FileBot und die
+Nutzungsbedingungen von fernsehserien.de. Dessen `robots.txt` sperrte am 24.12.2026 nur GPTBot. Die Bedingungen sind vor Paket 3.8
+zu lesen. Für wunschliste.de und fernsehserien.de gilt: nur auf Knopfdruck, eine Seite je Serie, einen Tag zwischenspeichern.
 
 ## 4. Architektur
 
@@ -110,7 +155,8 @@ und `MediaTaqqer.dll` gleich bleiben. Der Umbau verschiebt zuerst nur Dateien; V
   ausgeführt. Vor jedem Schritt werden Größe und Änderungszeit der Quelle erneut geprüft.
 - Jede Datei liefert ein eigenes Ergebnis (`Success`, `NeedsDecision`, `Conflict`, `Skipped`, `Failed`, `Cancelled`).
 - Nie überschreiben, nie endgültig löschen: Ersetztes geht in den Papierkorb der jeweiligen Freigabe.
-- Über Dateisystemgrenzen hinweg: kopieren, prüfen, umbenennen, erst dann die Quelle entfernen.
+- Über Dateisystemgrenzen und auf Netzlaufwerken: unter Zwischennamen kopieren, Größe prüfen, umbenennen, erst dann die Quelle
+  entfernen. Beim Ersetzen geht die alte Datei erst in den Papierkorb, wenn die neue vollständig daneben liegt.
 - Jeder Schritt steht vor der Ausführung im Verlauf. Nach einem Absturz zeigt der nächste Start unfertige Aufträge.
 
 ### 4.3 Datenhaltung
@@ -142,6 +188,24 @@ Ersetzt die Paarung über die Listenposition (F1 bis F3). Eine Zuordnung ist ein
 | **Offen** | Keine Nummer erkannt oder Folge existiert nicht | Nicht ausführbar, manuelle Auswahl |
 
 Jede Stufe nennt ihre Gründe im Klartext. Manuelle Entscheidungen werden je Ordner und Serienname gemerkt.
+
+### 4.5 Prüfregeln beim Einsortieren
+
+Jede Regel ist eine eigene Klasse mit eigenem Test und liefert einen Grund. Alle Regeln laufen immer durch, damit alle Gründe
+gleichzeitig sichtbar sind. Schlägt eine Regel selbst fehl, gilt die Datei als „Prüfen“, nie als „Sicher“.
+
+| Regel | Folge |
+|---|---|
+| Folge oder Staffel unbekannt, Datei steht für eine ganze Staffel | Offen |
+| Angaben in Datei- und Ordnername widersprechen sich | Prüfen |
+| Folge auf mehrere Dateien verteilt (`S01E05a`), Film in Teilen (CD1/CD2) | Prüfen |
+| Laufzeit passt nicht: Beispielvideo, oder Doppelfolge als Einzelfolge benannt | Prüfen |
+| Titel fehlt oder heißt noch „TBA“ | Prüfen |
+| Vorhandene Datei enthält mehr Folgen oder hat bessere Qualität | Prüfen |
+| Keine Tonspur, Datei wird noch geschrieben oder entpackt | Gesperrt |
+| Zu wenig Speicher, Zielordner fehlt oder ist schreibgeschützt | Gesperrt |
+
+„Gesperrt“ betrifft den Zustand der Datei oder des Ziels, nicht die Zuordnung, und wird beim nächsten Prüfen neu bewertet.
 
 ## 5. Oberfläche
 
@@ -182,11 +246,11 @@ erkannte Folge kann ausgeführt werden. Verschieben um eins funktioniert.
 |---|---|---|
 | 1.1 | .NET 11, zentrale Paketversionen, Warnungen als Fehler (eigener PR, wie bei ComicBäqqer) | S |
 | 1.2 | Aufteilung in Core, Library und Web, ohne Verhaltensänderung | M |
-| 1.3 | Freigaben: `FileAccessPolicy`, Ordnerdialog zeigt nur noch Freigaben | M |
+| 1.3 | Freigaben: `FileAccessPolicy`, Ordnerdialog zeigt nur noch Freigaben; Sperrliste für Laufwerkswurzeln, Systemordner und das eigene Datenverzeichnis | M |
 | 1.4 | `AppDatabase`, Verlauf mit dauerhaftem Rückgängig, auch für MKV-Flags | L |
 | 1.5 | `JobService`, bestehende Vorgänge laufen als Auftrag; Auftragsleiste | L |
 | 1.6 | Papierkorb mit Aufbewahrung, Speicherprüfung vor dem Start | M |
-| 1.7 | Optionale Anmeldung, `/health`, Systemprüfung (Werkzeuge, Rechte, Speicher, TMDb) | M |
+| 1.7 | Optionale Anmeldung, `/health`, Systemprüfung (Werkzeuge, fehlende oder schreibgeschützte Freigaben, Papierkorb, Speicher, TMDb) | M |
 
 **Bruch:** Ohne eingerichtete Freigabe gibt es keinen Dateizugriff. Beim ersten Start schlägt ein Assistent die zuletzt benutzten
 Ordner vor; im Container ist `/media` vorbelegt. Daher Version 2.0.0.
@@ -198,7 +262,7 @@ Umbenennung vom Vortag zurücknehmen. Pfade außerhalb der Freigaben sind auch �
 
 | Paket | Inhalt | Größe |
 |---|---|---|
-| 2.1 | Index: Scan mit Fortschritt, Spuren über `mkvmerge -J`, nur geänderte Dateien neu lesen | L |
+| 2.1 | Index: Scan mit Fortschritt, Spuren über `mkvmerge -J`, nur geänderte Dateien neu lesen; Extras und Systemordner ausschließen. Vorab klären, ob Laufzeit und HDR bei allen Formaten `ffprobe` brauchen | L |
 | 2.2 | TMDb-Quelle mit Cache, Begrenzung der Anfragen und klaren Fehlern | M |
 | 2.3 | Bestandsimport: Ordner zu Titeln zuordnen, vorhandene IDs und NFO-Dateien auswerten | L |
 | 2.4 | Bibliotheksansicht, Titelseite, Filter, Mehrfachauswahl | L |
@@ -212,11 +276,13 @@ bereits ausgestrahlten Folgen. Der Bestand lässt sich löschen und verlustfrei 
 | Paket | Inhalt | Größe |
 |---|---|---|
 | 3.1 | Neuer Release-Parser: Titel, Jahr, Staffel/Folge, absolute Nummer, Datum, Auflösung, Quelle, HDR, Sprache, Gruppe, Fassung; auch Ordnernamen (G5) | L |
-| 3.2 | Zuordnung mit Sicherheitsstufe und Begründung (4.4), gemerkte Entscheidungen | L |
+| 3.2 | Zuordnung mit Sicherheitsstufe und Begründung (4.4), Prüfregeln (4.5), gemerkte Entscheidungen | L |
 | 3.3 | Namensvorlagen für Serien-, Staffel- und Filmordner sowie Dateien; Jellyfin-Vorgaben mit `[tmdbid-…]` und Versionen ` - 1080p` (G6) | M |
 | 3.4 | Eingangsseite für Serien **und** mehrere Filme (G4); Beispielvideos und Beifang aussortieren | L |
 | 3.5 | Verschieben, Kopieren oder Hardlink; Verhalten bei vorhandener Datei: überspringen, als Version ablegen, ersetzen | M |
 | 3.6 | Specials (`Season 00`) und alternative Episodenreihenfolgen (DVD, absolut) über TMDb-Episodengruppen | M |
+| 3.7 | Deutsche Muster: „Staffel 1 Folge 3“, `DL`/`ML`, Umlaute und ihre Umschreibungen (`ae`, `ue`), deutsche und Originaltitel gleichwertig suchen | M |
+| 3.8 | fernsehserien.de als zweite deutsche Episodenquelle, Abgleich mit TMDb über Titel und Sendedatum | M |
 
 Standardvorlagen nach Jellyfin-Dokumentation:
 
@@ -234,11 +300,11 @@ Der Parser besteht eine Sammlung von mindestens 200 echten Namensmustern. Unsich
 |---|---|---|
 | 4.1 | Profile ersetzen die Compliance-Presets: Regeln je Titelart oder Titel, zum Beispiel „Deutsch“ oder „Anime: Originalton mit deutschen Untertiteln“ | M |
 | 4.2 | Verstöße im Bestand statt nur im Einzelscan, Sammelbehebung als Auftrag | M |
-| 4.3 | Sprache unbekannter Spuren setzen, einzeln oder für die ganze Staffel | S |
+| 4.3 | Sprache unbekannter Spuren setzen, einzeln oder für die ganze Staffel; Spuren ohne Sprachangabe werden nie entfernt | S |
 | 4.4 | Remux über `mkvmerge`: Spuren entfernen und sortieren, externe Untertitel einbetten; Original in den Papierkorb, Ergebnis wird vor dem Tausch geprüft | L |
 | 4.5 | Rangliste der Qualität, Empfehlung bei Dubletten; gelöscht wird nur nach Bestätigung | M |
 
-**Abnahme:** Nach einem Remux stimmen Laufzeit und verbleibende Spuren mit dem Plan überein, sonst bleibt das Original. Bestehende
+**Abnahme:** Nach einem Remux stimmen Laufzeit (99,5 bis 100,5 %) und verbleibende Spuren mit dem Plan überein, sonst bleibt das Original. Bestehende
 Presets werden übernommen.
 
 ### M5 – Jellyfin-Anbindung (v2.4.0)
@@ -258,6 +324,7 @@ Presets werden übernommen.
 | 6.2 | Überwachter Eingangsordner; wartet, bis Dateien vollständig sind | M |
 | 6.3 | Automatisches Einsortieren nur für „Sicher“, je Freigabe einschaltbar, Standard aus | M |
 | 6.4 | Kleine HTTP-Schnittstelle, um einen Ordner zur Prüfung anzumelden | S |
+| 6.5 | Nur falls Sonarr oder Radarr mitlaufen (E2): deren Webhook empfangen, danach Spuren prüfen und richten, aber nicht umbenennen | S |
 
 ### Abhängigkeiten
 
@@ -300,10 +367,14 @@ bis 3.4 direkt nach 2.2 umsetzen; vorhandene Zieldateien werden dann nur im Ziel
 | Nr. | Frage | Annahme, falls nichts anderes entschieden wird | Betrifft |
 |---|---|---|---|
 | E1 | Wo läuft MediaTaqqer, und wie erreicht es die Medien? | Docker auf dem Server, Medien als eingebundenes Netzlaufwerk | M1, M3 |
-| E2 | Laufen Sonarr oder Radarr auf derselben Bibliothek? | Nein, MediaTaqqer ist allein zuständig | M3, M6 |
+| E2 | Laufen Sonarr oder Radarr auf derselben Bibliothek? | Nein, MediaTaqqer ist allein zuständig; sonst benennen nur sie um | M3, M6 |
 | E3 | Wie kommen Dateien an, und müssen die Originale liegen bleiben? | Ein Eingangsordner, Dateien werden verschoben | M3 |
-| E4 | Welche Spuren sollen bleiben? | Deutsch und Originalsprache behalten, nichts automatisch entfernen | M4 |
-| E5 | Gibt es Anime mit absoluter Nummer oder Sendungen nach Datum? | Anime ja, Datum nur erkennen | M3 |
+| E4 | Welche Spuren sollen bleiben, auch Kommentare und Untertitel für Hörgeschädigte? | Deutsch und Originalsprache; alles andere nur melden, nichts automatisch entfernen | M4 |
+| E5 | Gibt es Anime mit absoluter Nummer, Sendungen nach Datum oder Serien in DVD-Reihenfolge? | Anime ja, DVD je Serie wählbar, Datum nur erkennen | M3 |
 | E6 | Darf die vorhandene Bibliothek umbenannt werden, auch mit `[tmdbid-…]`? | Nur neue Titel; Bestand auf Wunsch je Titel | M2, M3 |
 | E7 | Wird eine Anmeldung gebraucht? | Ein lokales Passwort, abschaltbar; Zugriff nur im Heimnetz | M1 |
 | E8 | Was ist wichtiger: Eingang oder Bibliothek? | Bibliothek zuerst (M2 vor M3) | Reihenfolge |
+| E9 | Deutsche Titel oder Originaltitel in Ordner- und Dateinamen? | Deutsch, ohne deutschen Titel der Originaltitel | M3 |
+| E10 | Was passiert bei einer zweiten Datei derselben Folge, und gehören Technikangaben in den Namen? | Nachfragen; nur die Auflösung und nur bei mehreren Versionen | M3, M4 |
+| E11 | Wer pflegt NFO-Dateien und Bilder? | Jellyfin; MediaTaqqer schreibt keine und lässt vorhandene stehen | M5 |
+| E12 | Unter welcher Lizenz soll das öffentliche Repo stehen? | Keine, also alle Rechte vorbehalten, bis zur Entscheidung | Repo |
