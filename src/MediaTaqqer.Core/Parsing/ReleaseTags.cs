@@ -98,17 +98,8 @@ internal static partial class ReleaseTags
     {
         var match = Resolution().Match(tags);
         if (match.Groups["lines"].Success) return int.Parse(match.Groups["lines"].Value);
-        if (match.Groups["width"].Success) return FromSize(int.Parse(match.Groups["width"].Value), int.Parse(match.Groups["height"].Value));
+        if (match.Groups["width"].Success) return VideoFormat.GetResolution(int.Parse(match.Groups["width"].Value), int.Parse(match.Groups["height"].Value));
         return UltraHd().IsMatch(tags) ? 2160 : null;
-    }
-
-    /// <summary>Kinofilme im Breitformat haben weniger Zeilen, 1920×800 ist trotzdem 1080p.</summary>
-    public static int FromSize(int width, int height)
-    {
-        if (width > 2000 || height > 1200) return 2160;
-        if (width > 1300 || height > 740) return 1080;
-        if (width > 1050 || height > 580) return 720;
-        return height > 490 ? 576 : 480;
     }
 
     public static VideoSource GetSource(string tags)

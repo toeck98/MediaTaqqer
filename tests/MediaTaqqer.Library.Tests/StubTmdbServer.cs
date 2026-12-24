@@ -14,7 +14,7 @@ public sealed partial class StubTmdbServer
     public string Body { get; set; } = "{}";
     public bool IsUnreachable { get; set; }
 
-    /// <summary>Eigene Antwort je Adresse, z. B. „/3/tv/1?language=de-DE“ (ohne API-Key). Ohne Treffer gilt <see cref="Body"/>.</summary>
+    /// <summary>Eigene Antwort je Adresse, z. B. „/3/tv/1?language=de-DE“ (ohne API-Key). Ohne Treffer gilt <see cref="Body"/>, leer heißt 404.</summary>
     public Func<string, string?>? BodyFor { get; set; }
 
     /// <summary>Alle Anfragen in der Reihenfolge ihres Eingangs, ohne API-Key.</summary>
@@ -29,9 +29,10 @@ public sealed partial class StubTmdbServer
 
         var address = ApiKey().Replace(request.RequestUri!.PathAndQuery, string.Empty);
         Requests.Enqueue(address);
-        var response = new HttpResponseMessage(Status)
+        var body = BodyFor?.Invoke(address) ?? Body;
+        var response = new HttpResponseMessage(body.Length == 0 ? HttpStatusCode.NotFound : Status)
         {
-            Content = new StringContent(BodyFor?.Invoke(address) ?? Body, Encoding.UTF8, "application/json")
+            Content = new StringContent(body, Encoding.UTF8, "application/json")
         };
         if (Status == HttpStatusCode.TooManyRequests) response.Headers.RetryAfter = new(TimeSpan.FromMilliseconds(1));
         return response;
