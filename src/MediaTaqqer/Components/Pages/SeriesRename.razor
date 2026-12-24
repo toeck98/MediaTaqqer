@@ -754,7 +754,6 @@
         _isRenaming = true;
         _renameProgress = 0;
         _renameCts = new CancellationTokenSource();
-        StateHasChanged();
 
         var progress = new Progress<int>(p =>
         {

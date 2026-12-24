@@ -262,7 +262,6 @@ else if (!string.IsNullOrEmpty(_selectedFolder))
         var start = (_startDate ?? DateTime.Today).Date.Add(_startTime ?? TimeSpan.Zero);
         _isProcessing = true;
         _processProgress = 0;
-        StateHasChanged();
 
         var progress = new Progress<int>(p =>
         {
@@ -300,7 +299,6 @@ else if (!string.IsNullOrEmpty(_selectedFolder))
 
         _isProcessing = true;
         _processProgress = 0;
-        StateHasChanged();
 
         var progress = new Progress<int>(p =>
         {
@@ -337,7 +335,6 @@ else if (!string.IsNullOrEmpty(_selectedFolder))
 
         _isProcessing = true;
         _processProgress = 0;
-        StateHasChanged();
 
         var progress = new Progress<int>(p =>
         {
