@@ -1,5 +1,8 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.RegularExpressions;
+using MediaTaqqer.Core.FileSystem;
+using MediaTaqqer.Core.Import;
 using MediaTaqqer.Library.Data;
 using MediaTaqqer.Library.Online;
 using MediaTaqqer.Library.Settings;
@@ -142,5 +145,71 @@ public sealed partial class AccessTests : IDisposable
         var response = await client.PostAsync("/logout", new FormUrlEncodedContent([new("__RequestVerificationToken", token)]));
         Assert.Equal("/login", response.Headers.Location!.ToString());
         Assert.Equal(HttpStatusCode.Redirect, (await client.GetAsync("/settings")).StatusCode);
+    }
+
+    private const string ApiKey = "0123456789abcdef0123456789abcdef";
+
+    /// <summary>Ein Eingangsordner mit einer Datei, auf Wunsch mit eingeschalteter Schnittstelle.</summary>
+    private async Task PrepareInboxAsync(string? key)
+    {
+        _temp.CreateFile("eingang/Dark.S01E01.mkv");
+        var settings = _app.Services.GetRequiredService<SettingsService>();
+        await settings.SaveSettingsAsync(new AppSettings
+        {
+            ApiKey = key ?? string.Empty,
+            Roots = [new FileRootSettings { Name = "Test", Path = _temp.Path }],
+            Inboxes = [new InboxSettings { Path = _temp.Combine("eingang") }]
+        });
+    }
+
+    private static HttpRequestMessage Announce(string path, string? key = ApiKey)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, ApiEndpoints.InboxPath) { Content = new FormUrlEncodedContent([new("path", path)]) };
+        if (key != null) request.Headers.Add("X-Api-Key", key);
+        return request;
+    }
+
+    [Fact]
+    public async Task Api_IsOffWithoutAKey()
+    {
+        await PrepareInboxAsync(null);
+        using var client = CreateClient();
+
+        Assert.Equal(HttpStatusCode.NotFound, (await client.SendAsync(Announce("Dark.S01E01.mkv", string.Empty))).StatusCode);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("falsch")]
+    public async Task Api_RefusesWrongKeys(string? key)
+    {
+        await PrepareInboxAsync(ApiKey);
+        using var client = CreateClient();
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.SendAsync(Announce("Dark.S01E01.mkv", key))).StatusCode);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Api_AcceptsFormAndJson_WithAndWithoutPassword(bool hasPassword)
+    {
+        if (hasPassword) await Password.SetAsync(Secret);
+        await PrepareInboxAsync(ApiKey);
+        using var client = CreateClient();
+
+        var form = await client.SendAsync(Announce("/downloads/Dark.S01E01.mkv"));
+        Assert.Equal(HttpStatusCode.Accepted, form.StatusCode);
+        Assert.Equal("{\"entries\":[\"Dark.S01E01.mkv\"]}", await form.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.NotFound, (await client.SendAsync(Announce("fehlt.mkv"))).StatusCode);
+
+        client.DefaultRequestHeaders.Authorization = new("Bearer", ApiKey);
+        Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsJsonAsync(ApiEndpoints.InboxPath, new { path = "Dark.S01E01.mkv" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Accepted, (await client.PostAsync(ApiEndpoints.InboxPath, null)).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync(ApiEndpoints.InboxPath, new StringContent("kein JSON"))).StatusCode);
+
+        // Der Schlüssel öffnet nur die Schnittstelle
+        Assert.Equal(hasPassword ? HttpStatusCode.Redirect : HttpStatusCode.OK, (await client.GetAsync("/settings")).StatusCode);
     }
 }

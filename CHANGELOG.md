@@ -9,6 +9,12 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 
 ## [Unreleased]
 
+### Hinzugefügt
+- **Überwachter Eingang**: Je Eingangsordner einschaltbar. MediaTaqqer liest Neues selbst ein, sobald es vollständig angekommen ist, und meldet über den Webhook, was auf eine Entscheidung wartet.
+- **Automatisch einsortieren**: Ebenfalls je Eingangsordner einschaltbar und ab Werk aus. Verschoben wird nur, was zweifelsfrei erkannt wurde.
+- **Schnittstelle**: Download-Programme können fertige Ordner mit einem eigenen Schlüssel über `POST /api/inbox` anmelden.
+- **Übersicht auf der Startseite**: Zeigt, was im Eingang wartet und was in der Bibliothek offen ist, und führt direkt dorthin.
+
 ## [2.4.0] - 2026-12-24
 
 ### Hinzugefügt

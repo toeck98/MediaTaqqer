@@ -78,7 +78,8 @@ builder.Services.AddSingleton<DuplicateAdvisor>();
 builder.Services.AddSingleton<FileTransfer>();
 builder.Services.AddSingleton<ImportPlanner>();
 builder.Services.AddSingleton<ImportExecutor>();
-builder.Services.AddSingleton<InboxSession>();
+builder.Services.AddSingleton(services => new InboxSessions(() => ActivatorUtilities.CreateInstance<InboxSession>(services)));
+builder.Services.AddSingleton<InboxWatcher>();
 builder.Services.AddSingleton<GoProRenameService>();
 builder.Services.AddSingleton<TMDbService>();
 builder.Services.AddSingleton(services => new AppDatabase(
@@ -91,6 +92,8 @@ builder.Services.AddSingleton<JellyfinCheck>();
 builder.Services.AddSingleton<WebhookSender>();
 builder.Services.AddHostedService<NotificationService>();
 builder.Services.AddSingleton<LibraryJobs>();
+builder.Services.AddSingleton<InboxJobs>();
+builder.Services.AddHostedService<InboxWatchService>();
 builder.Services.AddScoped<UndoDialog>();
 builder.Services.AddSingleton<JobService>();
 builder.Services.AddHostedService(services => services.GetRequiredService<JobService>());
@@ -114,6 +117,7 @@ app.UseAntiforgery();
 // Programmdateien der Oberfläche ohne Nutzerdaten, die auch die Anmeldeseite braucht
 app.MapStaticAssets().AllowAnonymous();
 app.MapAccessEndpoints();
+app.MapApiEndpoints();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 

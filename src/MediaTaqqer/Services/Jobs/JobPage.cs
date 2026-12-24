@@ -36,7 +36,13 @@ public abstract class JobPage : ComponentBase, IDisposable
 
     private void HandleChanged(Job job)
     {
-        if (job.Key == JobKey) _ = InvokeAsync(StateHasChanged);
+        if (job.Key != JobKey) return;
+        _ = InvokeAsync(() =>
+        {
+            // Auch die Überwachung oder ein zweites Fenster kann einen Auftrag dieser Seite starten
+            ActiveJob ??= Jobs.FindActive(JobKey);
+            StateHasChanged();
+        });
     }
 
     private void HandleFinished(Job job)

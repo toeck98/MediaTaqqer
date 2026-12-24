@@ -125,7 +125,7 @@ public sealed class AudioRule : IImportRule
 public sealed class UnfinishedFileRule(TimeProvider timeProvider) : IImportRule
 {
     private static readonly TimeSpan QuietTime = TimeSpan.FromMinutes(1);
-    private static readonly string[] UnfinishedSuffixes = [".part", ".partial", ".crdownload", ".!qb", ".!ut", ".tmp", ".aria2"];
+    private static readonly string[] UnfinishedSuffixes = [".part", ".partial", ".crdownload", ".!qb", ".!ut", ".bc!", ".aria2", ".download", ".filepart", ".tmp", ".temp"];
 
     /// <summary>Der Rest eines laufenden Downloads.</summary>
     public static bool IsUnfinished(string path) => UnfinishedSuffixes.Contains(Path.GetExtension(path), StringComparer.OrdinalIgnoreCase);
@@ -141,6 +141,8 @@ public sealed class UnfinishedFileRule(TimeProvider timeProvider) : IImportRule
             yield return new ImportIssue(ImportLevel.Blocked, "Die Datei wird noch heruntergeladen oder entpackt.");
             yield break;
         }
+
+        if (candidate.IsComplete) yield break;
 
         // Verschobene Dateien behalten ihre Zeit, nur frisch geschriebene fallen hier auf. Zeiten in der Zukunft zählen nicht
         var age = timeProvider.GetUtcNow() - (file.LastWriteTime?.ToUniversalTime() ?? DateTime.MinValue);

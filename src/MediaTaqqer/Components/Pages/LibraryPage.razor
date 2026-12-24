@@ -73,12 +73,12 @@
         </MudToggleGroup>
     </div>
     <div class="d-flex flex-wrap align-center gap-2 mb-3">
-        @foreach (var filter in Enum.GetValues<Filter>())
+        @foreach (var filter in Enum.GetValues<LibraryFilter>())
         {
-            var count = _titles.Count(t => MatchesSearch(t) && Matches(t, filter));
-            if (count == 0 && filter != Filter.All && filter != _filter) continue;
+            var count = _titles.Count(t => MatchesSearch(t) && LibraryFilters.Matches(t, filter));
+            if (count == 0 && filter != LibraryFilter.All && filter != _filter) continue;
             <MudChip T="string" Variant="@(_filter == filter ? Variant.Filled : Variant.Outlined)" Color="@FilterColor(filter)" OnClick="@(() => _filter = filter)">
-                @FilterText(filter) (@count)
+                @LibraryFilters.GetText(filter) (@count)
             </MudChip>
         }
         <MudSpacer />
@@ -179,17 +179,6 @@
         Shows
     }
 
-    private enum Filter
-    {
-        All,
-        Missing,
-        Duplicates,
-        Violations,
-        Unmatched,
-        Unknown,
-        WithoutId
-    }
-
     protected override string JobKey => LibraryJobs.JobKey;
 
     private List<TitleSummary>? _titles;
@@ -200,9 +189,12 @@
     private bool _isList;
     private int _shownPosters = PosterPage;
     private readonly HashSet<long> _selected = [];
-    private Filter _filter;
+    private LibraryFilter _filter;
 
-    private List<TitleSummary> VisibleTitles => _titles!.Where(t => MatchesSearch(t) && Matches(t, _filter)).ToList();
+    /// <summary>Damit die Startseite direkt auf eine Auswahl verweisen kann.</summary>
+    [SupplyParameterFromQuery(Name = "filter")] private string? RequestedFilter { get; set; }
+
+    private List<TitleSummary> VisibleTitles => _titles!.Where(t => MatchesSearch(t) && LibraryFilters.Matches(t, _filter)).ToList();
     private List<TitleSummary> SelectedSuggestions => _titles!.Where(t => _selected.Contains(t.Title.Id) && t.Title is { MatchState: TitleMatchState.Check, TmdbId: not null }).ToList();
 
     private List<TitleSummary> SelectedFixable => _titles!.Where(t => _selected.Contains(t.Title.Id) && t.FixableFiles > 0).ToList();
@@ -210,6 +202,7 @@
     protected override async Task OnInitializedAsync()
     {
         Catalog.OnChanged += Reload;
+        if (Enum.TryParse<LibraryFilter>(RequestedFilter, true, out var requested) && Enum.IsDefined(requested)) _filter = requested;
         _hasLibraries = (await SettingsService.GetSettingsAsync()).Libraries.Any(l => !string.IsNullOrWhiteSpace(l.Path));
         await LoadAsync();
     }
@@ -292,32 +285,10 @@
             || title.Title.DisplayName.Contains(_search.Trim(), StringComparison.CurrentCultureIgnoreCase)
             || title.Title.OriginalTitle.Contains(_search.Trim(), StringComparison.CurrentCultureIgnoreCase));
 
-    private static bool Matches(TitleSummary title, Filter filter) => filter switch
+    private static Color FilterColor(LibraryFilter filter) => filter switch
     {
-        Filter.Missing => title.MissingEpisodes > 0,
-        Filter.Duplicates => title.Duplicates > 0 || title.SameTitle.Count > 0,
-        Filter.Violations => title.FilesWithViolations > 0,
-        Filter.Unmatched => !title.Title.IsMatched,
-        Filter.Unknown => title.UnknownFiles > 0,
-        Filter.WithoutId => !title.HasId,
-        _ => true
-    };
-
-    private static string FilterText(Filter filter) => filter switch
-    {
-        Filter.Missing => "Fehlende Folgen",
-        Filter.Duplicates => "Dubletten",
-        Filter.Violations => "Spuren passen nicht",
-        Filter.Unmatched => "Nicht zugeordnet",
-        Filter.Unknown => "Unklare Dateien",
-        Filter.WithoutId => "Ohne ID im Ordnernamen",
-        _ => "Alle"
-    };
-
-    private static Color FilterColor(Filter filter) => filter switch
-    {
-        Filter.All => Color.Primary,
-        Filter.WithoutId => Color.Default,
+        LibraryFilter.All => Color.Primary,
+        LibraryFilter.WithoutId => Color.Default,
         _ => Color.Warning
     };
 

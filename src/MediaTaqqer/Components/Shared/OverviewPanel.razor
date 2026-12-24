@@ -1,0 +1,85 @@
+@implements IDisposable
+@inject SettingsService SettingsService
+@inject InboxSessions Sessions
+@inject LibraryCatalog Catalog
+@inject LibraryTracks Tracks
+@inject ILogger<OverviewPanel> Logger
+
+@* Was gerade auf jemanden wartet. Ohne eingelesenen Eingang und Bestand bleibt der Platz leer. *@
+@if (_waiting > 0 || _titleCount > 0)
+{
+    <MudPaper Elevation="2" Class="pa-4 mb-6">
+        <MudText Typo="Typo.h6" Class="mb-2">Zu tun</MudText>
+        <div class="d-flex flex-wrap gap-2">
+            @if (_waiting > 0)
+            {
+                <MudChip T="string" Href="/inbox" Icon="@Icons.Material.Filled.MoveToInbox" Color="Color.Primary">Im Eingang (@_waiting)</MudChip>
+            }
+            @foreach (var (filter, count) in _problems)
+            {
+                <MudChip T="string" Href="@($"/library?filter={filter}")" Icon="@Icons.Material.Filled.VideoLibrary" Variant="Variant.Outlined" Color="Color.Warning">
+                    @LibraryFilters.GetText(filter) (@count)
+                </MudChip>
+            }
+            @if (_waiting == 0 && _problems.Count == 0)
+            {
+                <MudText Color="Color.Secondary">Nichts offen. Die Bibliothek mit @_titleCount Titeln ist in Ordnung.</MudText>
+            }
+        </div>
+    </MudPaper>
+}
+
+@code {
+    /// <summary>Eine fehlende ID im Ordnernamen ist kein Fehler und gehört nicht auf die Startseite.</summary>
+    private static readonly LibraryFilter[] Shown =
+        [LibraryFilter.Missing, LibraryFilter.Duplicates, LibraryFilter.Violations, LibraryFilter.Unmatched, LibraryFilter.Unknown];
+
+    private List<InboxSession> _sessions = [];
+    private List<(LibraryFilter Filter, int Count)> _problems = [];
+    private int _titleCount;
+    private int _waiting;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _sessions = (await SettingsService.GetSettingsAsync()).Inboxes.Select(i => Sessions.Get(i.Path)).Distinct().ToList();
+        foreach (var session in _sessions) session.OnChanged += CountWaiting;
+        Catalog.OnChanged += CountProblems;
+        _waiting = Count();
+        await LoadAsync();
+    }
+
+    private int Count() => _sessions.Sum(s => s.Rows.Count(InboxJobs.IsWaiting));
+
+    private void CountWaiting() => InvokeAsync(() =>
+    {
+        _waiting = Count();
+        StateHasChanged();
+    });
+
+    private void CountProblems() => InvokeAsync(async () =>
+    {
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    private async Task LoadAsync()
+    {
+        try
+        {
+            var profiles = await Tracks.GetProfilesAsync();
+            var titles = await Task.Run(() => TitleSummary.CreateAll(Catalog.GetEntries(), DateTime.Today, e => Tracks.Check(e, profiles)));
+            _titleCount = titles.Count;
+            _problems = Shown.Select(f => (f, titles.Count(t => LibraryFilters.Matches(t, f)))).Where(p => p.Item2 > 0).ToList();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Logger.LogWarning(ex, "Der Bestand ließ sich nicht auswerten");
+        }
+    }
+
+    public void Dispose()
+    {
+        foreach (var session in _sessions) session.OnChanged -= CountWaiting;
+        Catalog.OnChanged -= CountProblems;
+    }
+}

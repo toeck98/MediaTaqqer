@@ -20,5 +20,11 @@ public sealed class InboxSettings
     /// <summary>Beispielvideos und Reste eines Downloads nach dem Verschieben in den Papierkorb legen.</summary>
     public bool DiscardLeftovers { get; set; } = true;
 
+    /// <summary>Regelmäßig nachsehen, ob etwas Neues vollständig angekommen ist.</summary>
+    public bool IsWatched { get; set; }
+
+    /// <summary>Was bei der Überwachung sicher erkannt wird, ohne Rückfrage einsortieren.</summary>
+    public bool ImportsAutomatically { get; set; }
+
     public InboxSettings Clone() => (InboxSettings)MemberwiseClone();
 }

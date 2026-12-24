@@ -43,6 +43,9 @@ public class AppSettings
     /// <summary>Dorthin gehen Ereignisse als JSON, zum Beispiel an Home Assistant. Leer heißt aus.</summary>
     public string WebhookUrl { get; set; } = string.Empty;
 
+    /// <summary>Damit melden andere Programme neue Dateien im Eingang an. Leer heißt: Schnittstelle aus.</summary>
+    public string ApiKey { get; set; } = string.Empty;
+
     /// <summary>
     /// Erzeugt eine unabhängige Kopie (inkl. eigener Listen), damit Änderungen an der
     /// Kopie - z. B. in einem noch nicht gespeicherten Einstellungsformular - die globalen Einstellungen nicht berühren.

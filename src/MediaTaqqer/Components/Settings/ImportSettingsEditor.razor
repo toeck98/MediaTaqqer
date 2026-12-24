@@ -51,11 +51,18 @@
             <MudItem xs="2" sm="1">
                 <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" aria-label="Eingangsordner entfernen" OnClick="@(() => Settings.Inboxes.Remove(inbox))" />
             </MudItem>
+            <MudItem xs="12" Class="d-flex flex-wrap gap-4 pt-0">
+                <MudSwitch @bind-Value="inbox.IsWatched" Color="Color.Primary" Label="Überwachen" />
+                <MudSwitch @bind-Value="inbox.ImportsAutomatically" Color="Color.Primary" Disabled="@(!inbox.IsWatched)" Label="Sicher Erkanntes automatisch einsortieren" />
+            </MudItem>
         </MudGrid>
     }
     <MudText Typo="Typo.caption" Color="Color.Secondary">
         Ein Hardlink braucht keinen zusätzlichen Platz, geht aber nur innerhalb derselben Netzwerkfreigabe. Reste sind Beispielvideos,
-        Bilder und Textdateien im Ordner eines Downloads, sobald alle Videos darin einsortiert sind.
+        Bilder und Textdateien im Ordner eines Downloads, sobald alle Videos darin einsortiert sind. Die Überwachung wartet, bis sich
+        zwei Minuten lang nichts geändert hat und keine angefangenen Downloads mehr da sind. Dein Download-Programm sollte unfertige
+        Dateien deshalb kennzeichnen, zum Beispiel mit der Endung .part. Alles, was nicht sicher erkannt ist oder schon vorhanden ist,
+        wartet weiter auf dich.
     </MudText>
     <div>
         <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="@(() => Settings.Inboxes.Add(new InboxSettings()))">

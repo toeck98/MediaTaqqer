@@ -85,6 +85,9 @@ public sealed record ImportCandidate
     /// <summary>Titel und Folge wurden von Hand festgelegt.</summary>
     public bool IsManual { get; init; }
 
+    /// <summary>Die Überwachung hat die Datei lange genug beobachtet, oder ein anderes Programm hat sie als fertig gemeldet.</summary>
+    public bool IsComplete { get; init; }
+
     public TimeSpan? ExpectedRuntime => Title?.Kind == MediaKind.Movie
         ? Title.Runtime
         : Episodes.Count > 0 && Episodes.All(e => e.Runtime != null) ? Episodes.Aggregate(TimeSpan.Zero, (sum, e) => sum + e.Runtime!.Value) : null;
