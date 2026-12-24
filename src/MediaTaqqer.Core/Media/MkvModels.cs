@@ -1,0 +1,47 @@
+namespace MediaTaqqer.Core.Media;
+
+public enum TrackType
+{
+    Video,
+    Audio,
+    Subtitles
+}
+
+public class MkvTrack
+{
+    public int Id { get; set; }
+    public TrackType Type { get; set; }
+    public string Codec { get; set; } = string.Empty;
+    public string CodecFriendly { get; set; } = string.Empty;
+    public string Language { get; set; } = "und";
+    public string? Name { get; set; }
+    public bool IsDefault { get; set; }
+    public bool IsForced { get; set; }
+    public bool IsHearingImpaired { get; set; }
+    public bool IsCommentary { get; set; }
+    public string? Properties { get; set; }
+    public ulong? Uid { get; set; }
+}
+
+public class MkvFileInfo
+{
+    public string FilePath { get; set; } = string.Empty;
+    public string FileName => Path.GetFileName(FilePath);
+    public string? Title { get; set; }
+    public TimeSpan Duration { get; set; }
+    public List<MkvTrack> Tracks { get; set; } = [];
+
+    public MkvTrack? GetDefaultAudio() => Tracks.FirstOrDefault(t => t.Type == TrackType.Audio && t.IsDefault);
+    public MkvTrack? GetDefaultSubtitle() => Tracks.FirstOrDefault(t => t.Type == TrackType.Subtitles && t.IsDefault);
+    public IEnumerable<MkvTrack> GetAudioTracks() => Tracks.Where(t => t.Type == TrackType.Audio);
+    public IEnumerable<MkvTrack> GetSubtitleTracks() => Tracks.Where(t => t.Type == TrackType.Subtitles);
+}
+
+public class TrackEdit
+{
+    public int TrackId { get; set; }
+    public ulong? TrackUid { get; set; }
+    public string Property { get; set; } = string.Empty; // e.g. "language", "name", "flag-default", "flag-forced", "flag-hearing-impaired", "flag-commentary"
+    public string Value { get; set; } = string.Empty;
+}
+

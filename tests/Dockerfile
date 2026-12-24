@@ -9,11 +9,12 @@ RUN apt-get update \
 
 WORKDIR /repo
 COPY global.json Directory.Build.props Directory.Packages.props ./
-COPY src/MediaTaqqer/MediaTaqqer.csproj src/MediaTaqqer/
-COPY tests/MediaTaqqer.Tests/MediaTaqqer.Tests.csproj tests/MediaTaqqer.Tests/
-RUN dotnet restore tests/MediaTaqqer.Tests/MediaTaqqer.Tests.csproj
+COPY src/MediaTaqqer.Core/MediaTaqqer.Core.csproj src/MediaTaqqer.Core/
+COPY src/MediaTaqqer.Library/MediaTaqqer.Library.csproj src/MediaTaqqer.Library/
+COPY tests/MediaTaqqer.Library.Tests/MediaTaqqer.Library.Tests.csproj tests/MediaTaqqer.Library.Tests/
+RUN dotnet restore tests/MediaTaqqer.Library.Tests/MediaTaqqer.Library.Tests.csproj
 
 COPY src/ src/
 COPY tests/ tests/
 ENV MEDIATAQQER_REAL_TOOLS=1
-RUN dotnet test tests/MediaTaqqer.Tests/MediaTaqqer.Tests.csproj --filter Category=RealTools
+RUN dotnet test tests/MediaTaqqer.Library.Tests/MediaTaqqer.Library.Tests.csproj --filter Category=RealTools

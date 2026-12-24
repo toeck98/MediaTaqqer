@@ -1,6 +1,12 @@
 using System.Net;
 using MediaTaqqer.Components;
-using MediaTaqqer.Services;
+using MediaTaqqer.Core.FileSystem;
+using MediaTaqqer.Core.Naming;
+using MediaTaqqer.Library.Compliance;
+using MediaTaqqer.Library.History;
+using MediaTaqqer.Library.MediaTools;
+using MediaTaqqer.Library.Online;
+using MediaTaqqer.Library.Settings;
 using MudBlazor.Services;
 
 var builder = WebApplication.CreateBuilder(args);

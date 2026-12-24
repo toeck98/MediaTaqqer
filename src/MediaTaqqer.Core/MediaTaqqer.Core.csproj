@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Reine Fachlogik: kein ASP.NET, keine Datenbank, keine fremden Programme -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="MediaTaqqer.Core.Tests" />
+  </ItemGroup>
+
+</Project>

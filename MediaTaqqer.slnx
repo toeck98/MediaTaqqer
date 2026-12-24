@@ -1,8 +1,12 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/MediaTaqqer.Core/MediaTaqqer.Core.csproj" />
+    <Project Path="src/MediaTaqqer.Library/MediaTaqqer.Library.csproj" />
     <Project Path="src/MediaTaqqer/MediaTaqqer.csproj" />
   </Folder>
   <Folder Name="/tests/">
+    <Project Path="tests/MediaTaqqer.Core.Tests/MediaTaqqer.Core.Tests.csproj" />
+    <Project Path="tests/MediaTaqqer.Library.Tests/MediaTaqqer.Library.Tests.csproj" />
     <Project Path="tests/MediaTaqqer.Tests/MediaTaqqer.Tests.csproj" />
   </Folder>
 </Solution>

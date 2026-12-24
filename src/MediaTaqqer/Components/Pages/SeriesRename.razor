@@ -683,7 +683,7 @@
     {
         if (_selectedEpisodeIndex >= 0 && _selectedEpisodeIndex < _episodes.Count - 1)
         {
-            SetEpisodes(ScraperService.MergeEpisodes(_episodes, _selectedEpisodeIndex, _selectedEpisodeIndex + 1));
+            SetEpisodes(EpisodeListText.Merge(_episodes, _selectedEpisodeIndex, _selectedEpisodeIndex + 1));
             UpdatePreview();
             Snackbar.Add("Episoden zusammengefasst (Doppelfolge).", Severity.Info);
         }
@@ -693,7 +693,7 @@
     {
         if (_selectedEpisodeIndex >= 0)
         {
-            SetEpisodes(ScraperService.CutAfter(_episodes, _selectedEpisodeIndex));
+            SetEpisodes(EpisodeListText.CutAfter(_episodes, _selectedEpisodeIndex));
             UpdatePreview();
             Snackbar.Add("Folgende Episoden abgeschnitten.", Severity.Info);
         }
@@ -727,7 +727,7 @@
     private void ImportTextFromDialog()
     {
         if (string.IsNullOrWhiteSpace(_dialogText)) return;
-        var parsed = ScraperService.ParseTextList(_dialogText);
+        var parsed = EpisodeListText.Parse(_dialogText);
         if (parsed.Any())
         {
             SetEpisodes(parsed);
