@@ -120,4 +120,15 @@ public class ProcessRunnerTests
         Assert.Equal(missing, ex.ToolPath);
         Assert.Contains(missing, ex.Message);
     }
+
+    [Theory]
+    [InlineData(null, null, null, false)]
+    [InlineData(null, null, "", false)]
+    [InlineData(null, null, "C", false)]
+    [InlineData(null, null, "de_DE.UTF-8", true)]
+    [InlineData(null, null, "en_US.utf8", true)]
+    [InlineData("C", null, "de_DE.UTF-8", false)] // LC_ALL geht vor
+    [InlineData("", "C.UTF-8", "C", true)]
+    public void UsesUtf8Locale_FollowsPosixOrder(string? lcAll, string? lcCtype, string? lang, bool expected) =>
+        Assert.Equal(expected, ProcessRunner.UsesUtf8Locale(lcAll, lcCtype, lang));
 }

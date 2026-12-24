@@ -48,6 +48,26 @@ dotnet build
 dotnet run --project src/MediaTaqqer/MediaTaqqer.csproj
 ```
 
+### Docker
+
+MKVToolNix und ExifTool sind im Image enthalten. Einstellungen liegen unter `/data`, die Medien unter `/media`.
+
+```bash
+docker run -d --name mediataqqer -p 8080:8080 \
+  -v mediataqqer-data:/data \
+  -v /pfad/zu/medien:/media \
+  ghcr.io/toeck98/mediataqqer:latest
+```
+
+MediaTaqqer hat noch keine Anmeldung. Bitte nur im Heimnetz betreiben und nicht ins Internet freigeben.
+
+### Tests
+
+```bash
+dotnet test                              # Unit-Tests
+docker build -f tests/Dockerfile .       # Tests mit echtem MKVToolNix und ExifTool
+```
+
 ---
 
 ## 📄 Lizenz

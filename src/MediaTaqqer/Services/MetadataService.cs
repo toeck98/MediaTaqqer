@@ -32,6 +32,9 @@ public class MetadataService
     /// wird die Datei als Fehler gemeldet und das Dateisystem nicht mehr angefasst.
     /// </para>
     /// <para>
+    /// Ein Abbruch wirkt zwischen zwei Dateien; ein laufender Schreibvorgang wird nie unterbrochen.
+    /// </para>
+    /// <para>
     /// <paramref name="startDateTime"/> wird als lokale Zeit interpretiert (Kind <see cref="DateTimeKind.Unspecified"/> gilt als lokal)
     /// und intern einheitlich als UTC weiterverarbeitet.
     /// </para>
@@ -68,11 +71,11 @@ public class MetadataService
                     var ext = file.Extension.ToLowerInvariant();
                     if (ext == ".mkv")
                     {
-                        await UpdateMkvDateHeaderAsync(file.FullPath, currentUtc, ct);
+                        await UpdateMkvDateHeaderAsync(file.FullPath, currentUtc);
                     }
                     else if (ext == ".mp4")
                     {
-                        await UpdateMp4DateHeaderAsync(file.FullPath, currentUtc, ct);
+                        await UpdateMp4DateHeaderAsync(file.FullPath, currentUtc);
                     }
                 }
 
@@ -85,10 +88,6 @@ public class MetadataService
 
                 result.ProcessedFiles.Add((file.FullPath, currentUtc));
                 result.SuccessCount++;
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                break;
             }
             catch (Exception ex)
             {
@@ -221,7 +220,7 @@ public class MetadataService
         return value.Kind == DateTimeKind.Utc ? value : value.ToUniversalTime();
     }
 
-    private async Task UpdateMkvDateHeaderAsync(string filePath, DateTime dateTimeUtc, CancellationToken ct)
+    private async Task UpdateMkvDateHeaderAsync(string filePath, DateTime dateTimeUtc)
     {
         var mkvpropeditPath = await _mkvToolService.GetMkvPropEditPathAsync();
         // mkvpropedit <datei> --edit info --set date=2026-10-19T13:30:00Z
@@ -229,8 +228,7 @@ public class MetadataService
 
         var result = await _processRunner.RunAsync(
             mkvpropeditPath,
-            [filePath, "--edit", "info", "--set", $"date={isoDate}"],
-            ct: ct);
+            [filePath, "--edit", "info", "--set", $"date={isoDate}"]);
 
         if (!MkvToolService.IsSuccessExitCode(result.ExitCode))
         {
@@ -238,7 +236,7 @@ public class MetadataService
         }
     }
 
-    private async Task UpdateMp4DateHeaderAsync(string filePath, DateTime dateTimeUtc, CancellationToken ct)
+    private async Task UpdateMp4DateHeaderAsync(string filePath, DateTime dateTimeUtc)
     {
         var exifToolPath = await ResolveExifToolPathAsync();
 
@@ -255,8 +253,7 @@ public class MetadataService
                 $"-TrackCreateDate={formattedDate}",
                 $"-MediaCreateDate={formattedDate}",
                 filePath
-            ],
-            ct: ct);
+            ]);
 
         // ExifTool meldet manche Schreibfehler nur über "Error:" auf stderr.
         if (result.ExitCode != 0 || result.StdErr.Contains("Error:", StringComparison.OrdinalIgnoreCase))
