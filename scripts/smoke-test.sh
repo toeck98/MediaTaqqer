@@ -4,12 +4,10 @@
 set -euo pipefail
 
 image="${1:?Aufruf: scripts/smoke-test.sh <image>}"
-container="$(docker run --detach --publish 127.0.0.1::8080 "$image")"
-body="$(mktemp)"
+container="$(docker run --detach "$image")"
 
 cleanup() {
   docker rm --force "$container" >/dev/null
-  rm -f "$body"
 }
 trap cleanup EXIT
 
@@ -19,17 +17,18 @@ fail() {
   exit 1
 }
 
-base="http://$(docker port "$container" 8080/tcp | head -n 1)"
-
-for _ in $(seq 60); do
-  curl --silent --fail --output /dev/null "$base/" && break
-  sleep 0.5
-done
+# Im Netzwerk des Containers abfragen: Läuft dieses Skript selbst in einem Container (CI-Runner), wären
+# veröffentlichte Ports unter 127.0.0.1 nicht erreichbar.
+fetch() {
+  docker run --rm --network "container:$container" curlimages/curl:8.10.1 \
+    --silent --show-error --fail --max-time 10 --retry 20 --retry-delay 1 --retry-connrefused "http://127.0.0.1:8080$1"
+}
 
 # expect <Pfad> <Text, der in der Antwort stehen muss>
 expect() {
-  curl --silent --show-error --fail --max-time 10 --output "$body" "$base$1" || fail "$1 ist nicht abrufbar"
-  grep --quiet --fixed-strings "$2" "$body" || fail "$1 enthält nicht '$2'"
+  local body
+  body="$(fetch "$1")" || fail "$1 ist nicht abrufbar"
+  grep --quiet --fixed-strings "$2" <<<"$body" || fail "$1 enthält nicht '$2'"
   echo "ok  $1"
 }
 
