@@ -87,14 +87,14 @@ public sealed class ComponentTests : BunitContext, IAsyncLifetime
         _policy.SetRoots([new FileRootSettings { Name = "Serien", Path = _temp.Combine("serien") }, new FileRootSettings { Name = "Weg", Path = _temp.Combine("fehlt") }]);
 
         var dialog = await ShowPickerAsync(_temp.Combine("geheim"));
+        dialog.WaitForAssertion(() => Assert.Contains("Nicht erreichbar", dialog.Markup));
         Assert.Contains("Freigaben", dialog.Markup);
-        Assert.Contains("Nicht erreichbar", dialog.Markup);
 
-        dialog.FindAll(".mud-list-item").First(e => e.TextContent.Contains("Serien")).Click();
-        Assert.Contains("Dark", dialog.Markup);
+        await dialog.InvokeAsync(() => dialog.FindAll(".mud-list-item").First(e => e.TextContent.Contains("Serien")).Click());
+        dialog.WaitForAssertion(() => Assert.Contains("Dark", dialog.Markup));
 
-        dialog.FindAll(".mud-list-item").First(e => e.TextContent.Contains("Ebene nach oben")).Click();
-        Assert.Contains("Nicht erreichbar", dialog.Markup); // wieder die Übersicht, nicht der Ordner darüber
+        await dialog.InvokeAsync(() => dialog.FindAll(".mud-list-item").First(e => e.TextContent.Contains("Ebene nach oben")).Click());
+        dialog.WaitForAssertion(() => Assert.Contains("Nicht erreichbar", dialog.Markup)); // wieder die Übersicht, nicht der Ordner darüber
         Assert.DoesNotContain("geheim", dialog.Markup);
     }
 
