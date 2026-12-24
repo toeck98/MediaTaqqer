@@ -13,7 +13,6 @@ namespace MediaTaqqer.Library.Tests;
 /// </summary>
 public sealed class UndoWorkflowTests : IDisposable
 {
-    private readonly FolderPackerService _packer = new(TestAccess.Operations, TestAccess.Everything);
     private readonly RenameService _renamer = new(TestAccess.Operations);
     private readonly GoProRenameService _goPro = new(TestAccess.Operations, TestAccess.Everything);
     private readonly HistoryFixture _fixture = new();
@@ -23,6 +22,7 @@ public sealed class UndoWorkflowTests : IDisposable
     /// <summary>Alle Dateien und Ordner relativ zum Temp-Verzeichnis, Ordner mit '/' am Ende, sortiert.</summary>
     private static string[] Tree(TempDirectory temp) =>
         Directory.GetFileSystemEntries(temp.Path, "*", SearchOption.AllDirectories)
+            .Where(p => !p.Contains(RecycleBin.FolderName))
             .Select(p => Path.GetRelativePath(temp.Path, p).Replace('\\', '/') + (Directory.Exists(p) ? "/" : string.Empty))
             .OrderBy(p => p, StringComparer.Ordinal)
             .ToArray();
@@ -40,35 +40,35 @@ public sealed class UndoWorkflowTests : IDisposable
 
     private async Task<PackerExecutionResult> PackSeasonAsync(TempDirectory temp)
     {
-        var plan = _packer.PlanConsolidation([temp.Combine("ep1"), temp.Combine("ep2")], temp.Combine("Staffel"));
+        var packer = TestAccess.PackerFor(temp.Path);
+        var plan = packer.PlanConsolidation([temp.Combine("ep1"), temp.Combine("ep2")], temp.Combine("Staffel"));
         using var recording = _fixture.History.Begin("Staffelordner packen");
-        return await _packer.ExecutePackingAsync(plan, deleteEmptySourceFolders: true, journal: recording);
+        return await packer.ExecutePackingAsync(plan, deleteEmptySourceFolders: true, journal: recording);
     }
 
     // ---------- FolderPacker ----------
 
     [Fact]
-    public async Task Undo_AfterPackingSeason_RestoresFilesAndSourceFoldersAndRemovesCreatedTrash()
+    public async Task Undo_AfterPackingSeason_RestoresFilesAndSourceFoldersAndDiscardedFiles()
     {
         using var temp = new TempDirectory();
         var before = CreateSeasonScenario(temp);
 
         var packed = await PackSeasonAsync(temp);
 
-        // Vorbedingung: wirklich gepackt, Quellordner weg, trash neu angelegt
+        // Vorbedingung: wirklich gepackt, Quellordner weg, Beifang im Papierkorb
         Assert.Empty(packed.Errors);
         Assert.Equal(4, packed.MovedFiles.Count);
         Assert.False(Directory.Exists(temp.Combine("ep1")));
         Assert.False(Directory.Exists(temp.Combine("ep2")));
-        Assert.True(File.Exists(temp.Combine("Staffel", "trash", "sample.txt")));
-        // Nur 'trash' wurde angelegt - der Zielordner 'Staffel' existierte schon
-        Assert.Equal(new[] { temp.Combine("Staffel", "trash") }, packed.CreatedDirectories.ToArray());
+        Assert.Single(Directory.GetFiles(temp.Combine(RecycleBin.FolderName), "sample.txt", SearchOption.AllDirectories));
+        Assert.Empty(packed.CreatedDirectories); // der Zielordner 'Staffel' existierte schon
 
         var undo = await _fixture.UndoLatestAsync();
 
         Assert.True(undo.Success, undo.Message);
         Assert.Equal(4, undo.RestoredCount);
-        // Exakt der Zustand vor dem Packen: gleiche Dateien, gleiche Ordner (Staffel bleibt, trash weg, ep1/ep2 zurück)
+        // Exakt der Zustand vor dem Packen: gleiche Dateien, gleiche Ordner (Staffel bleibt, ep1/ep2 zurück)
         Assert.Equal(before, Tree(temp));
         Assert.Equal("video-1", File.ReadAllText(temp.Combine("ep1", "Show.S01E01.mkv")));
         Assert.Equal("untertitel-1", File.ReadAllText(temp.Combine("ep1", "Show.S01E01.ger.srt")));
@@ -78,15 +78,15 @@ public sealed class UndoWorkflowTests : IDisposable
     public async Task Undo_DoesNotRemoveCreatedDirectoryThatIsNoLongerEmpty()
     {
         using var temp = new TempDirectory();
-        CreateSeasonScenario(temp);
-        await PackSeasonAsync(temp);
-        // Nach dem Packen legt der Benutzer eigene Dateien in 'trash' ab
-        temp.CreateFile("Staffel/trash/eigene-datei.txt", "wichtig");
+        temp.CreateFile("a.mkv");
+        temp.CreateFile("b.mkv");
+        await RenameIntoSeasonFolderAsync(temp);
+        temp.CreateFile("Season 01/eigene-datei.txt", "wichtig");
 
         var undo = await _fixture.UndoLatestAsync();
 
         Assert.True(undo.Success, undo.Message);
-        Assert.Equal("wichtig", File.ReadAllText(temp.Combine("Staffel", "trash", "eigene-datei.txt")));
+        Assert.Equal("wichtig", File.ReadAllText(temp.Combine("Season 01", "eigene-datei.txt")));
     }
 
     [Fact]
@@ -114,11 +114,12 @@ public sealed class UndoWorkflowTests : IDisposable
         var before = Tree(temp);
 
         var files = (await new FileService(TestAccess.Everything).ScanDirectoryAsync(root)).Files;
-        var plan = _packer.PlanMoviePacking(root, files);
+        var packer = TestAccess.PackerFor(temp.Path);
+        var plan = packer.PlanMoviePacking(root, files);
         PackerExecutionResult packed;
         using (var recording = _fixture.History.Begin("Filme in Einzelordner packen"))
         {
-            packed = await _packer.ExecutePackingAsync(plan, deleteEmptySourceFolders: false, journal: recording);
+            packed = await packer.ExecutePackingAsync(plan, deleteEmptySourceFolders: false, journal: recording);
         }
 
         Assert.True(File.Exists(temp.Combine("Filme", "Inception (2010)", "Inception (2010).mkv")));
@@ -135,13 +136,14 @@ public sealed class UndoWorkflowTests : IDisposable
     {
         using var temp = new TempDirectory();
         var before = CreateSeasonScenario(temp);
-        var plan = _packer.PlanConsolidation([temp.Combine("ep1"), temp.Combine("ep2")], temp.Combine("Staffel"));
+        var packer = TestAccess.PackerFor(temp.Path);
+        var plan = packer.PlanConsolidation([temp.Combine("ep1"), temp.Combine("ep2")], temp.Combine("Staffel"));
         using var cts = new CancellationTokenSource();
 
         PackerExecutionResult result;
         using (var recording = _fixture.History.Begin("Staffelordner packen"))
         {
-            result = await _packer.ExecutePackingAsync(
+            result = await packer.ExecutePackingAsync(
                 plan, deleteEmptySourceFolders: false, new SyncProgress(() => cts.Cancel()), cts.Token, recording);
         }
 

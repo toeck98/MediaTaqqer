@@ -7,20 +7,29 @@ namespace MediaTaqqer.Core.Naming;
 
 public class FolderPackerService
 {
-    /// <summary>Name des Ordners (im Zielordner), in den überflüssige Nicht-Video-Dateien verschoben werden.</summary>
-    public const string TrashFolderName = "trash";
+    /// <summary>Hier landete bis Version 1.4 der Beifang. Vorhandene Ordner werden nicht erneut eingeplant.</summary>
+    private const string LegacyTrashFolderName = "trash";
 
     private static readonly HashSet<string> VideoExtensions = new(
         [".mkv", ".mp4", ".avi", ".mov", ".m4v", ".wmv", ".ts", ".m2ts", ".webm", ".flv"],
         StringComparer.OrdinalIgnoreCase);
 
     private readonly FileOperations _fileOperations;
+    private readonly RecycleBin _recycleBin;
+    private readonly DiskSpace _diskSpace;
     private readonly IFileAccessPolicy _policy;
     private readonly ILogger<FolderPackerService> _logger;
 
-    public FolderPackerService(FileOperations fileOperations, IFileAccessPolicy policy, ILogger<FolderPackerService>? logger = null)
+    public FolderPackerService(
+        FileOperations fileOperations,
+        RecycleBin recycleBin,
+        DiskSpace diskSpace,
+        IFileAccessPolicy policy,
+        ILogger<FolderPackerService>? logger = null)
     {
         _fileOperations = fileOperations;
+        _recycleBin = recycleBin;
+        _diskSpace = diskSpace;
         _policy = policy;
         _logger = logger ?? NullLogger<FolderPackerService>.Instance;
     }
@@ -29,23 +38,23 @@ public class FolderPackerService
     /// Plant das flache Zusammenführen aller Videos der Quellordner in den Zielordner.
     /// <list type="bullet">
     /// <item>Begleitdateien (Untertitel, .nfo, Thumbnails), deren Name zu einem Video gehört, werden mit dem Video verschoben.</item>
-    /// <item>Untertitel (.srt, .ass, .ssa, .sub, .idx, .sup, .vtt) und .nfo werden NIE nach trash/ verschoben;
+    /// <item>Untertitel (.srt, .ass, .ssa, .sub, .idx, .sup, .vtt) und .nfo werden NIE weggeworfen;
     /// gehören sie zu keinem Video, bleiben sie unangetastet im Quellordner.</item>
-    /// <item>Der trash-Ordner des Ziels und bereits im Zielordner liegende Dateien werden nicht erneut eingeplant.</item>
+    /// <item>Ein alter trash-Ordner des Ziels und bereits im Zielordner liegende Dateien werden nicht erneut eingeplant.</item>
     /// </list>
     /// Nicht lesbare Quellordner werden in <paramref name="errors"/> gemeldet (sofern angegeben).
     /// </summary>
     public List<PackerPlanItem> PlanConsolidation(
         IEnumerable<string> sourceFolders,
         string destinationFolder,
-        bool moveNonVideosToTrash = true,
+        bool discardOtherFiles = true,
         ICollection<string>? errors = null)
     {
         var plan = new List<PackerPlanItem>();
         if (string.IsNullOrWhiteSpace(destinationFolder)) return plan;
 
         var destinationFull = NormalizeDirectory(destinationFolder);
-        var trashFull = NormalizeDirectory(Path.Combine(destinationFolder, TrashFolderName));
+        var trashFull = NormalizeDirectory(Path.Combine(destinationFolder, LegacyTrashFolderName));
 
         foreach (var folder in sourceFolders.Distinct(StringComparer.OrdinalIgnoreCase).Where(Directory.Exists))
         {
@@ -73,7 +82,7 @@ public class FolderPackerService
                     var fileInfo = new FileInfo(file);
                     var isVideo = VideoExtensions.Contains(fileInfo.Extension);
 
-                    string targetPath;
+                    string? targetPath;
                     if (isVideo)
                     {
                         targetPath = Path.Combine(destinationFolder, fileInfo.Name);
@@ -89,9 +98,9 @@ public class FolderPackerService
                         // Untertitel und .nfo niemals in den Müll: im Ursprungsordner belassen
                         continue;
                     }
-                    else if (moveNonVideosToTrash)
+                    else if (discardOtherFiles)
                     {
-                        targetPath = Path.Combine(destinationFolder, TrashFolderName, fileInfo.Name);
+                        targetPath = null; // Papierkorb
                     }
                     else
                     {
@@ -128,7 +137,7 @@ public class FolderPackerService
             RecurseSubdirectories = true,
             IgnoreInaccessible = true,
             AttributesToSkip = 0
-        });
+        }).Where(f => !f.Contains($"{Path.DirectorySeparatorChar}{RecycleBin.FolderName}{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase));
     }
 
     private static string NormalizeDirectory(string path)
@@ -199,6 +208,9 @@ public class FolderPackerService
         return await Task.Run(() =>
         {
             var items = planItems.ToList();
+            var transfers = items.Where(i => i.DestinationPath != null).Select(i => new PlannedTransfer(i.SourcePath, i.DestinationPath!, i.FileSizeBytes));
+            if (_diskSpace.GetProblem(transfers) is { } problem) throw new IOException(problem);
+
             var result = new PackerExecutionResult();
             var affectedSourceFolders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             int total = items.Count;
@@ -221,12 +233,18 @@ public class FolderPackerService
                     {
                         result.Errors.Add((item.SourcePath, "Quelldatei existiert nicht mehr."));
                     }
+                    else if (item.DestinationPath == null)
+                    {
+                        result.MovedFiles.Add((item.SourcePath, _recycleBin.Discard(item.SourcePath, journal)));
+                        affectedSourceFolders.Add(item.SourceFolder);
+                        result.SuccessCount++;
+                    }
                     else
                     {
                         var targetDir = Path.GetDirectoryName(item.DestinationPath);
                         if (!string.IsNullOrEmpty(targetDir) && !Directory.Exists(targetDir))
                         {
-                            // Neu angelegte Ordner (z. B. trash, Film-Unterordner) merken: Undo räumt genau diese wieder auf
+                            // Neu angelegte Ordner (z. B. Film-Unterordner) merken: Undo räumt genau diese wieder auf
                             _fileOperations.CreateDirectoryTracked(targetDir, result.CreatedDirectories, journal);
                         }
 
@@ -308,17 +326,16 @@ public class FolderPackerService
 public class PackerPlanItem
 {
     public string SourcePath { get; set; } = string.Empty;
-    public string DestinationPath { get; set; } = string.Empty;
+
+    /// <summary><c>null</c>: Die Datei kommt in den Papierkorb.</summary>
+    public string? DestinationPath { get; set; } = string.Empty;
     public string SourceFolder { get; set; } = string.Empty;
     public bool IsVideo { get; set; }
     public long FileSizeBytes { get; set; }
 
     public string SourceFileName => Path.GetFileName(SourcePath);
-    public string DestinationFileName => Path.GetFileName(DestinationPath);
 
-    public string FormattedSize => FileSizeBytes >= 1024 * 1024
-        ? $"{(double)FileSizeBytes / (1024 * 1024):F1} MB"
-        : $"{(double)FileSizeBytes / 1024:F0} KB";
+    public string FormattedSize => FileSizeText.Format(FileSizeBytes);
 }
 
 public class PackerExecutionResult

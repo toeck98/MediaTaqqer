@@ -38,6 +38,9 @@ builder.Services.AddSingleton<IFileAccessPolicy>(services => services.GetRequire
 builder.Services.AddSingleton<FileAccessConfigurator>();
 builder.Services.AddSingleton<FileOperations>();
 builder.Services.AddSingleton<FileService>();
+builder.Services.AddSingleton<DiskSpace>();
+builder.Services.AddSingleton<RecycleBin>();
+builder.Services.AddHostedService<MaintenanceService>();
 builder.Services.AddSingleton<EpisodeScraperService>();
 builder.Services.AddSingleton<RenameService>();
 builder.Services.AddSingleton<IProcessRunner, ProcessRunner>();

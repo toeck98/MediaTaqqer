@@ -135,7 +135,7 @@ public class CancellationTests
         using var temp = new TempDirectory();
         var destination = temp.Combine("ziel");
         var plan = CreatePackPlan(temp, destination);
-        var service = new FolderPackerService(TestAccess.Operations, TestAccess.Everything);
+        var service = TestAccess.PackerFor();
         using var cts = new CancellationTokenSource();
         cts.Cancel();
 
@@ -153,7 +153,7 @@ public class CancellationTests
         using var temp = new TempDirectory();
         var destination = temp.Combine("ziel");
         var plan = CreatePackPlan(temp, destination);
-        var service = new FolderPackerService(TestAccess.Operations, TestAccess.Everything);
+        var service = TestAccess.PackerFor();
         using var cts = new CancellationTokenSource();
         var progress = new SyncProgress<int>(_ => cts.Cancel());
 
@@ -172,7 +172,7 @@ public class CancellationTests
         using var temp = new TempDirectory();
         var destination = temp.Combine("ziel");
         var plan = CreatePackPlan(temp, destination);
-        var service = new FolderPackerService(TestAccess.Operations, TestAccess.Everything);
+        var service = TestAccess.PackerFor();
 
         var result = await service.ExecutePackingAsync(plan, deleteEmptySourceFolders: false);
 

@@ -14,10 +14,13 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 
 ### Hinzugefügt
 - **Aufträge im Hintergrund**: Umbenennen, Packen, Compliance-Check, Auto-Fix, Zeitstempel und Titel-Tags laufen weiter, wenn der Browser geschlossen oder die Seite gewechselt wird. Eine Leiste am unteren Rand zeigt den Fortschritt und bricht ab. Lange Prüfungen blockieren kurze Aktionen wie das Umbenennen nicht.
+- **Papierkorb**: Jede Freigabe hat einen eigenen Papierkorb. Er wird nach 30 Tagen geleert (einstellbar) und von Scans und Jellyfin übergangen.
+- **Speicherprüfung**: Reicht der Platz auf dem Ziellaufwerk nicht, beginnt das Packen gar nicht erst.
 - **Verlauf**: Umbenennen, Packen, GoPro, Spuränderungen und Auto-Fix stehen dauerhaft im Verlauf und lassen sich auch nach einem Neustart oder Absturz zurücknehmen. Vor dem Zurücknehmen fragt MediaTaqqer nach, vorhandene Dateien werden dabei nie überschrieben.
 - **Schreibgeschützte Freigaben**: Solche Ordner lassen sich ansehen und prüfen, aber nicht verändern.
 
 ### Geändert
+- **Staffelordner packen**: Überflüssige Dateien kommen in den Papierkorb statt in einen Ordner `trash/` neben den Folgen. Untertitel und NFO-Dateien bleiben wie bisher unangetastet.
 - **Ordnerauswahl**: Der Dialog beginnt bei den Freigaben statt bei den Laufwerken des Servers, Pfade erscheinen als „Freigabe:/Ordner“. Verknüpfungen, die aus einer Freigabe herausführen, werden abgelehnt.
 - **.NET 11**: App, Docker-Image und CI nutzen .NET 11. Paketversionen stehen zentral in `Directory.Packages.props`, Warnungen gelten als Fehler.
 
