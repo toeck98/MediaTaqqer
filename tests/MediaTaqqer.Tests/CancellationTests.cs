@@ -39,7 +39,7 @@ public class CancellationTests
         };
         var profile = new SeriesProfile { SeriesName = "Show", SeasonNumber = 1, CreateSeasonFolders = false };
 
-        return service.GeneratePreview(files, episodes, profile);
+        return service.GeneratePreview(EpisodeMatcher.AssignInOrder(files, episodes), profile);
     }
 
     // ---------- RenameService ----------

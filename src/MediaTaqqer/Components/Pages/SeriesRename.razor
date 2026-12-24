@@ -157,16 +157,31 @@
                                            Disabled="!_files.Any()"
                                            OnClick="SmartSortFiles" />
                         </MudTooltip>
-                        <MudTooltip Text="Dateien automatisch an Episodennummern ausrichten">
-                            <MudButton Size="Size.Small"
-                                       Variant="Variant.Outlined"
-                                       Color="Color.Secondary"
-                                       StartIcon="@Icons.Material.Filled.AutoFixHigh"
-                                       Disabled="!_files.Any() || !_episodes.Any()"
-                                       OnClick="SmartMatchFiles">
-                                Match
-                            </MudButton>
-                        </MudTooltip>
+                    </MudStack>
+                    <MudStack Row="true" Spacing="1" Class="align-center flex-wrap">
+                        @if (_profile.Type != MediaType.Film)
+                        {
+                            <MudTooltip Text="Jede Datei über ihre Staffel- und Folgennummer zuordnen. Eigene Zuordnungen werden dabei ersetzt.">
+                                <MudButton Size="Size.Small"
+                                           Variant="Variant.Outlined"
+                                           Color="Color.Secondary"
+                                           StartIcon="@Icons.Material.Filled.AutoFixHigh"
+                                           Disabled="!_files.Any() || !_episodes.Any()"
+                                           OnClick="MatchByNumber">
+                                    Nach Nummer
+                                </MudButton>
+                            </MudTooltip>
+                            <MudTooltip Text="Erste Datei zur ersten Folge und so weiter. Nur sinnvoll, wenn die Dateinamen keine Nummern enthalten.">
+                                <MudButton Size="Size.Small"
+                                           Variant="Variant.Outlined"
+                                           Color="Color.Warning"
+                                           StartIcon="@Icons.Material.Filled.FormatListNumbered"
+                                           Disabled="!_files.Any() || !_episodes.Any()"
+                                           OnClick="AssignInOrder">
+                                    Der Reihe nach
+                                </MudButton>
+                            </MudTooltip>
+                        }
                     </MudStack>
                     <MudButton Size="Size.Small" Variant="Variant.Text" OnClick="AutoDetectFromFirstFile" Disabled="!_files.Any()">
                         Erkennen
@@ -189,6 +204,19 @@
                                         <strong>@(index + 1).</strong> @file.FileName
                                     </MudText>
                                     <div>
+                                        @if (_profile.Type != MediaType.Film && AssignmentOf(file) is { } assignment)
+                                        {
+                                            @if (assignment.Episode != null)
+                                            {
+                                                <MudChip T="string" Size="Size.Small" Color="Color.Success" Variant="Variant.Text">→ @assignment.Episode.FormattedEpisodeNumber()</MudChip>
+                                            }
+                                            else
+                                            {
+                                                <MudTooltip Text="@assignment.Reason">
+                                                    <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Text">offen</MudChip>
+                                                </MudTooltip>
+                                            }
+                                        }
                                         @if (file.CompanionFiles.Any())
                                         {
                                             <MudChip T="string" Size="Size.Small" Color="Color.Info" Variant="Variant.Text">+@file.CompanionFiles.Count Subs</MudChip>
@@ -255,6 +283,23 @@
                                    OnClick="MergeSelectedEpisode">
                             Fusion
                         </MudButton>
+                        <MudTooltip Text="Markierte Folge der links markierten Datei zuordnen">
+                            <MudButton Size="Size.Small"
+                                       Variant="Variant.Filled"
+                                       Color="Color.Secondary"
+                                       StartIcon="@Icons.Material.Filled.Link"
+                                       Disabled="_selectedFileIndex < 0 || _selectedEpisodeIndex < 0"
+                                       OnClick="AssignSelected">
+                                Zuordnen
+                            </MudButton>
+                        </MudTooltip>
+                        <MudTooltip Text="Links markierte Datei nicht umbenennen">
+                            <MudIconButton Icon="@Icons.Material.Filled.LinkOff"
+                                           Size="Size.Small"
+                                           aria-label="Zuordnung lösen"
+                                           Disabled="@(SelectedAssignment?.Episode == null)"
+                                           OnClick="UnassignSelected" />
+                        </MudTooltip>
                     </MudStack>
                     <MudButton Size="Size.Small" Color="Color.Warning" Variant="Variant.Text" Disabled="_selectedEpisodeIndex < 0" OnClick="CutAfterSelectedEpisode">
                         Nach hier abschneiden
@@ -279,6 +324,10 @@
                                     @if (ep.IsDoubleEpisode)
                                     {
                                         <MudChip T="string" Size="Size.Small" Color="Color.Secondary" Variant="Variant.Filled">Doppelfolge</MudChip>
+                                    }
+                                    @if (_files.Any() && _missingEpisodes.Contains(ep))
+                                    {
+                                        <MudChip T="string" Size="Size.Small" Color="Color.Default" Variant="Variant.Outlined">keine Datei</MudChip>
                                     }
                                 </div>
                             </MudListItem>
@@ -327,6 +376,13 @@
     </MudCardHeader>
     <MudCardContent>
         <RenamePreviewTable Jobs="_previewJobs" />
+
+        @if (_profile.Type != MediaType.Film && _files.Any() && _missingEpisodes.Any())
+        {
+            <MudAlert Severity="Severity.Info" Dense="true" Class="mt-3">
+                Ohne Datei: @string.Join(", ", _missingEpisodes.Select(e => $"Folge {e.FormattedEpisodeNumber()}"))
+            </MudAlert>
+        }
 
         @if (_isRenaming)
         {
@@ -442,6 +498,11 @@
     private List<MediaFile> _files = [];
     private List<Episode> _episodes = [];
     private List<RenameJob> _previewJobs = [];
+    private List<Episode> _missingEpisodes = [];
+
+    // Vom Benutzer gesetzte Zuordnungen je Dateipfad; alle übrigen Dateien werden über ihre Nummer zugeordnet.
+    private readonly Dictionary<string, EpisodeAssignment> _manualAssignments = new(StringComparer.Ordinal);
+    private List<EpisodeAssignment> _assignments = [];
 
     private int _selectedFileIndex = -1;
     private int _selectedEpisodeIndex = -1;
@@ -504,6 +565,7 @@
         if (Directory.Exists(_selectedFolder))
         {
             _files = await FileService.ScanDirectoryAsync(_selectedFolder, recursive: false);
+            _manualAssignments.Clear();
             _selectedFileIndex = -1;
             AutoDetectFromFirstFile();
             UpdatePreview();
@@ -545,6 +607,38 @@
         _selectedEpisodeIndex = ep != null ? _episodes.IndexOf(ep) : -1;
     }
 
+    private EpisodeAssignment? AssignmentOf(MediaFile file) => _assignments.FirstOrDefault(a => a.File == file);
+
+    private EpisodeAssignment? SelectedAssignment =>
+        _selectedFileIndex >= 0 && _selectedFileIndex < _files.Count ? AssignmentOf(_files[_selectedFileIndex]) : null;
+
+    private void AssignSelected()
+    {
+        if (_selectedFileIndex < 0 || _selectedFileIndex >= _files.Count) return;
+        if (_selectedEpisodeIndex < 0 || _selectedEpisodeIndex >= _episodes.Count) return;
+
+        var file = _files[_selectedFileIndex];
+        _manualAssignments[file.FullPath] = new EpisodeAssignment(file, _episodes[_selectedEpisodeIndex], IsManual: true);
+        UpdatePreview();
+    }
+
+    private void UnassignSelected()
+    {
+        if (_selectedFileIndex < 0 || _selectedFileIndex >= _files.Count) return;
+
+        var file = _files[_selectedFileIndex];
+        _manualAssignments[file.FullPath] = new EpisodeAssignment(file, null, "Zuordnung von Hand gelöst.", IsManual: true);
+        UpdatePreview();
+    }
+
+    /// <summary>Neue Folgenliste: alte Zuordnungen zeigen auf Einträge, die es nicht mehr gibt.</summary>
+    private void SetEpisodes(List<Episode> episodes)
+    {
+        _episodes = episodes;
+        _selectedEpisodeIndex = -1;
+        _manualAssignments.Clear();
+    }
+
     private void MoveFile(int offset)
     {
         int newIdx = _selectedFileIndex + offset;
@@ -584,7 +678,7 @@
     {
         if (_selectedEpisodeIndex >= 0 && _selectedEpisodeIndex < _episodes.Count - 1)
         {
-            _episodes = ScraperService.MergeEpisodes(_episodes, _selectedEpisodeIndex, _selectedEpisodeIndex + 1);
+            SetEpisodes(ScraperService.MergeEpisodes(_episodes, _selectedEpisodeIndex, _selectedEpisodeIndex + 1));
             UpdatePreview();
             Snackbar.Add("Episoden zusammengefasst (Doppelfolge).", Severity.Info);
         }
@@ -594,7 +688,7 @@
     {
         if (_selectedEpisodeIndex >= 0)
         {
-            _episodes = ScraperService.CutAfter(_episodes, _selectedEpisodeIndex);
+            SetEpisodes(ScraperService.CutAfter(_episodes, _selectedEpisodeIndex));
             UpdatePreview();
             Snackbar.Add("Folgende Episoden abgeschnitten.", Severity.Info);
         }
@@ -613,7 +707,7 @@
             var scraped = await ScraperService.ScrapeWunschlisteAsync(_dialogScrapeUrl);
             if (scraped.Any())
             {
-                _episodes = scraped;
+                SetEpisodes(scraped);
                 _scraperDialogOpen = false;
                 UpdatePreview();
                 Snackbar.Add($"{scraped.Count} Episoden geladen!", Severity.Success);
@@ -631,7 +725,7 @@
         var parsed = ScraperService.ParseTextList(_dialogText);
         if (parsed.Any())
         {
-            _episodes = parsed;
+            SetEpisodes(parsed);
             _scraperDialogOpen = false;
             UpdatePreview();
             Snackbar.Add($"{parsed.Count} Episoden übernommen!", Severity.Success);
@@ -640,7 +734,11 @@
 
     private void UpdatePreview()
     {
-        _previewJobs = RenameService.GeneratePreview(_files, _episodes, _profile);
+        _assignments = EpisodeMatcher.MatchByNumber(_files, _episodes, _profile.SeasonNumber)
+            .Select(a => _manualAssignments.GetValueOrDefault(a.File.FullPath, a))
+            .ToList();
+        _missingEpisodes = EpisodeMatcher.FindMissing(_episodes, _assignments);
+        _previewJobs = RenameService.GeneratePreview(_assignments, _profile);
         StateHasChanged();
     }
 
@@ -745,13 +843,29 @@
         Snackbar.Add("Dateien nach erkannter Staffel & Episode sortiert.", Severity.Info);
     }
 
-    private void SmartMatchFiles()
+    private void MatchByNumber()
     {
-        if (!_files.Any() || !_episodes.Any()) return;
-        _files = RenameService.AutoMatchFilesToEpisodes(_files, _episodes);
-        _selectedFileIndex = -1;
+        _manualAssignments.Clear();
         UpdatePreview();
-        Snackbar.Add("Dateien automatisch an Episodennummern ausgerichtet.", Severity.Success);
+
+        var open = _assignments.Count(a => a.Episode == null);
+        Snackbar.Add(
+            open == 0
+                ? "Alle Dateien sind einer Folge zugeordnet."
+                : $"{_assignments.Count - open} von {_assignments.Count} Dateien zugeordnet, {open} offen.",
+            open == 0 ? Severity.Success : Severity.Warning);
+    }
+
+    private void AssignInOrder()
+    {
+        _manualAssignments.Clear();
+        foreach (var assignment in EpisodeMatcher.AssignInOrder(_files, _episodes))
+        {
+            _manualAssignments[assignment.File.FullPath] = assignment;
+        }
+
+        UpdatePreview();
+        Snackbar.Add("Der Reihe nach zugeordnet. Bitte die Vorschau prüfen.", Severity.Warning);
     }
 
     private async Task OpenTmdbSearch()
@@ -779,7 +893,7 @@
             }
             if (selection.Episodes.Any())
             {
-                _episodes = selection.Episodes;
+                SetEpisodes(selection.Episodes);
             }
             UpdatePreview();
             Snackbar.Add($"TMDb-Daten für '{selection.Title}' erfolgreich geladen!", Severity.Success);

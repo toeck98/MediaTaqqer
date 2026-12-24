@@ -51,7 +51,7 @@ public class CaseRenameTests
         using var temp = new TempDirectory();
         var path = temp.CreateFile("show s01e01 pilot.mkv");
 
-        var job = Assert.Single(_service.GeneratePreview([ToMediaFile(path)], PilotEpisode(), ShowProfile()));
+        var job = Assert.Single(_service.GeneratePreview(EpisodeMatcher.AssignInOrder([ToMediaFile(path)], PilotEpisode()), ShowProfile()));
 
         Assert.Equal("Show S01E01 Pilot.mkv", job.NewFileName);
         // Auf NTFS existiert die "Zieldatei" (= die Quelle selbst): das darf kein Konflikt sein
@@ -65,7 +65,7 @@ public class CaseRenameTests
         using var temp = new TempDirectory();
         var path = temp.CreateFile("Show S01E01 Pilot.mkv");
 
-        var job = Assert.Single(_service.GeneratePreview([ToMediaFile(path)], PilotEpisode(), ShowProfile()));
+        var job = Assert.Single(_service.GeneratePreview(EpisodeMatcher.AssignInOrder([ToMediaFile(path)], PilotEpisode()), ShowProfile()));
 
         Assert.Equal(RenameStatus.Warning, job.Status);
         Assert.Contains("unverändert", job.Message);
@@ -78,7 +78,7 @@ public class CaseRenameTests
         var source = temp.CreateFile("ep1.mkv");
         temp.CreateFile("Show S01E01 Pilot.mkv");
 
-        var job = Assert.Single(_service.GeneratePreview([ToMediaFile(source)], PilotEpisode(), ShowProfile()));
+        var job = Assert.Single(_service.GeneratePreview(EpisodeMatcher.AssignInOrder([ToMediaFile(source)], PilotEpisode()), ShowProfile()));
 
         Assert.Equal(RenameStatus.Conflict, job.Status);
     }
@@ -96,10 +96,10 @@ public class CaseRenameTests
             new() { EpisodeNumber = 1, Title = "PILOT" }
         };
 
-        var jobs = _service.GeneratePreview([ToMediaFile(a), ToMediaFile(b)], episodes, ShowProfile());
+        var jobs = _service.GeneratePreview(EpisodeMatcher.AssignInOrder([ToMediaFile(a), ToMediaFile(b)], episodes), ShowProfile());
 
-        Assert.Equal(RenameStatus.Ok, jobs[0].Status);
-        Assert.Equal(RenameStatus.Conflict, jobs[1].Status);
+        // Welche der beiden richtig ist, weiß nur der Benutzer: keine von beiden wird ausgeführt
+        Assert.All(jobs, j => Assert.Equal(RenameStatus.Conflict, j.Status));
     }
 
     // ---------- Ausführung ----------
@@ -110,7 +110,7 @@ public class CaseRenameTests
         using var temp = new TempDirectory();
         var video = temp.CreateFile("show s01e01 pilot.mkv");
         var subtitle = temp.CreateFile("show s01e01 pilot.ger.srt");
-        var jobs = _service.GeneratePreview([ToMediaFile(video, subtitle)], PilotEpisode(), ShowProfile());
+        var jobs = _service.GeneratePreview(EpisodeMatcher.AssignInOrder([ToMediaFile(video, subtitle)], PilotEpisode()), ShowProfile());
 
         var result = await _service.ExecuteRenamesAsync(jobs);
 
@@ -129,7 +129,7 @@ public class CaseRenameTests
     {
         using var temp = new TempDirectory();
         var video = temp.CreateFile("show s01e01 pilot.mkv");
-        var jobs = _service.GeneratePreview([ToMediaFile(video)], PilotEpisode(), ShowProfile());
+        var jobs = _service.GeneratePreview(EpisodeMatcher.AssignInOrder([ToMediaFile(video)], PilotEpisode()), ShowProfile());
         var result = await _service.ExecuteRenamesAsync(jobs);
 
         var undo = new UndoService();

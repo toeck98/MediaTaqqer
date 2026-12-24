@@ -270,7 +270,7 @@ public class UndoWorkflowTests
         };
         var profile = new SeriesProfile { SeriesName = "Show", SeasonNumber = 1, CreateSeasonFolders = true };
 
-        var result = await _renamer.ExecuteRenamesAsync(_renamer.GeneratePreview(files, episodes, profile));
+        var result = await _renamer.ExecuteRenamesAsync(_renamer.GeneratePreview(EpisodeMatcher.AssignInOrder(files, episodes), profile));
         _undo.RecordOperation("Umbenennung", result.SuccessfulRenames, result.CreatedDirectories);
         return result;
     }

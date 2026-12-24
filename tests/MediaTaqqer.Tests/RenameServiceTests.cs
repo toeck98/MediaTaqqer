@@ -31,7 +31,7 @@ public class RenameServiceTests
             CreateSeasonFolders = true
         };
 
-        var preview = _service.GeneratePreview(files, episodes, profile);
+        var preview = _service.GeneratePreview(EpisodeMatcher.AssignInOrder(files, episodes), profile);
 
         Assert.Equal(2, preview.Count);
         Assert.Equal("Breaking Bad S01E01 Pilot.mkv", preview[0].NewFileName);
@@ -63,7 +63,7 @@ public class RenameServiceTests
             CreateSeasonFolders = false
         };
 
-        var preview = _service.GeneratePreview(files, episodes, profile);
+        var preview = _service.GeneratePreview(EpisodeMatcher.AssignInOrder(files, episodes), profile);
 
         Assert.Single(preview);
         Assert.Equal("Star Trek S02E01-E02 Doppelfolge.mkv", preview[0].NewFileName);
@@ -100,7 +100,7 @@ public class RenameServiceTests
             CreateSeasonFolders = false
         };
 
-        var preview = _service.GeneratePreview([file], episodes, profile);
+        var preview = _service.GeneratePreview(EpisodeMatcher.AssignInOrder([file], episodes), profile);
 
         Assert.Single(preview);
         var job = preview[0];
@@ -138,7 +138,7 @@ public class RenameServiceTests
             CreateSeasonFolders = false
         };
 
-        var job = Assert.Single(_service.GeneratePreview([file], episodes, profile));
+        var job = Assert.Single(_service.GeneratePreview(EpisodeMatcher.AssignInOrder([file], episodes), profile));
 
         Assert.Equal(Path.Combine(@"C:\Media", "MyShow S01E01 Test.ger.srt"), job.CompanionRenames[0].NewPath);
         Assert.Equal(Path.Combine(@"C:\Media", "MyShow S01E01 Test.srt"), job.CompanionRenames[1].NewPath);
@@ -180,26 +180,5 @@ public class RenameServiceTests
         Assert.Equal("Show.S01E01.mkv", sorted[0].FileName);
         Assert.Equal("Show.S01E02.mkv", sorted[1].FileName);
         Assert.Equal("Show.S01E03.mkv", sorted[2].FileName);
-    }
-
-    [Fact]
-    public void AutoMatchFilesToEpisodes_MatchesFilesToMatchingEpisodeNumbers()
-    {
-        var files = new List<MediaFile>
-        {
-            new() { FileName = "Episode_02.mkv", FullPath = @"C:\Episode_02.mkv" },
-            new() { FileName = "Show.S01E01.mkv", FullPath = @"C:\Show.S01E01.mkv" }
-        };
-
-        var episodes = new List<Episode>
-        {
-            new() { EpisodeNumber = 1, Title = "Pilot" },
-            new() { EpisodeNumber = 2, Title = "Two" }
-        };
-
-        var matched = RenameService.AutoMatchFilesToEpisodes(files, episodes);
-
-        Assert.Equal("Show.S01E01.mkv", matched[0].FileName);
-        Assert.Equal("Episode_02.mkv", matched[1].FileName);
     }
 }

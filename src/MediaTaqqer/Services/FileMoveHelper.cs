@@ -43,6 +43,18 @@ public static class FileMoveHelper
         }
     }
 
+    /// <summary>Liefert neben <paramref name="path"/> einen noch freien Zwischennamen.</summary>
+    public static string GetFreeTempPath(string path)
+    {
+        var tempPath = path + TempSuffix;
+        for (var i = 1; File.Exists(tempPath); i++)
+        {
+            tempPath = $"{path}{TempSuffix}{i}";
+        }
+
+        return tempPath;
+    }
+
     /// <summary>
     /// Verschiebt <paramref name="source"/> nach <paramref name="destination"/>.
     /// Bei einer reinen Groß-/Kleinschreibungs-Änderung erfolgt die Umbenennung zweistufig über einen
@@ -57,12 +69,7 @@ public static class FileMoveHelper
             return;
         }
 
-        var tempPath = source + TempSuffix;
-        for (var i = 1; File.Exists(tempPath); i++)
-        {
-            tempPath = $"{source}{TempSuffix}{i}";
-        }
-
+        var tempPath = GetFreeTempPath(source);
         File.Move(source, tempPath);
 
         try

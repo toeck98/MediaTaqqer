@@ -28,6 +28,9 @@ public class RenameJob
 {
     public MediaFile SourceFile { get; set; } = new();
     public Episode? TargetEpisode { get; set; }
+
+    /// <summary>Film-Jobs brauchen keine Folge, ihr Name entsteht aus Titel und Jahr.</summary>
+    public bool IsFilm { get; init; }
     public string OriginalFileName => SourceFile.FileName;
     public string NewFileName { get; set; } = string.Empty;
     public string OriginalDirectory => SourceFile.DirectoryPath;
