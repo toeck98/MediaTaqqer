@@ -1,23 +1,26 @@
-using System.Net.Http;
+using System.Net;
 using System.Text.Json;
-using TMDbLib.Objects.Exceptions;
 
 namespace MediaTaqqer.Library.Online;
 
 /// <summary>Eine TMDb-Anfrage ist gescheitert. <see cref="Exception.Message"/> ist für die Anzeige gedacht.</summary>
 public sealed class TmdbException(string message, Exception? innerException = null) : Exception(message, innerException)
 {
-    /// <summary>Übersetzt Fehler von TMDbLib und HttpClient in eine Meldung, mit der man etwas anfangen kann.</summary>
-    public static TmdbException From(Exception exception) => new(Describe(exception), exception);
-
-    private static string Describe(Exception exception) => exception switch
+    public static TmdbException From(HttpStatusCode status) => new(status switch
     {
-        TMDbAuthenticationException => "TMDb lehnt den API-Key ab. Bitte den Key (v3) in den Einstellungen prüfen.",
-        RequestLimitExceededException => "Das Anfragelimit von TMDb ist erreicht. Bitte kurz warten und erneut versuchen.",
-        TMDbServerException or TMDbServiceUnavailableException => "TMDb hat gerade eine Störung. Bitte später erneut versuchen.",
+        HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => "TMDb lehnt den API-Key ab. Bitte den Key (v3) in den Einstellungen prüfen.",
+        HttpStatusCode.TooManyRequests => "Das Anfragelimit von TMDb ist erreicht. Bitte kurz warten und erneut versuchen.",
+        HttpStatusCode.NotFound => "TMDb kennt den angefragten Eintrag nicht.",
+        >= HttpStatusCode.InternalServerError => "TMDb hat gerade eine Störung. Bitte später erneut versuchen.",
+        _ => $"TMDb meldet einen Fehler (Code {(int)status})."
+    });
+
+    /// <summary>Übersetzt technische Fehler in eine Meldung, mit der man etwas anfangen kann.</summary>
+    public static TmdbException From(Exception exception) => new(exception switch
+    {
         HttpRequestException => "TMDb ist nicht erreichbar. Bitte die Internetverbindung prüfen.",
-        OperationCanceledException or TimeoutException => "TMDb hat nicht rechtzeitig geantwortet.",
+        OperationCanceledException => "TMDb hat nicht rechtzeitig geantwortet.",
         JsonException => "TMDb hat unerwartet geantwortet. Möglicherweise blockiert ein Proxy oder Filter die Verbindung.",
         _ => $"TMDb meldet einen Fehler: {exception.Message}"
-    };
+    }, exception);
 }

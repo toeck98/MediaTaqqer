@@ -7,6 +7,8 @@ public record TmdbShowItem
     public int Id { get; init; }
     public string Name { get; init; } = string.Empty;
     public string OriginalName { get; init; } = string.Empty;
+    public string? OriginalLanguage { get; init; }
+    public double Popularity { get; init; }
     public DateTime? FirstAirDate { get; init; }
     public string Overview { get; init; } = string.Empty;
     public string? PosterPath { get; init; }
@@ -23,6 +25,8 @@ public record TmdbMovieItem
     public int Id { get; init; }
     public string Title { get; init; } = string.Empty;
     public string OriginalTitle { get; init; } = string.Empty;
+    public string? OriginalLanguage { get; init; }
+    public double Popularity { get; init; }
     public DateTime? ReleaseDate { get; init; }
     public string Overview { get; init; } = string.Empty;
     public string? PosterPath { get; init; }
@@ -33,6 +37,48 @@ public record TmdbMovieItem
         ? $"{Title} ({ReleaseDate.Value.Year})"
         : Title;
 }
+
+/// <summary>Was eine Serie und ein Film gemeinsam haben.</summary>
+public abstract record TmdbTitleDetails
+{
+    public int Id { get; init; }
+
+    /// <summary>Titel in der eingestellten Sprache, sonst der Originaltitel.</summary>
+    public string Title { get; init; } = string.Empty;
+    public string OriginalTitle { get; init; } = string.Empty;
+
+    /// <summary>Zweistelliger Code, z. B. „ja“.</summary>
+    public string? OriginalLanguage { get; init; }
+    public IReadOnlyList<string> AlternativeTitles { get; init; } = [];
+    public string? ImdbId { get; init; }
+    public string Overview { get; init; } = string.Empty;
+    public string? PosterPath { get; init; }
+    public string? PosterUrl => string.IsNullOrWhiteSpace(PosterPath) ? null : $"https://image.tmdb.org/t/p/w200{PosterPath}";
+    public abstract int? Year { get; }
+}
+
+public sealed record TmdbShowDetails : TmdbTitleDetails
+{
+    public DateTime? FirstAirDate { get; init; }
+    public int? TvdbId { get; init; }
+    public IReadOnlyList<TmdbSeasonItem> Seasons { get; init; } = [];
+    public override int? Year => FirstAirDate?.Year;
+}
+
+public sealed record TmdbMovieDetails : TmdbTitleDetails
+{
+    public DateTime? ReleaseDate { get; init; }
+    public TimeSpan? Runtime { get; init; }
+    public override int? Year => ReleaseDate?.Year;
+}
+
+public enum ExternalIdSource
+{
+    Imdb,
+    Tvdb
+}
+
+public sealed record TmdbFindResult(int? ShowId, int? MovieId);
 
 public record TmdbSeasonItem
 {
@@ -54,7 +100,11 @@ public record TmdbEpisodeItem
     public int EpisodeNumber { get; init; }
     public int SeasonNumber { get; init; }
     public string Title { get; init; } = string.Empty;
+
+    /// <summary><c>false</c>, solange TMDb nur einen Platzhalter wie „Folge 5“ kennt.</summary>
+    public bool HasRealTitle { get; init; } = true;
     public DateTime? AirDate { get; init; }
+    public TimeSpan? Runtime { get; init; }
     public string Overview { get; init; } = string.Empty;
     public double VoteAverage { get; init; }
 

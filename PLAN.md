@@ -14,7 +14,7 @@
 | **Metadaten MP4** | ExifTool CLI | MP4-Datum und Tags bearbeiten |
 | **Metadaten allg.** | TagLibSharp (NuGet) | Titel-Tags für alle Videoformate |
 | **Web Scraping** | HtmlAgilityPack | Episode-Listen von wunschliste.de |
-| **Film-API** | TMDb .NET Client (`TMDbLib`) | Episodenlisten, Filminfos, Poster (kostenlos) |
+| **Film-API** | TMDb-API über eigenen `TmdbClient` | Episodenlisten, Filminfos, Poster (kostenlos) |
 | **JSON** | System.Text.Json | Einstellungen, Caching, mkvmerge JSON-Output |
 | **Prozesse** | `System.Diagnostics.Process` | MKVToolNix, ExifTool |
 

@@ -4,6 +4,7 @@
 @inject ISnackbar Snackbar
 @inject IFileAccessPolicy Policy
 @inject SystemCheck SystemCheck
+@inject OnlineCache OnlineCache
 
 <PageTitle>Einstellungen - MediaTaqqer</PageTitle>
 
@@ -204,7 +205,7 @@ else
                     </CardHeaderAvatar>
                     <CardHeaderContent>
                         <MudText Typo="Typo.h6">Verlauf & Cache</MudText>
-                        <MudText Typo="Typo.body2" Color="Color.Secondary">Kürzlich geöffnete Ordner</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">Kürzlich geöffnete Ordner und gemerkte Online-Daten</MudText>
                     </CardHeaderContent>
                 </MudCardHeader>
                 <MudCardContent>
@@ -228,6 +229,13 @@ else
                             Verlauf leeren
                         </MudButton>
                     }
+                    <MudDivider Class="my-4" />
+                    <MudText Typo="Typo.body2" Color="Color.Secondary">
+                        Antworten von TMDb und wunschliste.de gelten einen Tag. Leere den Zwischenspeicher, wenn dort gerade etwas ergänzt wurde.
+                    </MudText>
+                    <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small" Class="mt-2" OnClick="ClearOnlineCacheAsync">
+                        Zwischenspeicher leeren
+                    </MudButton>
                 </MudCardContent>
             </MudCard>
         </MudItem>
@@ -322,6 +330,12 @@ else
                 Snackbar.Add($"Einstellungen konnten nicht gespeichert werden (gelten nur bis zum Neustart): {ex.Message}", Severity.Error);
             }
         }
+    }
+
+    private async Task ClearOnlineCacheAsync()
+    {
+        await Task.Run(OnlineCache.Clear);
+        Snackbar.Add("Zwischenspeicher geleert. Die nächste Suche lädt alles neu.", Severity.Success);
     }
 
     private void ClearRecentFolders()

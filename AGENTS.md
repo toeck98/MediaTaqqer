@@ -138,7 +138,7 @@ Dieser Abschnitt definiert die projektspezifischen Vorgaben für **MediaTaqqer**
 | **Zielsystem** | Windows | Robuste Pfadbehandlung (Backslashes, Leerzeichen, Sonderzeichen) |
 | **MKV-CLI-Tools** | MKVToolNix | `mkvmerge`, `mkvpropedit`, `mkvinfo` |
 | **Metadaten-Tools** | ExifTool & TagLibSharp | ExifTool für MP4/Datum, TagLibSharp für Tags |
-| **APIs** | TMDb & wunschliste.de | TMDbLib & HtmlAgilityPack |
+| **APIs** | TMDb & wunschliste.de | eigener `TmdbClient` & HtmlAgilityPack |
 
 ---
 

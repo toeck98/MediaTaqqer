@@ -13,7 +13,7 @@ public class TMDbServiceTests
         // Eigene, leere settings.json: unabhängig von den echten Einstellungen des Entwicklers (%APPDATA%)
         using var temp = new TempDirectory();
         var settingsService = new SettingsService(temp.Combine("settings.json"));
-        var tmdbService = new TMDbService(settingsService);
+        var tmdbService = new TMDbService(settingsService, new StubHttpClientFactory());
 
         // Standardmäßig ist kein API Key hinterlegt
         Assert.False(tmdbService.HasApiKey);

@@ -11,11 +11,7 @@ public sealed class TMDbErrorTests : IDisposable
     private readonly TempDirectory _temp = new();
     private readonly StubTmdbServer _server = new();
 
-    public void Dispose()
-    {
-        _server.Dispose();
-        _temp.Dispose();
-    }
+    public void Dispose() => _temp.Dispose();
 
     private async Task<TMDbService> CreateServiceAsync(string apiKey = "key")
     {
@@ -51,9 +47,8 @@ public sealed class TMDbErrorTests : IDisposable
     }
 
     [Fact]
-    public async Task Search_RequestLimit_IsReported()
+    public async Task Search_RequestLimit_IsReportedAfterRetrying()
     {
-        // Nur eine Anfrage: TMDbLib wartet beim Limit jedes Mal zwei Sekunden, bevor es aufgibt
         _server.Status = HttpStatusCode.TooManyRequests;
         _server.Body = """{"status_code":25,"status_message":"limit"}""";
         var service = await CreateServiceAsync();
@@ -61,13 +56,14 @@ public sealed class TMDbErrorTests : IDisposable
         var error = await Assert.ThrowsAsync<TmdbException>(() => service.SearchTvShowsAsync("Show"));
 
         Assert.Contains("Anfragelimit", error.Message);
+        Assert.Equal(3, _server.Requests.Count);
     }
 
     [Fact]
     public async Task Search_ServerUnreachable_ReportsConnectionProblem()
     {
         var service = await CreateServiceAsync();
-        _server.Dispose();
+        _server.IsUnreachable = true;
 
         var error = await Assert.ThrowsAsync<TmdbException>(() => service.SearchTvShowsAsync("Show"));
 
