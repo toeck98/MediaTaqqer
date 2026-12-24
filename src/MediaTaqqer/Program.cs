@@ -2,6 +2,7 @@ using System.Net;
 using MediaTaqqer.Components;
 using MediaTaqqer.Core.FileSystem;
 using MediaTaqqer.Core.Naming;
+using MediaTaqqer.Library.Backup;
 using MediaTaqqer.Library.Catalog;
 using MediaTaqqer.Library.Compliance;
 using MediaTaqqer.Library.Data;
@@ -12,6 +13,7 @@ using MediaTaqqer.Library.Jellyfin;
 using MediaTaqqer.Library.MediaTools;
 using MediaTaqqer.Library.Online;
 using MediaTaqqer.Library.Settings;
+using MediaTaqqer.Library.Updates;
 using MediaTaqqer.Library.Webhooks;
 using MediaTaqqer.Services;
 using MediaTaqqer.Services.Access;
@@ -45,6 +47,13 @@ builder.Services.AddHttpClient(WebhookSender.HttpClientName).RemoveAllLoggers()
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddHttpClient(JellyfinClient.HttpClientName, client => client.Timeout = Timeout.InfiniteTimeSpan).RemoveAllLoggers()
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false, AutomaticDecompression = DecompressionMethods.All });
+builder.Services.AddHttpClient(ReleaseFeed.HttpClientName).RemoveAllLoggers();
+builder.Services.AddSingleton(new AppInfo(typeof(Program).Assembly.GetName().Version ?? new Version(0, 0, 0), AppContext.BaseDirectory, FileAccessConfigurator.IsContainer));
+builder.Services.AddSingleton(services => ActivatorUtilities.CreateInstance<BackupService>(services, AppDataPaths.GetBaseDirectory()));
+builder.Services.AddSingleton<ReleaseFeed>();
+builder.Services.AddSingleton<UpdateChecker>();
+builder.Services.AddSingleton<ReleaseInstaller>();
+builder.Services.AddSingleton<UpdateJobs>();
 builder.Services.AddAccessControl(AppDataPaths.GetBaseDirectory());
 builder.Services.AddSingleton<SettingsService>();
 builder.Services.AddSingleton<FileAccessPolicy>();
@@ -120,6 +129,9 @@ app.MapAccessEndpoints();
 app.MapApiEndpoints();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
+
+// Sicherungen einspielen und anlegen, bevor irgendetwas die Daten benutzt
+app.Services.GetRequiredService<BackupService>().PrepareStart();
 
 // Freigaben laden, bevor die erste Anfrage kommt
 await app.Services.GetRequiredService<FileAccessConfigurator>().InitializeAsync();

@@ -9,10 +9,15 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-24
+
 ### Hinzugefügt
 - **Überwachter Eingang**: Je Eingangsordner einschaltbar. MediaTaqqer liest Neues selbst ein, sobald es vollständig angekommen ist, und meldet über den Webhook, was auf eine Entscheidung wartet.
 - **Automatisch einsortieren**: Ebenfalls je Eingangsordner einschaltbar und ab Werk aus. Verschoben wird nur, was zweifelsfrei erkannt wurde.
 - **Schnittstelle**: Download-Programme können fertige Ordner mit einem eigenen Schlüssel über `POST /api/inbox` anmelden.
+- **Sicherungen**: MediaTaqqer sichert Einstellungen, Profile, Bibliothek und Verlauf täglich und vor jedem Versionswechsel. Wiederherstellen geht auf der neuen Seite „Version & Sicherung“.
+- **Neue Versionen**: MediaTaqqer meldet sie mit ihrem Changelog, auf Wunsch auch über den Webhook. Die tägliche Nachfrage bei GitHub lässt sich abschalten.
+- **Aktualisieren und zurückkehren**: Ohne Docker wechselt MediaTaqqer die Version selbst und prüft vorher die Prüfsumme. Wie man das einrichtet, steht in `docs/HOSTING.md`.
 - **Übersicht auf der Startseite**: Zeigt, was im Eingang wartet und was in der Bibliothek offen ist, und führt direkt dorthin.
 
 ## [2.4.0] - 2026-12-24

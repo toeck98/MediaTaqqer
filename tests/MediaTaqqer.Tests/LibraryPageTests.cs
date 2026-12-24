@@ -2,7 +2,9 @@ using Bunit;
 using MediaTaqqer.Components.Pages;
 using MediaTaqqer.Components.Shared;
 using MediaTaqqer.Core.FileSystem;
+using MediaTaqqer.Library.Settings;
 using MediaTaqqer.Library.Tests;
+using MediaTaqqer.Library.Updates;
 using MediaTaqqer.Services.Jobs;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
@@ -33,6 +35,7 @@ public sealed class LibraryPageTests : BunitContext, IAsyncLifetime
         Services.AddSingleton(_fixture.Remuxer);
         Services.AddSingleton<LibraryJobs>();
         Services.AddSingleton(_fixture.Sessions);
+        Services.AddSingleton(new UpdateChecker(new ReleaseFeed(new StubHttpClientFactory()), new AppInfo(new Version(2, 5, 0), string.Empty, true)));
     }
 
     public Task InitializeAsync() => _jobs.StartAsync(CancellationToken.None);

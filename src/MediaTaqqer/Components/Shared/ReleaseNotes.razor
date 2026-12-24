@@ -1,0 +1,39 @@
+@* Zeigt den Changelog-Abschnitt einer Version. Nur was dort vorkommt: Überschriften, Listen, fett, Code. *@
+@foreach (var line in Text.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+{
+    if (line.StartsWith('#'))
+    {
+        <MudText Typo="Typo.subtitle2" Class="mt-2">@line.TrimStart('#', ' ')</MudText>
+    }
+    else
+    {
+        var isItem = line.StartsWith("- ") || line.StartsWith("* ");
+        <MudText Typo="Typo.body2" Class="@(isItem ? "ml-4 mb-1" : "mb-1")" Style="@(isItem ? "display: list-item;" : null)">
+            @foreach (var (text, isBold, isMono) in Split(isItem ? line[2..] : line))
+            {
+                if (isBold)
+                {
+                    <b>@text</b>
+                }
+                else if (isMono)
+                {
+                    <code>@text</code>
+                }
+                else
+                {
+                    @text
+                }
+            }
+        </MudText>
+    }
+}
+
+@code {
+    [Parameter, EditorRequired] public string Text { get; set; } = string.Empty;
+
+    private static IEnumerable<(string Text, bool IsBold, bool IsMono)> Split(string line) =>
+        line.Split("**").SelectMany((part, i) => i % 2 == 1
+            ? [(part, true, false)]
+            : part.Split('`').Select((piece, j) => (piece, false, j % 2 == 1)))
+        .Where(p => p.Item1.Length > 0);
+}
