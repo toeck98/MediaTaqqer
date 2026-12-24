@@ -4,16 +4,19 @@ using Xunit;
 
 namespace MediaTaqqer.Tests;
 
-public class MetadataServiceTests
+public sealed class MetadataServiceTests : IDisposable
 {
+    private readonly TempDirectory _settingsDir = new();
     private readonly FakeProcessRunner _runner = new();
     private readonly MetadataService _service;
 
     public MetadataServiceTests()
     {
-        var settings = new SettingsService();
+        var settings = new SettingsService(_settingsDir.Combine("settings.json"));
         _service = new MetadataService(settings, new MkvToolService(settings, _runner), _runner);
     }
+
+    public void Dispose() => _settingsDir.Dispose();
 
     private static MediaFile ToMediaFile(string path) => new()
     {

@@ -4,15 +4,18 @@ using Xunit;
 
 namespace MediaTaqqer.Tests;
 
-public class MkvToolServiceTests
+public sealed class MkvToolServiceTests : IDisposable
 {
+    private readonly TempDirectory _settingsDir = new();
     private readonly FakeProcessRunner _runner = new();
     private readonly MkvToolService _service;
 
     public MkvToolServiceTests()
     {
-        _service = new MkvToolService(new SettingsService(), _runner);
+        _service = new MkvToolService(new SettingsService(_settingsDir.Combine("settings.json")), _runner);
     }
+
+    public void Dispose() => _settingsDir.Dispose();
 
     [Fact]
     public void ParseMkvMergeJson_ExtractsTracksAndProperties()

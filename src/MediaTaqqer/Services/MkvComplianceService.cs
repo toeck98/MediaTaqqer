@@ -37,8 +37,7 @@ public class MkvComplianceService
     /// <summary>Standard-Verzeichnis für Presets: %APPDATA%/MediaTaqqer/presets</summary>
     public static string GetDefaultPresetDirectory()
     {
-        var appData = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
-        return Path.Combine(appData, "MediaTaqqer", "presets");
+        return Path.Combine(AppDataPaths.GetBaseDirectory(), "presets");
     }
 
     /// <summary>
