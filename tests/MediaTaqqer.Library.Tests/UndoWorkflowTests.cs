@@ -13,10 +13,10 @@ namespace MediaTaqqer.Library.Tests;
 /// </summary>
 public class UndoWorkflowTests
 {
-    private readonly FolderPackerService _packer = new(new FileService());
-    private readonly RenameService _renamer = new();
-    private readonly GoProRenameService _goPro = new();
-    private readonly UndoService _undo = new();
+    private readonly FolderPackerService _packer = new(TestAccess.Operations, TestAccess.Everything);
+    private readonly RenameService _renamer = new(TestAccess.Operations);
+    private readonly GoProRenameService _goPro = new(TestAccess.Operations, TestAccess.Everything);
+    private readonly UndoService _undo = new(TestAccess.Operations);
 
     /// <summary>Alle Dateien und Ordner relativ zum Temp-Verzeichnis, Ordner mit '/' am Ende, sortiert.</summary>
     private static string[] Tree(TempDirectory temp) =>
@@ -152,7 +152,7 @@ public class UndoWorkflowTests
         temp.CreateFile("Filme/Inception (2010).srt", "sub");
         var before = Tree(temp);
 
-        var files = (await new FileService().ScanDirectoryAsync(root)).Files;
+        var files = (await new FileService(TestAccess.Everything).ScanDirectoryAsync(root)).Files;
         var plan = _packer.PlanMoviePacking(root, files);
         var packed = await _packer.ExecutePackingAsync(plan, deleteEmptySourceFolders: false);
         _undo.RecordOperation("Filme in Einzelordner packen", packed.MovedFiles, packed.CreatedDirectories);
@@ -326,7 +326,7 @@ public class UndoWorkflowTests
         Directory.CreateDirectory(temp.Combine("a"));
         var created = new List<string>();
 
-        FileMoveHelper.CreateDirectoryTracked(temp.Combine("a", "b", "c"), created);
+        TestAccess.Operations.CreateDirectoryTracked(temp.Combine("a", "b", "c"), created);
 
         Assert.Equal(new[] { temp.Combine("a", "b"), temp.Combine("a", "b", "c") }, created.ToArray());
         Assert.True(Directory.Exists(temp.Combine("a", "b", "c")));
@@ -339,7 +339,7 @@ public class UndoWorkflowTests
         Directory.CreateDirectory(temp.Combine("vorhanden"));
         var created = new List<string>();
 
-        FileMoveHelper.CreateDirectoryTracked(temp.Combine("vorhanden"), created);
+        TestAccess.Operations.CreateDirectoryTracked(temp.Combine("vorhanden"), created);
 
         Assert.Empty(created);
     }

@@ -1,4 +1,5 @@
 using System.Globalization;
+using MediaTaqqer.Core.FileSystem;
 using MediaTaqqer.Core.Media;
 using MediaTaqqer.Core.Naming;
 using MediaTaqqer.Core.Results;
@@ -13,17 +14,20 @@ public class MetadataService
     private readonly SettingsService _settingsService;
     private readonly MkvToolService _mkvToolService;
     private readonly IProcessRunner _processRunner;
+    private readonly IFileAccessPolicy _policy;
     private readonly ILogger<MetadataService> _logger;
 
     public MetadataService(
         SettingsService settingsService,
         MkvToolService mkvToolService,
         IProcessRunner processRunner,
+        IFileAccessPolicy policy,
         ILogger<MetadataService>? logger = null)
     {
         _settingsService = settingsService;
         _mkvToolService = mkvToolService;
         _processRunner = processRunner;
+        _policy = policy;
         _logger = logger ?? NullLogger<MetadataService>.Instance;
     }
 
@@ -63,6 +67,7 @@ public class MetadataService
 
             try
             {
+                _policy.EnsureAllowed(file.FullPath, FileAccessKind.Write);
                 if (!File.Exists(file.FullPath))
                 {
                     throw new FileNotFoundException("Die Datei wurde nicht gefunden.", file.FullPath);
@@ -133,6 +138,7 @@ public class MetadataService
                         baseName = RenameService.ReplaceGermanUmlauts(baseName);
                     }
 
+                    _policy.EnsureAllowed(file.FullPath, FileAccessKind.Write);
                     using var tagFile = TagLib.File.Create(file.FullPath);
                     tagFile.Tag.Title = baseName;
                     tagFile.Save();
@@ -169,6 +175,7 @@ public class MetadataService
 
                 try
                 {
+                    _policy.EnsureAllowed(file.FullPath, FileAccessKind.Write);
                     using var tagFile = TagLib.File.Create(file.FullPath);
                     tagFile.Tag.Title = null;
                     tagFile.Save();
@@ -192,7 +199,7 @@ public class MetadataService
     {
         return await Task.Run(() =>
         {
-            if (!File.Exists(filePath)) return null;
+            if (_policy.GetDenialReason(filePath, FileAccessKind.Read) != null || !File.Exists(filePath)) return null;
 
             try
             {

@@ -7,7 +7,7 @@ namespace MediaTaqqer.Core.Tests;
 
 public class RenameServiceTests
 {
-    private readonly RenameService _service = new();
+    private readonly RenameService _service = new(TestAccess.Operations);
 
     [Fact]
     public void GeneratePreview_Series_FormatsToJellyfinStandard()

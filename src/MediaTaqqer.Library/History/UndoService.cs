@@ -39,10 +39,12 @@ public class UndoService
 {
     private readonly Stack<UndoStep> _undoStack = new();
     private readonly Stack<UndoStep> _redoStack = new();
+    private readonly FileOperations _fileOperations;
     private readonly ILogger<UndoService> _logger;
 
-    public UndoService(ILogger<UndoService>? logger = null)
+    public UndoService(FileOperations fileOperations, ILogger<UndoService>? logger = null)
     {
+        _fileOperations = fileOperations;
         _logger = logger ?? NullLogger<UndoService>.Instance;
     }
 
@@ -117,15 +119,15 @@ public class UndoService
                         var targetDir = Path.GetDirectoryName(originalSource);
                         if (!string.IsNullOrEmpty(targetDir) && !Directory.Exists(targetDir))
                         {
-                            FileMoveHelper.CreateDirectoryTracked(targetDir, step.RecreatedDirectories);
+                            _fileOperations.CreateDirectoryTracked(targetDir, step.RecreatedDirectories);
                         }
 
-                        FileMoveHelper.MoveFile(originalTarget, originalSource);
+                        _fileOperations.MoveFile(originalTarget, originalSource);
                         result.RestoredCount++;
                     }
                     else if (Directory.Exists(originalTarget))
                     {
-                        Directory.Move(originalTarget, originalSource);
+                        _fileOperations.MoveDirectory(originalTarget, originalSource);
                         result.RestoredCount++;
                     }
                     else
@@ -198,15 +200,15 @@ public class UndoService
                         var targetDir = Path.GetDirectoryName(originalTarget);
                         if (!string.IsNullOrEmpty(targetDir) && !Directory.Exists(targetDir))
                         {
-                            FileMoveHelper.CreateDirectoryTracked(targetDir, newlyCreated);
+                            _fileOperations.CreateDirectoryTracked(targetDir, newlyCreated);
                         }
 
-                        FileMoveHelper.MoveFile(originalSource, originalTarget);
+                        _fileOperations.MoveFile(originalSource, originalTarget);
                         result.RestoredCount++;
                     }
                     else if (Directory.Exists(originalSource))
                     {
-                        Directory.Move(originalSource, originalTarget);
+                        _fileOperations.MoveDirectory(originalSource, originalTarget);
                         result.RestoredCount++;
                     }
                     else
@@ -280,10 +282,11 @@ public class UndoService
             {
                 if (!Directory.Exists(directory)) continue;
                 if (string.Equals(Path.GetPathRoot(directory), directory, StringComparison.OrdinalIgnoreCase)) continue;
-                if (Directory.EnumerateFileSystemEntries(directory).Any()) continue;
 
-                Directory.Delete(directory, recursive: false);
-                removed.Add(directory);
+                if (_fileOperations.DeleteDirectoryIfEmpty(directory))
+                {
+                    removed.Add(directory);
+                }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

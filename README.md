@@ -51,6 +51,7 @@ dotnet run --project src/MediaTaqqer/MediaTaqqer.csproj
 ### Docker
 
 MKVToolNix und ExifTool sind im Image enthalten. Einstellungen liegen unter `/data`, die Medien unter `/media`.
+`/media` ist im Image bereits freigegeben. Andere Ordner gibst du unter *Einstellungen → Freigaben* frei, nur darauf greift MediaTaqqer zu.
 
 ```bash
 docker run -d --name mediataqqer -p 8080:8080 \

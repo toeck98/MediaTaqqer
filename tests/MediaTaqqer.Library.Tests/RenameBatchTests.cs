@@ -9,7 +9,7 @@ namespace MediaTaqqer.Library.Tests;
 /// <summary>Stapel gegen echte Dateien: Ketten, Ringe, Konflikte und Rücknahme bei Fehlern.</summary>
 public class RenameBatchTests
 {
-    private readonly RenameService _service = new();
+    private readonly RenameService _service = new(TestAccess.Operations);
     private static readonly SeriesProfile Profile = new() { SeriesName = "Show", SeasonNumber = 1, CreateSeasonFolders = false };
 
     private static MediaFile Existing(TempDirectory temp, string name, params string[] companions) => new()
@@ -64,7 +64,7 @@ public class RenameBatchTests
         Assert.Equal(before, Names(temp));
         Assert.Equal("Show S01E02 T.mkv", File.ReadAllText(temp.Combine("Show S01E01 T.mkv")));
 
-        var undo = new UndoService();
+        var undo = new UndoService(TestAccess.Operations);
         undo.RecordOperation("Tausch", result.SuccessfulRenames);
         Assert.True((await undo.UndoAsync()).Success);
         Assert.Equal("Show S01E01 T.mkv", File.ReadAllText(temp.Combine("Show S01E01 T.mkv")));

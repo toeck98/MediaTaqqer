@@ -7,7 +7,7 @@ namespace MediaTaqqer.Core.Tests;
 
 public class FolderPackerServiceTests
 {
-    private readonly FolderPackerService _service = new(new FileService());
+    private readonly FolderPackerService _service = new(TestAccess.Operations, TestAccess.Everything);
 
     [Fact]
     public void PlanMoviePacking_CreatesIndividualMovieFoldersWithSidecars()

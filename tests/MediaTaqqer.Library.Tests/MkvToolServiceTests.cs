@@ -13,7 +13,7 @@ public sealed class MkvToolServiceTests : IDisposable
 
     public MkvToolServiceTests()
     {
-        _service = new MkvToolService(new SettingsService(_settingsDir.Combine("settings.json")), _runner);
+        _service = new MkvToolService(new SettingsService(_settingsDir.Combine("settings.json")), _runner, TestAccess.Everything);
     }
 
     public void Dispose() => _settingsDir.Dispose();

@@ -1,7 +1,7 @@
 @page "/mkv-compliance"
 @inject MkvComplianceService ComplianceService
 @inject SettingsService SettingsService
-@inject IDialogService DialogService
+@inject IFileAccessPolicy Policy
 @inject ISnackbar Snackbar
 @implements IDisposable
 
@@ -20,13 +20,9 @@
     <MudCardContent>
         <MudGrid Class="align-center">
             <MudItem xs="12" md="6">
-                <MudTextField @bind-Value="_selectedFolder"
-                              Label="Zu prüfender Ordner"
-                              Variant="Variant.Outlined"
-                              Margin="Margin.Dense"
-                              Adornment="Adornment.End"
-                              AdornmentIcon="@Icons.Material.Filled.FolderOpen"
-                              OnAdornmentClick="BrowseFolder" />
+                <FolderField Value="@_selectedFolder"
+                             ValueChanged="OnFolderPicked"
+                             Label="Zu prüfender Ordner" />
             </MudItem>
             <MudItem xs="6" md="3">
                 <MudCheckBox @bind-Value="_recursive" Label="Unterordner (Staffeln/Filme)" Color="Color.Primary" Dense="true" />
@@ -252,7 +248,7 @@ else if (_scanResult != null)
                         }
                     </MudTd>
                     <MudTd DataLabel="Dateiname">
-                        <MudText Typo="Typo.body2" Class="font-weight-bold text-truncate" Style="max-width: 320px;" title="@context.FilePath">
+                        <MudText Typo="Typo.body2" Class="font-weight-bold text-truncate" Style="max-width: 320px;" title="@Policy.ToDisplayPath(context.FilePath)">
                             @context.FileName
                         </MudText>
                     </MudTd>
@@ -337,9 +333,9 @@ else if (_scanResult != null)
         await LoadPresetsAsync(CompliancePreset.CreateDefault().Name);
 
         var settings = await SettingsService.GetSettingsAsync();
-        if (settings.RecentFolders.Any())
+        if (settings.RecentFolders.FirstOrDefault(Policy.IsAccessibleFolder) is { } recentFolder)
         {
-            _selectedFolder = settings.RecentFolders.First();
+            _selectedFolder = recentFolder;
         }
     }
 
@@ -416,28 +412,17 @@ else if (_scanResult != null)
         }
     }
 
-    private async Task BrowseFolder()
+    private async Task OnFolderPicked(string folder)
     {
-        var parameters = new DialogParameters<FolderPickerDialog>
-        {
-            { x => x.InitialPath, _selectedFolder }
-        };
-
-        var dialog = await DialogService.ShowAsync<FolderPickerDialog>("Ordner auswählen", parameters);
-        var result = await dialog.Result;
-
-        if (result != null && !result.Canceled && result.Data is string folder)
-        {
-            _selectedFolder = folder;
-            await SettingsService.AddRecentFolderAsync(folder);
-        }
+        _selectedFolder = folder;
+        await SettingsService.AddRecentFolderAsync(folder);
     }
 
     private async Task StartScan()
     {
-        if (string.IsNullOrWhiteSpace(_selectedFolder) || !Directory.Exists(_selectedFolder))
+        if (!Policy.IsAccessibleFolder(_selectedFolder))
         {
-            Snackbar.Add("Bitte einen gültigen Ordner auswählen.", Severity.Warning);
+            Snackbar.Add("Bitte einen Ordner aus den Freigaben wählen.", Severity.Warning);
             return;
         }
 

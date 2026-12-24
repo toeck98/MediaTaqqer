@@ -1,11 +1,15 @@
 namespace MediaTaqqer.Core.FileSystem;
 
 /// <summary>
+/// Der einzige Weg, auf dem MediaTaqqer Dateien und Ordner verschiebt, anlegt oder entfernt. Jeder Pfad wird vorher gegen
+/// die Freigaben geprüft.
+/// <para>
 /// Verschiebt Dateien robust, auch wenn sich Quell- und Zielpfad nur in der Groß-/Kleinschreibung
 /// unterscheiden (z. B. 'show.mkv' -> 'Show.mkv'). Auf case-insensitiven Dateisystemen (NTFS, APFS)
 /// gelten beide Pfade als dieselbe Datei, ein direktes <see cref="File.Move(string, string)"/> kann dort fehlschlagen.
+/// </para>
 /// </summary>
-public static class FileMoveHelper
+public sealed class FileOperations(IFileAccessPolicy policy)
 {
     /// <summary>Endung der temporären Zwischendatei bei einer zweistufigen Umbenennung.</summary>
     public const string TempSuffix = ".tmp_rename";
@@ -24,8 +28,11 @@ public static class FileMoveHelper
     /// die dabei NEU entstanden sind (äußerstes zuerst) - bereits vorhandene Ordner werden nicht gemeldet.
     /// Damit kann ein Undo gezielt nur das wieder entfernen, was die Operation selbst angelegt hat.
     /// </summary>
-    public static void CreateDirectoryTracked(string path, ICollection<string> createdDirectories)
+    public void CreateDirectoryTracked(string path, ICollection<string> createdDirectories)
     {
+        if (Directory.Exists(path)) return;
+        policy.EnsureAllowed(path, FileAccessKind.Write);
+
         var missing = new Stack<string>();
         var current = Path.TrimEndingDirectorySeparator(path);
         while (!string.IsNullOrEmpty(current) && !Directory.Exists(current))
@@ -61,8 +68,11 @@ public static class FileMoveHelper
     /// temporären Zwischennamen; scheitert der zweite Schritt, wird der Originalname wiederhergestellt.
     /// </summary>
     /// <exception cref="IOException">Verschieben fehlgeschlagen (ggf. mit Hinweis auf den Ablageort der Datei).</exception>
-    public static void MoveFile(string source, string destination)
+    public void MoveFile(string source, string destination)
     {
+        policy.EnsureAllowed(source, FileAccessKind.Write);
+        policy.EnsureAllowed(destination, FileAccessKind.Write);
+
         if (!IsCaseOnlyChange(source, destination))
         {
             File.Move(source, destination);
@@ -91,5 +101,23 @@ public static class FileMoveHelper
 
             throw;
         }
+    }
+
+    /// <summary>Verschiebt einen ganzen Ordner innerhalb eines Dateisystems.</summary>
+    public void MoveDirectory(string source, string destination)
+    {
+        policy.EnsureAllowed(source, FileAccessKind.Write);
+        policy.EnsureAllowed(destination, FileAccessKind.Write);
+        Directory.Move(source, destination);
+    }
+
+    /// <summary>Entfernt den Ordner nur, wenn er leer ist. Liefert <c>false</c>, wenn er bleibt.</summary>
+    public bool DeleteDirectoryIfEmpty(string path)
+    {
+        if (!Directory.Exists(path) || policy.GetDenialReason(path, FileAccessKind.Write) != null) return false;
+        if (Directory.EnumerateFileSystemEntries(path).Any()) return false;
+
+        Directory.Delete(path, recursive: false);
+        return true;
     }
 }

@@ -38,7 +38,7 @@ public sealed class RealToolTests : IDisposable
     public RealToolTests()
     {
         _settings = new SettingsService(_temp.Combine("settings", "settings.json"));
-        _mkv = new MkvToolService(_settings, _runner);
+        _mkv = new MkvToolService(_settings, _runner, TestAccess.Everything);
     }
 
     public void Dispose() => _temp.Dispose();
@@ -144,7 +144,7 @@ public sealed class RealToolTests : IDisposable
     public async Task ComplianceAutoFix_MakesTheFileCompliant()
     {
         await CreateMkvAsync();
-        var compliance = new MkvComplianceService(_mkv, new FileService());
+        var compliance = new MkvComplianceService(_mkv, new FileService(TestAccess.Everything));
         var rules = CompliancePreset.CreateDefault().Rules;
         var folder = _temp.Combine("medien");
 
@@ -164,7 +164,7 @@ public sealed class RealToolTests : IDisposable
         var path = await CreateMkvAsync();
         var date = new DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc);
 
-        var result = await new MetadataService(_settings, _mkv, _runner).ApplyDatesAsync([ToMediaFile(path)], date);
+        var result = await new MetadataService(_settings, _mkv, _runner, TestAccess.Everything).ApplyDatesAsync([ToMediaFile(path)], date);
 
         Assert.Empty(result.Errors);
         Assert.Contains("2020-01-02T03:04:05Z", await RunAsync("mkvmerge", "-J", path));
@@ -178,7 +178,7 @@ public sealed class RealToolTests : IDisposable
         await File.WriteAllBytesAsync(path, CreateMp4());
         var date = new DateTime(2020, 1, 2, 3, 4, 5, DateTimeKind.Utc);
 
-        var result = await new MetadataService(_settings, _mkv, _runner).ApplyDatesAsync([ToMediaFile(path)], date);
+        var result = await new MetadataService(_settings, _mkv, _runner, TestAccess.Everything).ApplyDatesAsync([ToMediaFile(path)], date);
 
         Assert.Empty(result.Errors);
         Assert.Equal("2020:01:02 03:04:05", (await RunAsync("exiftool", "-s3", "-CreateDate", path)).Trim());
@@ -189,7 +189,7 @@ public sealed class RealToolTests : IDisposable
     public async Task Titles_AreWrittenAndClearedInMkv()
     {
         var path = await CreateMkvAsync();
-        var service = new MetadataService(_settings, _mkv, _runner);
+        var service = new MetadataService(_settings, _mkv, _runner, TestAccess.Everything);
 
         Assert.Equal(1, (await service.SetTitlesFromFileNameAsync([ToMediaFile(path)])).SuccessCount);
         Assert.Equal(Path.GetFileNameWithoutExtension(path), (await _mkv.GetFileInfoAsync(path)).Title);

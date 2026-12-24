@@ -5,7 +5,7 @@ namespace MediaTaqqer.Core.Tests;
 
 public class FileServiceTests
 {
-    private readonly FileService _service = new();
+    private readonly FileService _service = new(TestAccess.Everything);
 
     private static string[] Names(IEnumerable<string> paths) =>
         paths.Select(p => Path.GetFileName(p)).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray();

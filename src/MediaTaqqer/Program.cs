@@ -30,6 +30,10 @@ builder.Services.AddHttpClient(EpisodeScraperService.HttpClientName, client =>
         AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
     });
 builder.Services.AddSingleton<SettingsService>();
+builder.Services.AddSingleton<FileAccessPolicy>();
+builder.Services.AddSingleton<IFileAccessPolicy>(services => services.GetRequiredService<FileAccessPolicy>());
+builder.Services.AddSingleton<FileAccessConfigurator>();
+builder.Services.AddSingleton<FileOperations>();
 builder.Services.AddSingleton<FileService>();
 builder.Services.AddSingleton<EpisodeScraperService>();
 builder.Services.AddSingleton<RenameService>();
@@ -61,4 +65,7 @@ app.MapStaticAssets();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 
-app.Run();
+// Freigaben laden, bevor die erste Anfrage kommt
+await app.Services.GetRequiredService<FileAccessConfigurator>().InitializeAsync();
+
+await app.RunAsync();
