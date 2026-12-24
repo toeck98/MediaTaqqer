@@ -13,56 +13,7 @@
     Vorbereitung, Organisation und Qualitätsprüfung deiner Mediendateien für Jellyfin
 </MudText>
 
-<!-- Status-Leiste -->
-<MudGrid Class="mb-6">
-    <MudItem xs="12" sm="4">
-        <MudCard Elevation="2" Class="pa-2">
-            <MudCardContent Class="d-flex align-center">
-                <MudAvatar Color="@(_mkvToolNixOk ? Color.Success : Color.Error)" Class="mr-3">
-                    <MudIcon Icon="@(_mkvToolNixOk ? Icons.Material.Filled.Check : Icons.Material.Filled.Close)" />
-                </MudAvatar>
-                <div>
-                    <MudText Typo="Typo.subtitle2" Class="font-weight-bold">MKVToolNix</MudText>
-                    <MudText Typo="Typo.caption" Color="Color.Secondary">
-                        @(_mkvToolNixOk ? "Installiert & Bereit" : "Nicht gefunden (Prüfe Einstellungen)")
-                    </MudText>
-                </div>
-            </MudCardContent>
-        </MudCard>
-    </MudItem>
-
-    <MudItem xs="12" sm="4">
-        <MudCard Elevation="2" Class="pa-2">
-            <MudCardContent Class="d-flex align-center">
-                <MudAvatar Color="@(_exifToolOk ? Color.Success : Color.Warning)" Class="mr-3">
-                    <MudIcon Icon="@(_exifToolOk ? Icons.Material.Filled.Check : Icons.Material.Filled.WarningAmber)" />
-                </MudAvatar>
-                <div>
-                    <MudText Typo="Typo.subtitle2" Class="font-weight-bold">ExifTool</MudText>
-                    <MudText Typo="Typo.caption" Color="Color.Secondary">
-                        @(_exifToolOk ? "Verfügbar" : "Optional (für MP4-Metadaten)")
-                    </MudText>
-                </div>
-            </MudCardContent>
-        </MudCard>
-    </MudItem>
-
-    <MudItem xs="12" sm="4">
-        <MudCard Elevation="2" Class="pa-2">
-            <MudCardContent Class="d-flex align-center">
-                <MudAvatar Color="@(_tmdbOk ? Color.Success : Color.Default)" Class="mr-3">
-                    <MudIcon Icon="@(_tmdbOk ? Icons.Material.Filled.CloudDone : Icons.Material.Filled.CloudQueue)" />
-                </MudAvatar>
-                <div>
-                    <MudText Typo="Typo.subtitle2" Class="font-weight-bold">TMDb API</MudText>
-                    <MudText Typo="Typo.caption" Color="Color.Secondary">
-                        @(_tmdbOk ? "API-Key aktiv" : "Kein Key hinterlegt (Optional)")
-                    </MudText>
-                </div>
-            </MudCardContent>
-        </MudCard>
-    </MudItem>
-</MudGrid>
+<SystemCheckPanel />
 
 <!-- Schnellzugriff Kacheln -->
 <MudText Typo="Typo.h6" Class="mb-3 font-weight-bold">Schnellzugriff</MudText>
@@ -245,10 +196,6 @@
 </MudCard>
 
 @code {
-    private bool _mkvToolNixOk;
-    private bool _exifToolOk;
-    private bool _tmdbOk;
-
     private string _selectedFolder = string.Empty;
     private bool _scanRecursive = false;
     private bool _isScanning = false;
@@ -257,9 +204,6 @@
     protected override async Task OnInitializedAsync()
     {
         var settings = await SettingsService.GetSettingsAsync();
-        _mkvToolNixOk = SettingsService.IsMkvToolNixInstalled(settings.MkvToolNixPath);
-        _exifToolOk = SettingsService.IsExifToolInstalled(settings.ExifToolPath);
-        _tmdbOk = !string.IsNullOrWhiteSpace(settings.TmdbApiKey);
 
         if (settings.RecentFolders.FirstOrDefault(Policy.IsAccessibleFolder) is { } recentFolder)
         {

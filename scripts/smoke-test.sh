@@ -34,10 +34,20 @@ expect() {
 
 expect / "MediaTaqqer"
 expect /settings "MediaTaqqer"
+expect /health "Healthy"
 # Ohne diese Datei lädt die Seite zwar, reagiert aber auf keinen Klick
 expect /_framework/blazor.web.js "Blazor"
 expect /_content/MudBlazor/MudBlazor.min.js "mud"
 expect /_content/MudBlazor/MudBlazor.min.css ".mud-"
+
+health=starting
+for _ in $(seq 30); do
+  health="$(docker inspect --format '{{.State.Health.Status}}' "$container")"
+  [ "$health" = starting ] || break
+  sleep 1
+done
+[ "$health" = healthy ] || fail "HEALTHCHECK meldet '$health'"
+echo "ok  HEALTHCHECK"
 
 for tool in "mkvmerge --version" "mkvpropedit --version" "exiftool -ver"; do
   # shellcheck disable=SC2086 # Programm und Argument sollen getrennt werden

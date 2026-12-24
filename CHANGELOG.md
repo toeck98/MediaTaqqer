@@ -9,6 +9,8 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-24
+
 ### Wichtig beim Umstieg
 - **Freigaben**: MediaTaqqer greift nur noch auf Ordner zu, die in den Einstellungen freigegeben sind. Ohne Freigabe lassen sich keine Dateien öffnen. Zuletzt benutzte Ordner werden zum Übernehmen vorgeschlagen, im Docker-Image ist `/media` bereits freigegeben.
 
@@ -17,6 +19,9 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 - **Papierkorb**: Jede Freigabe hat einen eigenen Papierkorb. Er wird nach 30 Tagen geleert (einstellbar) und von Scans und Jellyfin übergangen.
 - **Speicherprüfung**: Reicht der Platz auf dem Ziellaufwerk nicht, beginnt das Packen gar nicht erst.
 - **Verlauf**: Umbenennen, Packen, GoPro, Spuränderungen und Auto-Fix stehen dauerhaft im Verlauf und lassen sich auch nach einem Neustart oder Absturz zurücknehmen. Vor dem Zurücknehmen fragt MediaTaqqer nach, vorhandene Dateien werden dabei nie überschrieben.
+- **Anmeldung**: Auf Wunsch schützt ein Passwort alle Seiten. Nach mehreren falschen Eingaben gibt es eine Wartezeit, ein neues Passwort beendet alle offenen Sitzungen.
+- **Systemprüfung**: Das Dashboard zeigt, ob MKVToolNix, ExifTool, Freigaben, Papierkorb, Speicherplatz und TMDb in Ordnung sind.
+- **`/health`**: Adresse für Überwachung und Docker, das Image meldet seinen Zustand selbst.
 - **Schreibgeschützte Freigaben**: Solche Ordner lassen sich ansehen und prüfen, aber nicht verändern.
 
 ### Geändert
@@ -25,6 +30,7 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 - **.NET 11**: App, Docker-Image und CI nutzen .NET 11. Paketversionen stehen zentral in `Directory.Packages.props`, Warnungen gelten als Fehler.
 
 ### Behoben
+- **MKVToolNix und ExifTool** wurden unter Linux und in Docker als „Nicht gefunden“ angezeigt, obwohl sie vorhanden waren.
 - **Seitenüberschriften** waren teilweise hinter der Kopfleiste verdeckt.
 - **Episodenliste exportieren** ließ die Seite abstürzen, wenn MediaTaqqer im Heimnetz über `http://` geöffnet war.
 

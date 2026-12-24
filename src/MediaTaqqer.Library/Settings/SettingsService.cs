@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using System.Text;
+using MediaTaqqer.Library.MediaTools;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Logging;
 
@@ -113,27 +114,17 @@ public class SettingsService
         await SaveSettingsAsync(settings);
     }
 
+    /// <summary>Sind mkvmerge und mkvpropedit auffindbar? Ohne Angabe gilt der gespeicherte Ordner.</summary>
     public bool IsMkvToolNixInstalled(string? customPath = null)
     {
-        var path = customPath ?? _cachedSettings?.MkvToolNixPath ?? @"C:\Program Files\MKVToolNix";
-        if (string.IsNullOrWhiteSpace(path)) return false;
-
-        var mkvmerge = Path.Combine(path, "mkvmerge.exe");
-        var mkvpropedit = Path.Combine(path, "mkvpropedit.exe");
-
-        return File.Exists(mkvmerge) || File.Exists(mkvpropedit);
+        var folder = customPath ?? _cachedSettings?.MkvToolNixPath;
+        return new[] { "mkvmerge", "mkvpropedit" }
+            .All(tool => ToolLocator.FindInFolder(folder, tool) != null || ToolLocator.IsOnPath(tool));
     }
 
-    public bool IsExifToolInstalled(string? customPath = null)
-    {
-        var path = customPath ?? _cachedSettings?.ExifToolPath ?? @"tools\exiftool.exe";
-        if (string.IsNullOrWhiteSpace(path)) return false;
-
-        if (File.Exists(path)) return true;
-
-        var localToolsPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, path);
-        return File.Exists(localToolsPath);
-    }
+    /// <summary>Ist ExifTool auffindbar? Ohne Angabe gilt der gespeicherte Pfad.</summary>
+    public bool IsExifToolInstalled(string? customPath = null) =>
+        ToolLocator.FindFile(customPath ?? _cachedSettings?.ExifToolPath) != null || ToolLocator.IsOnPath("exiftool");
 
     /// <summary>
     /// Lädt die Einstellungen von der Platte. Fehlt die Datei, werden Defaults angelegt.

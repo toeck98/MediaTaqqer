@@ -1,0 +1,57 @@
+@page "/login"
+@layout Layout.PlainLayout
+@attribute [AllowAnonymous]
+@attribute [ExcludeFromInteractiveRouting]
+@using MediaTaqqer.Services.Access
+@using Microsoft.AspNetCore.Authorization
+@inject AccessPassword Password
+@inject LoginGuard Guard
+@inject NavigationManager Navigation
+
+<PageTitle>Anmelden - MediaTaqqer</PageTitle>
+
+<main class="login">
+    <form method="post" class="login-card" @formname="login" @onsubmit="LoginAsync">
+        <AntiforgeryToken />
+        <h1>MediaTaqqer</h1>
+        <label for="password">Passwort</label>
+        <input id="password" name="CandidatePassword" type="password" autocomplete="current-password" maxlength="@AccessPassword.MaximumLength" required autofocus />
+        @if (_error != null)
+        {
+            <p class="login-error" role="alert">@_error</p>
+        }
+        <button type="submit">Anmelden</button>
+        <p class="login-hint">
+            Passwort vergessen? Lösche die Datei <code>@AccessPassword.FileName</code> im Datenordner und starte MediaTaqqer neu.
+        </p>
+    </form>
+</main>
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = null!;
+    [SupplyParameterFromQuery] private string? ReturnUrl { get; set; }
+    [SupplyParameterFromForm(FormName = "login")] private string? CandidatePassword { get; set; }
+
+    private string? _error;
+
+    protected override void OnInitialized()
+    {
+        if (!Password.IsSet || HttpContext.User.Identity?.IsAuthenticated == true) Navigation.NavigateTo(AccessSetup.GetSafeReturnUrl(ReturnUrl));
+    }
+
+    private async Task LoginAsync()
+    {
+        if (!Password.IsSet) return;
+
+        var source = HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unbekannt";
+        var result = await Guard.TryAsync(source, CandidatePassword, HttpContext.RequestAborted);
+        if (!result.Success)
+        {
+            _error = result.Message;
+            return;
+        }
+
+        await AccessSetup.SignInAsync(HttpContext, Password);
+        Navigation.NavigateTo(AccessSetup.GetSafeReturnUrl(ReturnUrl));
+    }
+}

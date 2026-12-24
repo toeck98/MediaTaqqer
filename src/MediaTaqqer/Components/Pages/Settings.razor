@@ -3,6 +3,7 @@
 @inject TMDbService TmdbService
 @inject ISnackbar Snackbar
 @inject IFileAccessPolicy Policy
+@inject SystemCheck SystemCheck
 
 <PageTitle>Einstellungen - MediaTaqqer</PageTitle>
 
@@ -57,7 +58,7 @@ else
                         <div>
                             <MudTextField @bind-Value="_settings.MkvToolNixPath"
                                           Label="MKVToolNix Installationsordner"
-                                          HelperText="Enthält mkvpropedit.exe und mkvmerge.exe"
+                                          HelperText="Enthält mkvpropedit und mkvmerge. In Docker und mit PATH-Eintrag nicht nötig."
                                           Variant="Variant.Outlined" />
                             
                             <MudChip T="string"
@@ -72,7 +73,7 @@ else
                         <div>
                             <MudTextField @bind-Value="_settings.ExifToolPath"
                                           Label="ExifTool Pfad"
-                                          HelperText="Pfad zur exiftool.exe (optional, für MP4-Metadaten)"
+                                          HelperText="Programmdatei (optional, für MP4-Metadaten). In Docker und mit PATH-Eintrag nicht nötig."
                                           Variant="Variant.Outlined" />
                             
                             <MudChip T="string"
@@ -185,6 +186,11 @@ else
         <!-- Papierkorb -->
         <MudItem xs="12" md="6">
             <RecycleBinCard Settings="_settings" />
+        </MudItem>
+
+        <!-- Anmeldung -->
+        <MudItem xs="12" md="6">
+            <PasswordCard />
         </MudItem>
 
         <!-- Verlauf & Reset -->
@@ -309,6 +315,7 @@ else
             {
                 await SettingsService.SaveSettingsAsync(_settings);
                 Snackbar.Add("Einstellungen erfolgreich gespeichert!", Severity.Success);
+                await SystemCheck.RunAsync();
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

@@ -28,23 +28,17 @@ public class MkvToolService
     public async Task<string> GetMkvMergePathAsync()
     {
         var settings = await _settingsService.GetSettingsAsync();
-        var folder = settings.MkvToolNixPath;
-        var path = Path.Combine(folder, "mkvmerge.exe");
-        if (File.Exists(path)) return path;
 
-        // Fallback: PATH-Umgebungsvariable
-        return "mkvmerge";
+        // Sonst sucht das Betriebssystem über die PATH-Variable
+        return ToolLocator.FindInFolder(settings.MkvToolNixPath, "mkvmerge") ?? "mkvmerge";
     }
 
     public async Task<string> GetMkvPropEditPathAsync()
     {
         var settings = await _settingsService.GetSettingsAsync();
-        var folder = settings.MkvToolNixPath;
-        var path = Path.Combine(folder, "mkvpropedit.exe");
-        if (File.Exists(path)) return path;
 
-        // Fallback: PATH-Umgebungsvariable
-        return "mkvpropedit";
+        // Sonst sucht das Betriebssystem über die PATH-Variable
+        return ToolLocator.FindInFolder(settings.MkvToolNixPath, "mkvpropedit") ?? "mkvpropedit";
     }
 
     public async Task<MkvFileInfo> GetFileInfoAsync(string filePath, CancellationToken ct = default)

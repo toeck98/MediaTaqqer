@@ -4,11 +4,13 @@ using MediaTaqqer.Core.FileSystem;
 using MediaTaqqer.Core.Naming;
 using MediaTaqqer.Library.Compliance;
 using MediaTaqqer.Library.Data;
+using MediaTaqqer.Library.Health;
 using MediaTaqqer.Library.History;
 using MediaTaqqer.Library.MediaTools;
 using MediaTaqqer.Library.Online;
 using MediaTaqqer.Library.Settings;
 using MediaTaqqer.Services;
+using MediaTaqqer.Services.Access;
 using MediaTaqqer.Services.Jobs;
 using MudBlazor.Services;
 
@@ -32,6 +34,7 @@ builder.Services.AddHttpClient(EpisodeScraperService.HttpClientName, client =>
     {
         AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate
     });
+builder.Services.AddAccessControl(AppDataPaths.GetBaseDirectory());
 builder.Services.AddSingleton<SettingsService>();
 builder.Services.AddSingleton<FileAccessPolicy>();
 builder.Services.AddSingleton<IFileAccessPolicy>(services => services.GetRequiredService<FileAccessPolicy>());
@@ -53,6 +56,7 @@ builder.Services.AddSingleton<TMDbService>();
 builder.Services.AddSingleton(services => new AppDatabase(
     Path.Combine(AppDataPaths.GetBaseDirectory(), AppDatabase.FileName), services.GetRequiredService<ILogger<AppDatabase>>()));
 builder.Services.AddSingleton<OperationHistory>();
+builder.Services.AddSingleton(services => ActivatorUtilities.CreateInstance<SystemCheck>(services, AppDataPaths.GetBaseDirectory()));
 builder.Services.AddScoped<UndoDialog>();
 builder.Services.AddSingleton<JobService>();
 builder.Services.AddHostedService(services => services.GetRequiredService<JobService>());
@@ -69,10 +73,13 @@ if (!app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
-
+app.UseAuthentication();
+app.UseAuthorization();
 app.UseAntiforgery();
 
-app.MapStaticAssets();
+// Programmdateien der Oberfläche ohne Nutzerdaten, die auch die Anmeldeseite braucht
+app.MapStaticAssets().AllowAnonymous();
+app.MapAccessEndpoints();
 app.MapRazorComponents<App>()
     .AddInteractiveServerRenderMode();
 

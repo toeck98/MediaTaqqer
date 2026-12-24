@@ -18,7 +18,9 @@ Die Anwendung ersetzt und modernisiert den ursprünglichen WinForms-Dateimanager
   - Jellyfin Movie Folder Packer (automatische Einzelordner pro Film).
   - Konsolidierung von Discs und Staffelordnern.
   - Metadaten- & Zeitstempel-Anpassungen (ExifTool / TagLibSharp).
-- **Quality of Life**: Live-Vorschau aller Änderungen, Drag & Drop Sortierung, vollständiges Undo/Redo und Dark Mode (MudBlazor).
+- **Quality of Life**: Live-Vorschau aller Änderungen, Drag & Drop Sortierung und Dark Mode (MudBlazor).
+- **Sicherheit**: Zugriff nur auf freigegebene Ordner, dauerhafter Verlauf mit Rückgängig, Papierkorb je Freigabe und optionales Passwort.
+- **Hintergrundaufträge**: Lange Vorgänge laufen weiter, auch wenn der Browser geschlossen wird.
 
 ---
 
@@ -60,7 +62,17 @@ docker run -d --name mediataqqer -p 8080:8080 \
   ghcr.io/toeck98/mediataqqer:latest
 ```
 
-MediaTaqqer hat noch keine Anmeldung. Bitte nur im Heimnetz betreiben und nicht ins Internet freigeben.
+Uhrzeiten im Verlauf folgen der Zeitzone des Containers, ohne Angabe ist das UTC. Für deutsche Zeit `-e TZ=Europe/Berlin` ergänzen.
+
+`GET /health` antwortet ohne Anmeldung mit `Healthy` oder `Unhealthy`. Das Image nutzt das bereits als `HEALTHCHECK`.
+
+### Anmeldung
+
+Ab Werk ist keine Anmeldung nötig. Unter *Einstellungen → Anmeldung* lässt sich ein Passwort festlegen, das dann für alle Seiten gilt.
+Auch damit gehört MediaTaqqer ins Heimnetz und nicht ins Internet: Über `http://` geht das Passwort unverschlüsselt durchs Netz.
+
+Passwort vergessen? Lösche `password.json` im Datenordner und starte MediaTaqqer neu. Der Datenordner ist im Container
+`/data/MediaTaqqer`, unter Windows `%APPDATA%\MediaTaqqer`, unter Linux `~/.config/MediaTaqqer`.
 
 ### Tests
 
