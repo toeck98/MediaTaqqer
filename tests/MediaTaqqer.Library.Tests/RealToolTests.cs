@@ -2,6 +2,8 @@ using System.Text;
 using MediaTaqqer.Core.FileSystem;
 using MediaTaqqer.Core.Media;
 using MediaTaqqer.Library.Compliance;
+using MediaTaqqer.Library.Data;
+using MediaTaqqer.Library.History;
 using MediaTaqqer.Library.MediaTools;
 using MediaTaqqer.Library.Settings;
 using Xunit;
@@ -197,5 +199,38 @@ public sealed class RealToolTests : IDisposable
         Assert.Equal(1, (await service.ClearTitlesAsync([ToMediaFile(path)])).SuccessCount);
         Assert.True(string.IsNullOrEmpty((await _mkv.GetFileInfoAsync(path)).Title));
         Assert.Equal(4, (await _mkv.GetFileInfoAsync(path)).Tracks.Count);
+    }
+
+    [RealToolFact]
+    public async Task TrackEdits_AreUndoneInTheRealFile()
+    {
+        var path = await CreateMkvAsync();
+        var original = await _mkv.GetFileInfoAsync(path);
+        var audio = original.GetAudioTracks().First();
+        await _mkv.ApplyBatchEditsAsync(path, [new TrackEdit { TrackId = audio.Id, TrackUid = audio.Uid, Property = "language", Value = "de-AT" }]);
+
+        using var database = new AppDatabase(_temp.Combine("daten", AppDatabase.FileName));
+        var history = new OperationHistory(database, TestAccess.Operations, _mkv);
+        history.Initialize();
+        using (var recording = history.Begin("Spuren"))
+        {
+            await _mkv.ApplyBatchEditsAsync(path,
+            [
+                new TrackEdit { TrackId = audio.Id, TrackUid = audio.Uid, Property = "language", Value = "fre" },
+                new TrackEdit { TrackId = audio.Id, TrackUid = audio.Uid, Property = "name", Value = "Größe" },
+                new TrackEdit { TrackId = audio.Id, TrackUid = audio.Uid, Property = "flag-default", Value = "0" },
+                new TrackEdit { TrackId = audio.Id, TrackUid = audio.Uid, Property = "flag-commentary", Value = "1" }
+            ], journal: recording);
+        }
+
+        var edited = (await _mkv.GetFileInfoAsync(path)).GetAudioTracks().First();
+        Assert.Equal(("fre", "Größe", false, true), (edited.Language, edited.Name, edited.IsDefault, edited.IsCommentary));
+
+        var result = await history.UndoAsync(history.LatestUndoable!.Id);
+
+        Assert.True(result.Success, result.Message);
+        var restored = (await _mkv.GetFileInfoAsync(path)).GetAudioTracks().First();
+        Assert.Equal(("ger", "de-AT", true, false), (restored.Language, restored.LanguageIetf, restored.IsDefault, restored.IsCommentary));
+        Assert.True(string.IsNullOrEmpty(restored.Name));
     }
 }

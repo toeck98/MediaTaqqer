@@ -3,6 +3,7 @@
   <!-- Einstellungen, Online-Quellen, externe Programme und Abläufe -->
   <ItemGroup>
     <PackageReference Include="HtmlAgilityPack" />
+    <PackageReference Include="Microsoft.Data.Sqlite" />
     <PackageReference Include="Microsoft.Extensions.Http" />
     <PackageReference Include="TagLibSharp" />
     <PackageReference Include="TMDbLib" />

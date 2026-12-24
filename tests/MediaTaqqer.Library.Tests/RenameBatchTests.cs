@@ -57,16 +57,20 @@ public class RenameBatchTests
         ], Profile);
         var before = Names(temp);
 
-        var result = await _service.ExecuteRenamesAsync(jobs);
+        using var fixture = new HistoryFixture();
+        RenameExecutionResult result;
+        using (var recording = fixture.History.Begin("Tausch"))
+        {
+            result = await _service.ExecuteRenamesAsync(jobs, journal: recording);
+        }
 
         Assert.Empty(result.Errors);
         Assert.Equal(2, result.SuccessCount);
         Assert.Equal(before, Names(temp));
         Assert.Equal("Show S01E02 T.mkv", File.ReadAllText(temp.Combine("Show S01E01 T.mkv")));
 
-        var undo = new UndoService(TestAccess.Operations);
-        undo.RecordOperation("Tausch", result.SuccessfulRenames);
-        Assert.True((await undo.UndoAsync()).Success);
+        Assert.Equal(2, fixture.History.LatestUndoable!.FileCount);
+        Assert.True((await fixture.UndoLatestAsync()).Success);
         Assert.Equal("Show S01E01 T.mkv", File.ReadAllText(temp.Combine("Show S01E01 T.mkv")));
     }
 

@@ -13,6 +13,7 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 - **Freigaben**: MediaTaqqer greift nur noch auf Ordner zu, die in den Einstellungen freigegeben sind. Ohne Freigabe lassen sich keine Dateien öffnen. Zuletzt benutzte Ordner werden zum Übernehmen vorgeschlagen, im Docker-Image ist `/media` bereits freigegeben.
 
 ### Hinzugefügt
+- **Verlauf**: Umbenennen, Packen, GoPro, Spuränderungen und Auto-Fix stehen dauerhaft im Verlauf und lassen sich auch nach einem Neustart oder Absturz zurücknehmen. Vor dem Zurücknehmen fragt MediaTaqqer nach, vorhandene Dateien werden dabei nie überschrieben.
 - **Schreibgeschützte Freigaben**: Solche Ordner lassen sich ansehen und prüfen, aber nicht verändern.
 
 ### Geändert
@@ -20,6 +21,7 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 - **.NET 11**: App, Docker-Image und CI nutzen .NET 11. Paketversionen stehen zentral in `Directory.Packages.props`, Warnungen gelten als Fehler.
 
 ### Behoben
+- **Seitenüberschriften** waren teilweise hinter der Kopfleiste verdeckt.
 - **Episodenliste exportieren** ließ die Seite abstürzen, wenn MediaTaqqer im Heimnetz über `http://` geöffnet war.
 
 ## [1.4.0] - 2026-12-24

@@ -1,5 +1,6 @@
 @page "/mkv-compliance"
 @inject MkvComplianceService ComplianceService
+@inject OperationHistory History
 @inject SettingsService SettingsService
 @inject IFileAccessPolicy Policy
 @inject ISnackbar Snackbar
@@ -478,7 +479,12 @@ else if (_scanResult != null)
 
         try
         {
-            var fixResult = await ComplianceService.AutoFixAsync(_scanResult.Results, progress, cts.Token);
+            BatchResult fixResult;
+            using (var recording = History.Begin($"Auto-Fix: {_selectedPreset?.Name ?? "eigene Regeln"}"))
+            {
+                fixResult = await ComplianceService.AutoFixAsync(_scanResult.Results, progress, cts.Token, recording);
+            }
+
             if (fixResult.HasErrors)
             {
                 Snackbar.Add($"{fixResult.SuccessCount} MKV-Dateien korrigiert, {fixResult.Errors.Count} fehlgeschlagen: {fixResult.FormatErrorSummary()}", Severity.Warning);
@@ -490,7 +496,7 @@ else if (_scanResult != null)
 
             if (fixResult.WasCancelled)
             {
-                Snackbar.Add("Auto-Fix abgebrochen. Bereits korrigierte Dateien bleiben geändert.", Severity.Warning);
+                Snackbar.Add("Auto-Fix abgebrochen. Bereits korrigierte Dateien lassen sich im Verlauf zurücknehmen.", Severity.Warning);
                 return;
             }
 

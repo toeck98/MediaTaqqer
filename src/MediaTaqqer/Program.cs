@@ -3,10 +3,12 @@ using MediaTaqqer.Components;
 using MediaTaqqer.Core.FileSystem;
 using MediaTaqqer.Core.Naming;
 using MediaTaqqer.Library.Compliance;
+using MediaTaqqer.Library.Data;
 using MediaTaqqer.Library.History;
 using MediaTaqqer.Library.MediaTools;
 using MediaTaqqer.Library.Online;
 using MediaTaqqer.Library.Settings;
+using MediaTaqqer.Services;
 using MudBlazor.Services;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -44,7 +46,10 @@ builder.Services.AddSingleton<MetadataService>();
 builder.Services.AddSingleton<FolderPackerService>();
 builder.Services.AddSingleton<GoProRenameService>();
 builder.Services.AddSingleton<TMDbService>();
-builder.Services.AddScoped<UndoService>();
+builder.Services.AddSingleton(services => new AppDatabase(
+    Path.Combine(AppDataPaths.GetBaseDirectory(), AppDatabase.FileName), services.GetRequiredService<ILogger<AppDatabase>>()));
+builder.Services.AddSingleton<OperationHistory>();
+builder.Services.AddScoped<UndoDialog>();
 
 var app = builder.Build();
 
@@ -67,5 +72,8 @@ app.MapRazorComponents<App>()
 
 // Freigaben laden, bevor die erste Anfrage kommt
 await app.Services.GetRequiredService<FileAccessConfigurator>().InitializeAsync();
+
+// Ohne Verlauf keine Änderungen: Lässt sich die Datenbank nicht öffnen, startet MediaTaqqer nicht
+app.Services.GetRequiredService<OperationHistory>().Initialize();
 
 await app.RunAsync();

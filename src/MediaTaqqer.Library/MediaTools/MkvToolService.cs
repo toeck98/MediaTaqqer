@@ -120,6 +120,9 @@ public class MkvToolService
                     if (props.TryGetProperty("language", out var langProp))
                         track.Language = langProp.GetString() ?? "und";
 
+                    if (props.TryGetProperty("language_ietf", out var ietfProp))
+                        track.LanguageIetf = ietfProp.GetString();
+
                     if (props.TryGetProperty("track_name", out var nameProp))
                         track.Name = nameProp.GetString();
 
@@ -157,12 +160,76 @@ public class MkvToolService
         return info;
     }
 
-    public async Task ApplyBatchEditsAsync(string filePath, IEnumerable<TrackEdit> edits, CancellationToken ct = default)
+    /// <param name="journal">Erhält die bisherigen Werte, damit sich die Änderung zurücknehmen lässt.</param>
+    public async Task ApplyBatchEditsAsync(
+        string filePath,
+        IEnumerable<TrackEdit> edits,
+        CancellationToken ct = default,
+        IChangeJournal? journal = null)
     {
         var editList = edits.ToList();
         if (!editList.Any()) return;
         _policy.EnsureAllowed(filePath, FileAccessKind.Write);
 
+        if (journal == null)
+        {
+            await RunPropEditAsync(filePath, editList, ct);
+            return;
+        }
+
+        var (oldEdits, newEdits) = GetEffectiveEdits(await GetFileInfoAsync(filePath, ct), editList);
+        if (newEdits.Count == 0) return;
+
+        var changeId = journal.Begin(new FileChange(
+            ChangeKind.MkvTracks, filePath, filePath, JsonSerializer.Serialize(oldEdits), JsonSerializer.Serialize(newEdits)));
+        try
+        {
+            await RunPropEditAsync(filePath, newEdits, ct);
+        }
+        catch
+        {
+            journal.Discard(changeId);
+            throw;
+        }
+
+        journal.Complete(changeId);
+    }
+
+    /// <summary>Lässt Änderungen weg, die nichts ändern, und stellt den übrigen die bisherigen Werte gegenüber.</summary>
+    internal static (List<TrackEdit> OldEdits, List<TrackEdit> NewEdits) GetEffectiveEdits(MkvFileInfo info, IEnumerable<TrackEdit> edits)
+    {
+        var oldEdits = new List<TrackEdit>();
+        var newEdits = new List<TrackEdit>();
+        foreach (var edit in edits)
+        {
+            var track = info.Tracks.Find(t => edit.TrackUid.HasValue ? t.Uid == edit.TrackUid : t.Id == edit.TrackId)
+                        ?? throw new InvalidOperationException($"Spur {edit.TrackId} gibt es in der Datei nicht mehr. Bitte neu einlesen.");
+            if (edit.Property == "language" && edit.Value == track.Language) continue;
+
+            var oldValue = GetCurrentValue(track, edit.Property);
+            if (oldValue == edit.Value) continue;
+
+            oldEdits.Add(new TrackEdit { TrackId = edit.TrackId, TrackUid = edit.TrackUid, Property = edit.Property, Value = oldValue });
+            newEdits.Add(edit);
+        }
+
+        return (oldEdits, newEdits);
+    }
+
+    private static string? GetCurrentValue(MkvTrack track, string property) => property switch
+    {
+        // Die genauere Angabe (z. B. de-AT) setzt beim Zurückschreiben auch die einfache
+        "language" => track.LanguageIetf ?? track.Language,
+        "name" => string.IsNullOrEmpty(track.Name) ? null : track.Name,
+        "flag-default" => track.IsDefault ? "1" : "0",
+        "flag-forced" => track.IsForced ? "1" : "0",
+        "flag-hearing-impaired" => track.IsHearingImpaired ? "1" : "0",
+        "flag-commentary" => track.IsCommentary ? "1" : "0",
+        _ => throw new ArgumentOutOfRangeException(nameof(property), property, "Unbekannte Spureigenschaft.")
+    };
+
+    private async Task RunPropEditAsync(string filePath, List<TrackEdit> editList, CancellationToken ct)
+    {
         var mkvpropeditPath = await GetMkvPropEditPathAsync();
         var arguments = BuildPropEditArguments(filePath, editList);
 
@@ -203,8 +270,8 @@ public class MkvToolService
 
             foreach (var edit in group)
             {
-                args.Add("--set");
-                args.Add($"{edit.Property}={edit.Value}");
+                args.Add(edit.Value == null ? "--delete" : "--set");
+                args.Add(edit.Value == null ? edit.Property : $"{edit.Property}={edit.Value}");
             }
         }
 

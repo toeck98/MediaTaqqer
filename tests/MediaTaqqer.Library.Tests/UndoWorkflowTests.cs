@@ -8,15 +8,17 @@ using Xunit;
 namespace MediaTaqqer.Library.Tests;
 
 /// <summary>
-/// Undo/Redo nach FolderPacker, GoPro-Rename und Serien-Umbenennung inkl. Aufräumen leerer Verzeichnisse.
+/// Rückgängig nach FolderPacker, GoPro-Rename und Serien-Umbenennung inkl. Aufräumen leerer Verzeichnisse.
 /// Verglichen werden komplette Verzeichnisbäume (Dateien UND Ordner) vor der Operation und nach dem Undo.
 /// </summary>
-public class UndoWorkflowTests
+public sealed class UndoWorkflowTests : IDisposable
 {
     private readonly FolderPackerService _packer = new(TestAccess.Operations, TestAccess.Everything);
     private readonly RenameService _renamer = new(TestAccess.Operations);
     private readonly GoProRenameService _goPro = new(TestAccess.Operations, TestAccess.Everything);
-    private readonly UndoService _undo = new(TestAccess.Operations);
+    private readonly HistoryFixture _fixture = new();
+
+    public void Dispose() => _fixture.Dispose();
 
     /// <summary>Alle Dateien und Ordner relativ zum Temp-Verzeichnis, Ordner mit '/' am Ende, sortiert.</summary>
     private static string[] Tree(TempDirectory temp) =>
@@ -39,9 +41,8 @@ public class UndoWorkflowTests
     private async Task<PackerExecutionResult> PackSeasonAsync(TempDirectory temp)
     {
         var plan = _packer.PlanConsolidation([temp.Combine("ep1"), temp.Combine("ep2")], temp.Combine("Staffel"));
-        var result = await _packer.ExecutePackingAsync(plan, deleteEmptySourceFolders: true);
-        _undo.RecordOperation("Staffelordner packen", result.MovedFiles, result.CreatedDirectories);
-        return result;
+        using var recording = _fixture.History.Begin("Staffelordner packen");
+        return await _packer.ExecutePackingAsync(plan, deleteEmptySourceFolders: true, journal: recording);
     }
 
     // ---------- FolderPacker ----------
@@ -63,31 +64,14 @@ public class UndoWorkflowTests
         // Nur 'trash' wurde angelegt - der Zielordner 'Staffel' existierte schon
         Assert.Equal(new[] { temp.Combine("Staffel", "trash") }, packed.CreatedDirectories.ToArray());
 
-        var undo = await _undo.UndoAsync();
+        var undo = await _fixture.UndoLatestAsync();
 
         Assert.True(undo.Success, undo.Message);
         Assert.Equal(4, undo.RestoredCount);
-        Assert.Equal(new[] { temp.Combine("Staffel", "trash") }, undo.RemovedDirectories.ToArray());
-        Assert.Contains("leere", undo.Message);
         // Exakt der Zustand vor dem Packen: gleiche Dateien, gleiche Ordner (Staffel bleibt, trash weg, ep1/ep2 zurück)
         Assert.Equal(before, Tree(temp));
         Assert.Equal("video-1", File.ReadAllText(temp.Combine("ep1", "Show.S01E01.mkv")));
         Assert.Equal("untertitel-1", File.ReadAllText(temp.Combine("ep1", "Show.S01E01.ger.srt")));
-    }
-
-    [Fact]
-    public async Task Undo_WithCleanupDisabled_KeepsEmptyCreatedDirectories()
-    {
-        using var temp = new TempDirectory();
-        CreateSeasonScenario(temp);
-        await PackSeasonAsync(temp);
-
-        var undo = await _undo.UndoAsync(cleanupEmptyDirectories: false);
-
-        Assert.True(undo.Success, undo.Message);
-        Assert.Empty(undo.RemovedDirectories);
-        Assert.True(Directory.Exists(temp.Combine("Staffel", "trash")));
-        Assert.Empty(Directory.GetFileSystemEntries(temp.Combine("Staffel", "trash")));
     }
 
     [Fact]
@@ -99,10 +83,9 @@ public class UndoWorkflowTests
         // Nach dem Packen legt der Benutzer eigene Dateien in 'trash' ab
         temp.CreateFile("Staffel/trash/eigene-datei.txt", "wichtig");
 
-        var undo = await _undo.UndoAsync();
+        var undo = await _fixture.UndoLatestAsync();
 
         Assert.True(undo.Success, undo.Message);
-        Assert.Empty(undo.RemovedDirectories);
         Assert.Equal("wichtig", File.ReadAllText(temp.Combine("Staffel", "trash", "eigene-datei.txt")));
     }
 
@@ -113,33 +96,11 @@ public class UndoWorkflowTests
         CreateSeasonScenario(temp);
         await PackSeasonAsync(temp);
 
-        await _undo.UndoAsync();
+        await _fixture.UndoLatestAsync();
 
         // 'Staffel' war vor dem Packen schon da (vom Benutzer gewählt) und ist nach dem Undo leer - bleibt aber erhalten
         Assert.True(Directory.Exists(temp.Combine("Staffel")));
         Assert.Empty(Directory.GetFileSystemEntries(temp.Combine("Staffel")));
-    }
-
-    [Fact]
-    public async Task RedoAfterUndo_PacksAgain_ThenUndoRestoresOnceMore()
-    {
-        using var temp = new TempDirectory();
-        var before = CreateSeasonScenario(temp);
-        await PackSeasonAsync(temp);
-        var afterPacking = Tree(temp);
-
-        await _undo.UndoAsync();
-        var redo = await _undo.RedoAsync();
-
-        Assert.True(redo.Success, redo.Message);
-        // Wieder gepackt; die vom Undo neu angelegten (jetzt leeren) Quellordner werden aufgeräumt
-        Assert.Equal(afterPacking, Tree(temp));
-        Assert.False(Directory.Exists(temp.Combine("ep1")));
-
-        var secondUndo = await _undo.UndoAsync();
-
-        Assert.True(secondUndo.Success, secondUndo.Message);
-        Assert.Equal(before, Tree(temp));
     }
 
     [Fact]
@@ -154,13 +115,16 @@ public class UndoWorkflowTests
 
         var files = (await new FileService(TestAccess.Everything).ScanDirectoryAsync(root)).Files;
         var plan = _packer.PlanMoviePacking(root, files);
-        var packed = await _packer.ExecutePackingAsync(plan, deleteEmptySourceFolders: false);
-        _undo.RecordOperation("Filme in Einzelordner packen", packed.MovedFiles, packed.CreatedDirectories);
+        PackerExecutionResult packed;
+        using (var recording = _fixture.History.Begin("Filme in Einzelordner packen"))
+        {
+            packed = await _packer.ExecutePackingAsync(plan, deleteEmptySourceFolders: false, journal: recording);
+        }
 
         Assert.True(File.Exists(temp.Combine("Filme", "Inception (2010)", "Inception (2010).mkv")));
         Assert.Equal(new[] { temp.Combine("Filme", "Inception (2010)") }, packed.CreatedDirectories.ToArray());
 
-        var undo = await _undo.UndoAsync();
+        var undo = await _fixture.UndoLatestAsync();
 
         Assert.True(undo.Success, undo.Message);
         Assert.Equal(before, Tree(temp));
@@ -174,14 +138,17 @@ public class UndoWorkflowTests
         var plan = _packer.PlanConsolidation([temp.Combine("ep1"), temp.Combine("ep2")], temp.Combine("Staffel"));
         using var cts = new CancellationTokenSource();
 
-        var result = await _packer.ExecutePackingAsync(
-            plan, deleteEmptySourceFolders: false, new SyncProgress(() => cts.Cancel()), cts.Token);
-        _undo.RecordOperation("Staffelordner packen", result.MovedFiles, result.CreatedDirectories);
+        PackerExecutionResult result;
+        using (var recording = _fixture.History.Begin("Staffelordner packen"))
+        {
+            result = await _packer.ExecutePackingAsync(
+                plan, deleteEmptySourceFolders: false, new SyncProgress(() => cts.Cancel()), cts.Token, recording);
+        }
 
         Assert.True(result.WasCancelled);
         Assert.Single(result.MovedFiles);
 
-        var undo = await _undo.UndoAsync();
+        var undo = await _fixture.UndoLatestAsync();
 
         Assert.True(undo.Success, undo.Message);
         Assert.Equal(before, Tree(temp));
@@ -204,34 +171,21 @@ public class UndoWorkflowTests
         var before = Tree(temp);
 
         var plan = _goPro.PlanGoProRename(temp.Path, "Dive");
-        var renamed = await _goPro.ExecuteGoProRenameAsync(plan);
-        _undo.RecordOperation("GoPro-Umbenennung", renamed.RenamedFiles);
+        GoProRenameResult renamed;
+        using (var recording = _fixture.History.Begin("GoPro-Umbenennung"))
+        {
+            renamed = await _goPro.ExecuteGoProRenameAsync(plan, journal: recording);
+        }
 
         Assert.Equal(3, renamed.RenamedFiles.Count);
         Assert.Equal(new[] { "Dive #1.mp4", "Dive #2.mp4", "Dive #3.mp4" }, Tree(temp));
 
-        var undo = await _undo.UndoAsync();
+        var undo = await _fixture.UndoLatestAsync();
 
         Assert.True(undo.Success, undo.Message);
         Assert.Equal(3, undo.RestoredCount);
         Assert.Equal(before, Tree(temp));
         Assert.Equal("kapitel-2", File.ReadAllText(temp.Combine("GX020001.MP4")));
-    }
-
-    [Fact]
-    public async Task RedoAfterGoProUndo_RenamesAgain()
-    {
-        using var temp = new TempDirectory();
-        temp.CreateFile("GX010001.MP4");
-        var plan = _goPro.PlanGoProRename(temp.Path, "Dive");
-        var renamed = await _goPro.ExecuteGoProRenameAsync(plan);
-        _undo.RecordOperation("GoPro-Umbenennung", renamed.RenamedFiles);
-
-        await _undo.UndoAsync();
-        var redo = await _undo.RedoAsync();
-
-        Assert.True(redo.Success, redo.Message);
-        Assert.Equal(new[] { "Dive #1.mp4" }, Tree(temp));
     }
 
     [Fact]
@@ -273,9 +227,9 @@ public class UndoWorkflowTests
         };
         var profile = new SeriesProfile { SeriesName = "Show", SeasonNumber = 1, CreateSeasonFolders = true };
 
-        var result = await _renamer.ExecuteRenamesAsync(_renamer.GeneratePreview(EpisodeMatcher.AssignInOrder(files, episodes), profile));
-        _undo.RecordOperation("Umbenennung", result.SuccessfulRenames, result.CreatedDirectories);
-        return result;
+        using var recording = _fixture.History.Begin("Umbenennung");
+        return await _renamer.ExecuteRenamesAsync(
+            _renamer.GeneratePreview(EpisodeMatcher.AssignInOrder(files, episodes), profile), journal: recording);
     }
 
     [Fact]
@@ -291,7 +245,7 @@ public class UndoWorkflowTests
         Assert.Equal(new[] { temp.Combine("Season 01") }, result.CreatedDirectories.ToArray());
         Assert.True(File.Exists(temp.Combine("Season 01", "Show S01E01 Eins.mkv")));
 
-        var undo = await _undo.UndoAsync();
+        var undo = await _fixture.UndoLatestAsync();
 
         Assert.True(undo.Success, undo.Message);
         Assert.Equal(before, Tree(temp));
@@ -310,10 +264,9 @@ public class UndoWorkflowTests
 
         Assert.Empty(result.CreatedDirectories);
 
-        var undo = await _undo.UndoAsync();
+        var undo = await _fixture.UndoLatestAsync();
 
         Assert.True(undo.Success, undo.Message);
-        Assert.Empty(undo.RemovedDirectories);
         Assert.Equal(before, Tree(temp));
     }
 
@@ -342,22 +295,5 @@ public class UndoWorkflowTests
         TestAccess.Operations.CreateDirectoryTracked(temp.Combine("vorhanden"), created);
 
         Assert.Empty(created);
-    }
-
-    // ---------- UndoService allgemein ----------
-
-    [Fact]
-    public async Task Undo_RecordedWithoutCreatedDirectories_DoesNotDeleteAnyDirectory()
-    {
-        using var temp = new TempDirectory();
-        temp.CreateFile("neu/datei.mkv", "x");
-        _undo.RecordOperation("Ohne Ordnerliste", [(temp.Combine("alt.mkv"), temp.Combine("neu", "datei.mkv"))]);
-
-        var undo = await _undo.UndoAsync();
-
-        Assert.True(undo.Success, undo.Message);
-        Assert.Empty(undo.RemovedDirectories);
-        Assert.True(Directory.Exists(temp.Combine("neu")));
-        Assert.True(File.Exists(temp.Combine("alt.mkv")));
     }
 }

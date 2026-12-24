@@ -1,9 +1,9 @@
 @inherits LayoutComponentBase
 @implements IDisposable
 @inject SettingsService SettingsService
-@inject UndoService UndoService
+@inject OperationHistory History
+@inject UndoDialog UndoDialog
 @inject IFileAccessPolicy Policy
-@inject ISnackbar Snackbar
 
 <MudThemeProvider Theme="_theme" @bind-IsDarkMode="_isDarkMode" />
 <MudPopoverProvider />
@@ -19,10 +19,13 @@
         
         <MudSpacer />
 
-        @if (UndoService.CanUndo)
+        @if (History.LatestUndoable is { } latest)
         {
-            <MudTooltip Text="@($"Rückgängig: {UndoService.NextUndoDescription}")">
-                <MudIconButton Icon="@Icons.Material.Filled.Undo" Color="Color.Inherit" OnClick="UndoAsync" />
+            <MudTooltip Text="@($"Rückgängig: {latest.DisplayText}")">
+                <MudIconButton Icon="@Icons.Material.Filled.Undo"
+                               Color="Color.Inherit"
+                               aria-label="Letzten Vorgang zurücknehmen"
+                               OnClick="@(() => UndoDialog.ConfirmAndUndoAsync(latest))" />
             </MudTooltip>
         }
 
@@ -40,8 +43,8 @@
         <NavMenu />
     </MudDrawer>
 
-    <MudMainContent Class="pa-4">
-        <MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="mt-2 mb-6">
+    <MudMainContent Class="px-4 pb-4">
+        <MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="mt-6 mb-6">
             @if (Policy.Roots.Count == 0)
             {
                 <MudAlert Severity="Severity.Warning" Class="mb-4">
@@ -90,7 +93,7 @@
 
     protected override async Task OnInitializedAsync()
     {
-        UndoService.OnHistoryChanged += Refresh;
+        History.OnChanged += Refresh;
         SettingsService.OnSettingsChanged += Refresh;
         var settings = await SettingsService.GetSettingsAsync();
         _isDarkMode = settings.IsDarkMode;
@@ -103,21 +106,8 @@
 
     public void Dispose()
     {
-        UndoService.OnHistoryChanged -= Refresh;
+        History.OnChanged -= Refresh;
         SettingsService.OnSettingsChanged -= Refresh;
-    }
-
-    private async Task UndoAsync()
-    {
-        var res = await UndoService.UndoAsync();
-        if (res.Success)
-        {
-            Snackbar.Add(res.Message, Severity.Success);
-        }
-        else
-        {
-            Snackbar.Add(res.Message, Severity.Error);
-        }
     }
 
     private void ToggleDrawer()

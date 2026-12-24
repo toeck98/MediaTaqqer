@@ -193,7 +193,8 @@ public class FolderPackerService
         IEnumerable<PackerPlanItem> planItems,
         bool deleteEmptySourceFolders = true,
         IProgress<int>? progress = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        IChangeJournal? journal = null)
     {
         return await Task.Run(() =>
         {
@@ -226,14 +227,14 @@ public class FolderPackerService
                         if (!string.IsNullOrEmpty(targetDir) && !Directory.Exists(targetDir))
                         {
                             // Neu angelegte Ordner (z. B. trash, Film-Unterordner) merken: Undo räumt genau diese wieder auf
-                            _fileOperations.CreateDirectoryTracked(targetDir, result.CreatedDirectories);
+                            _fileOperations.CreateDirectoryTracked(targetDir, result.CreatedDirectories, journal);
                         }
 
                         if (!item.SourcePath.Equals(item.DestinationPath, StringComparison.OrdinalIgnoreCase))
                         {
                             // Falls Zieldatei schon existiert, nicht überschreiben sondern umbenennen
                             var finalDest = GetUniqueFilePath(item.DestinationPath);
-                            _fileOperations.MoveFile(item.SourcePath, finalDest);
+                            _fileOperations.MoveFile(item.SourcePath, finalDest, journal);
                             result.MovedFiles.Add((item.SourcePath, finalDest));
                         }
 
@@ -255,7 +256,7 @@ public class FolderPackerService
             {
                 foreach (var folder in affectedSourceFolders)
                 {
-                    TryDeleteEmptyDirectories(folder);
+                    TryDeleteEmptyDirectories(folder, journal);
                 }
             }
 
@@ -263,7 +264,7 @@ public class FolderPackerService
         }, CancellationToken.None); // Abbruch wird in der Schleife ausgewertet (Teilergebnis statt Exception)
     }
 
-    private void TryDeleteEmptyDirectories(string path)
+    private void TryDeleteEmptyDirectories(string path, IChangeJournal? journal)
     {
         try
         {
@@ -272,10 +273,10 @@ public class FolderPackerService
 
             foreach (var directory in Directory.GetDirectories(path))
             {
-                TryDeleteEmptyDirectories(directory);
+                TryDeleteEmptyDirectories(directory, journal);
             }
 
-            _fileOperations.DeleteDirectoryIfEmpty(path);
+            _fileOperations.DeleteDirectoryIfEmpty(path, journal);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

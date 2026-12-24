@@ -133,11 +133,13 @@ public class CaseRenameTests
         using var temp = new TempDirectory();
         var video = temp.CreateFile("show s01e01 pilot.mkv");
         var jobs = _service.GeneratePreview(EpisodeMatcher.AssignInOrder([ToMediaFile(video)], PilotEpisode()), ShowProfile());
-        var result = await _service.ExecuteRenamesAsync(jobs);
+        using var fixture = new HistoryFixture();
+        using (var recording = fixture.History.Begin("Schreibweise"))
+        {
+            await _service.ExecuteRenamesAsync(jobs, journal: recording);
+        }
 
-        var undo = new UndoService(TestAccess.Operations);
-        undo.RecordOperation("Case-Rename", result.SuccessfulRenames);
-        var undoResult = await undo.UndoAsync();
+        var undoResult = await fixture.UndoLatestAsync();
 
         Assert.True(undoResult.Success, undoResult.Message);
         Assert.Equal(new[] { "show s01e01 pilot.mkv" }, FileNamesIn(temp.Path));

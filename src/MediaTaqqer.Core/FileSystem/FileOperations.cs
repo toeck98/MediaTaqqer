@@ -28,7 +28,7 @@ public sealed class FileOperations(IFileAccessPolicy policy)
     /// die dabei NEU entstanden sind (äußerstes zuerst) - bereits vorhandene Ordner werden nicht gemeldet.
     /// Damit kann ein Undo gezielt nur das wieder entfernen, was die Operation selbst angelegt hat.
     /// </summary>
-    public void CreateDirectoryTracked(string path, ICollection<string> createdDirectories)
+    public void CreateDirectoryTracked(string path, ICollection<string> createdDirectories, IChangeJournal? journal = null)
     {
         if (Directory.Exists(path)) return;
         policy.EnsureAllowed(path, FileAccessKind.Write);
@@ -41,11 +41,10 @@ public sealed class FileOperations(IFileAccessPolicy policy)
             current = Path.GetDirectoryName(current);
         }
 
-        Directory.CreateDirectory(path);
-
         // Stack liefert LIFO: zuletzt hinzugefügt (= äußerstes fehlendes Verzeichnis) zuerst
         foreach (var directory in missing)
         {
+            Run(new FileChange(ChangeKind.CreateDirectory, directory, directory), journal, () => Directory.CreateDirectory(directory));
             createdDirectories.Add(directory);
         }
     }
@@ -67,12 +66,17 @@ public sealed class FileOperations(IFileAccessPolicy policy)
     /// Bei einer reinen Groß-/Kleinschreibungs-Änderung erfolgt die Umbenennung zweistufig über einen
     /// temporären Zwischennamen; scheitert der zweite Schritt, wird der Originalname wiederhergestellt.
     /// </summary>
+    /// <returns>Nummer der Änderung im Journal, 0 ohne Journal.</returns>
     /// <exception cref="IOException">Verschieben fehlgeschlagen (ggf. mit Hinweis auf den Ablageort der Datei).</exception>
-    public void MoveFile(string source, string destination)
+    public long MoveFile(string source, string destination, IChangeJournal? journal = null)
     {
         policy.EnsureAllowed(source, FileAccessKind.Write);
         policy.EnsureAllowed(destination, FileAccessKind.Write);
+        return Run(new FileChange(ChangeKind.MoveFile, source, destination), journal, () => MoveFileCore(source, destination));
+    }
 
+    private static void MoveFileCore(string source, string destination)
+    {
         if (!IsCaseOnlyChange(source, destination))
         {
             File.Move(source, destination);
@@ -104,20 +108,44 @@ public sealed class FileOperations(IFileAccessPolicy policy)
     }
 
     /// <summary>Verschiebt einen ganzen Ordner innerhalb eines Dateisystems.</summary>
-    public void MoveDirectory(string source, string destination)
+    public void MoveDirectory(string source, string destination, IChangeJournal? journal = null)
     {
         policy.EnsureAllowed(source, FileAccessKind.Write);
         policy.EnsureAllowed(destination, FileAccessKind.Write);
-        Directory.Move(source, destination);
+        Run(new FileChange(ChangeKind.MoveDirectory, source, destination), journal, () => Directory.Move(source, destination));
     }
 
     /// <summary>Entfernt den Ordner nur, wenn er leer ist. Liefert <c>false</c>, wenn er bleibt.</summary>
-    public bool DeleteDirectoryIfEmpty(string path)
+    public bool DeleteDirectoryIfEmpty(string path, IChangeJournal? journal = null)
     {
         if (!Directory.Exists(path) || policy.GetDenialReason(path, FileAccessKind.Write) != null) return false;
         if (Directory.EnumerateFileSystemEntries(path).Any()) return false;
 
-        Directory.Delete(path, recursive: false);
+        Run(new FileChange(ChangeKind.DeleteDirectory, path, path), journal, () => Directory.Delete(path, recursive: false));
         return true;
+    }
+
+    /// <summary>Erst ins Journal schreiben, dann ändern. Lässt sich nichts eintragen, wird auch nichts geändert.</summary>
+    private static long Run(FileChange change, IChangeJournal? journal, Action action)
+    {
+        if (journal == null)
+        {
+            action();
+            return 0;
+        }
+
+        var changeId = journal.Begin(change);
+        try
+        {
+            action();
+        }
+        catch
+        {
+            journal.Discard(changeId);
+            throw;
+        }
+
+        journal.Complete(changeId);
+        return changeId;
     }
 }
