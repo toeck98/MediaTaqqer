@@ -81,6 +81,11 @@
                         Spuren in @_fixableFiles @(_fixableFiles == 1 ? "Datei" : "Dateien") korrigieren
                     </MudButton>
                 }
+                @if (entry.Title is { IsMatched: true, OriginalLanguage: not null } && entry.Files.Any(f => LibraryTracks.IsMatroska(f.Path)))
+                {
+                    <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="IsBlocked" StartIcon="@Icons.Material.Filled.CleaningServices"
+                               OnClick="@(() => RemuxDialog.ShowAsync(DialogService, LibraryJobs, [entry.Title.Id]))">Spuren bereinigen</MudButton>
+                }
                 @if (_unnamed.Count > 0)
                 {
                     <MudButton Variant="Variant.Outlined" Size="Size.Small" Disabled="IsBlocked" StartIcon="@Icons.Material.Filled.Translate" OnClick="SetLanguagesAsync">Sprache eintragen</MudButton>

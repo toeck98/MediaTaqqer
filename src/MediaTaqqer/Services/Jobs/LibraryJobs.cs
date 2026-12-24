@@ -1,10 +1,11 @@
+using MediaTaqqer.Core.Media;
 using MediaTaqqer.Core.Results;
 using MediaTaqqer.Library.Catalog;
 
 namespace MediaTaqqer.Services.Jobs;
 
 /// <summary>Aufträge rund um die Bibliothek, die mehrere Seiten starten.</summary>
-public sealed class LibraryJobs(JobService jobs, LibraryScanner scanner, LibraryCatalog catalog, TitleRenamer renamer, LibraryTracks tracks)
+public sealed class LibraryJobs(JobService jobs, LibraryScanner scanner, LibraryCatalog catalog, TitleRenamer renamer, LibraryTracks tracks, LibraryRemuxer remuxer)
 {
     public const string JobKey = "library";
 
@@ -38,9 +39,13 @@ public sealed class LibraryJobs(JobService jobs, LibraryScanner scanner, Library
     public void SetLanguages(CatalogEntry entry, IReadOnlyCollection<(UnnamedTracks Tracks, string Language)> choices) =>
         Start($"Sprache setzen: {entry.Title.DisplayName}", async (progress, ct) => Describe(await tracks.SetLanguagesAsync(entry, choices, progress, ct), "geändert"));
 
-    private void Start(string title, Func<IProgress<int>, CancellationToken, Task<JobOutcome>> run)
+    /// <summary>Läuft auf der Spur für lange Vorgänge, denn jede Datei wird ganz neu geschrieben.</summary>
+    public void Remux(IReadOnlyList<(CatalogEntry Entry, RemuxPlan Plan)> plans) =>
+        Start($"Spuren bereinigen: {Count(plans.Count, "Datei", "Dateien")}", async (progress, ct) => Describe(await remuxer.ExecuteAsync(plans, progress, ct), "neu geschrieben"), JobLane.Background);
+
+    private void Start(string title, Func<IProgress<int>, CancellationToken, Task<JobOutcome>> run, JobLane lane = JobLane.Foreground)
     {
-        if (jobs.FindActive(JobKey) == null) jobs.Enqueue(new JobRequest(JobKey, title, JobLane.Foreground, run));
+        if (jobs.FindActive(JobKey) == null) jobs.Enqueue(new JobRequest(JobKey, title, lane, run));
     }
 
     private static JobOutcome Describe(BatchResult result, string verb) =>

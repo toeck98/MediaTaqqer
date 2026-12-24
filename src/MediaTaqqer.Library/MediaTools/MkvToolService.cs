@@ -168,6 +168,61 @@ public class MkvToolService
         return info;
     }
 
+    /// <summary>Schreibt die Datei nach Plan neu. Kapitel, Anhänge und Titel bleiben erhalten.</summary>
+    /// <exception cref="InvalidOperationException">mkvmerge meldet einen Fehler. Eine angefangene Ausgabedatei kann übrig bleiben.</exception>
+    public async Task RemuxAsync(RemuxPlan plan, string outputPath, CancellationToken ct = default)
+    {
+        _policy.EnsureAllowed(plan.FilePath, FileAccessKind.Read);
+        _policy.EnsureAllowed(outputPath, FileAccessKind.Write);
+        foreach (var subtitle in plan.Embed) _policy.EnsureAllowed(subtitle.Path, FileAccessKind.Read);
+
+        // Große Dateien auf Netzlaufwerken dauern, abbrechen kann nur ein Mensch
+        var arguments = await Task.Run(() => BuildRemuxArguments(plan, outputPath), ct);
+        var result = await _processRunner.RunAsync(await GetMkvMergePathAsync(), arguments, Timeout.InfiniteTimeSpan, ct);
+        if (!IsSuccessExitCode(result.ExitCode)) throw new InvalidOperationException($"mkvmerge Fehler (ExitCode {result.ExitCode}): {result.ErrorText}");
+    }
+
+    internal static List<string> BuildRemuxArguments(RemuxPlan plan, string outputPath)
+    {
+        var order = plan.Keep.Select(t => $"0:{t.Id}").Concat(plan.Embed.Select((_, i) => $"{i + 1}:0"));
+        List<string> arguments = ["--output", outputPath, "--track-order", string.Join(',', order)];
+        AddSelection(TrackType.Audio, "--audio-tracks", "--no-audio");
+        AddSelection(TrackType.Subtitles, "--subtitle-tracks", "--no-subtitles");
+        if (plan.NewDefaultAudioId is { } audio) arguments.AddRange(["--default-track-flag", $"{audio}:1"]);
+        arguments.Add(plan.FilePath);
+
+        foreach (var subtitle in plan.Embed)
+        {
+            // Ob ein Untertitel Standard sein soll, entscheidet das Profil. mkvmerge setzt den Haken sonst von sich aus
+            arguments.AddRange(["--language", $"0:{subtitle.Language}", "--default-track-flag", "0:0"]);
+            if (subtitle.IsForced) arguments.AddRange(["--forced-display-flag", "0:1"]);
+            if (subtitle.IsHearingImpaired) arguments.AddRange(["--hearing-impaired-flag", "0:1"]);
+            if (IsLegacyText(subtitle.Path)) arguments.AddRange(["--sub-charset", "0:WINDOWS-1252"]);
+            arguments.Add(subtitle.Path);
+        }
+
+        return arguments;
+
+        void AddSelection(TrackType type, string option, string none)
+        {
+            if (plan.Removed.All(t => t.Type != type)) return;
+
+            var ids = plan.Keep.Where(t => t.Type == type).Select(t => t.Id).ToList();
+            if (ids.Count == 0) arguments.Add(none);
+            else arguments.AddRange([option, string.Join(',', ids)]);
+        }
+    }
+
+    /// <summary>Alte Untertitel stehen oft nicht in UTF-8, ihre Umlaute gingen sonst verloren.</summary>
+    private static bool IsLegacyText(string path)
+    {
+        if (Path.GetExtension(path).Equals(".sup", StringComparison.OrdinalIgnoreCase) || new FileInfo(path).Length > 10 * 1024 * 1024) return false;
+
+        var bytes = File.ReadAllBytes(path);
+        if (bytes is [0xFF, 0xFE, ..] or [0xFE, 0xFF, ..]) return false; // UTF-16, das erkennt mkvmerge selbst
+        return !System.Text.Unicode.Utf8.IsValid(bytes);
+    }
+
     /// <param name="journal">Erhält die bisherigen Werte, damit sich die Änderung zurücknehmen lässt.</param>
     public async Task ApplyBatchEditsAsync(
         string filePath,

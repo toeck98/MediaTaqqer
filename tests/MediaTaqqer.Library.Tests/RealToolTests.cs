@@ -119,6 +119,27 @@ public sealed class RealToolTests : IDisposable
     };
 
     [RealToolFact]
+    public async Task Remux_WritesExactlyThePlannedTracks()
+    {
+        var path = await CreateMkvAsync();
+        var subtitle = _temp.Combine("medien", Path.GetFileNameWithoutExtension(path) + ".en.sdh.srt");
+        await File.WriteAllBytesAsync(subtitle, Encoding.Latin1.GetBytes("1\n00:00:00,000 --> 00:00:01,000\nGrüße\n"));
+        var before = await _mkv.GetFileInfoAsync(path);
+        var plan = RemuxPlanner.Create(path, before.Tracks, ["de"], [subtitle], new RemuxOptions(EmbedSubtitles: true));
+        var output = path + ".teil";
+
+        await _mkv.RemuxAsync(plan, output);
+
+        var after = await _mkv.GetFileInfoAsync(output);
+        Library.Catalog.LibraryRemuxer.EnsureMatches(plan, before, after);
+        Assert.Equal(["ger", "ger", "ger", "eng"], after.Tracks.Select(t => t.Language));
+        Assert.Equal((true, false), (after.Tracks[1].IsForced, after.Tracks[2].IsForced));
+        Assert.Equal((true, false), (after.Tracks[3].IsHearingImpaired, after.Tracks[3].IsDefault));
+        await RunAsync("mkvextract", output, "tracks", $"3:{_temp.Combine("text.txt")}");
+        Assert.Contains("Grüße", await File.ReadAllTextAsync(_temp.Combine("text.txt")));
+    }
+
+    [RealToolFact]
     public async Task ApplyBatchEdits_ChangesExactlyTheChosenTrack()
     {
         var path = await CreateMkvAsync();

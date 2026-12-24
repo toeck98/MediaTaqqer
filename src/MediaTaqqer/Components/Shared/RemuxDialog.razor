@@ -1,0 +1,90 @@
+@inject LibraryRemuxer Remuxer
+
+@* Vorschau: überflüssige Spuren entfernen, sortieren und Untertitel einbetten, liefert die Pläne *@
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">Spuren bereinigen</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-2">
+            Schreibt die MKV-Dateien neu, ohne Bild und Ton umzurechnen. Es bleiben Deutsch, die Originalsprache und alles ohne Sprachangabe. Die Originale
+            kommen in den Papierkorb, der Platz wird also erst frei, wenn er geleert ist.
+        </MudText>
+        <div class="d-flex flex-wrap gap-4 mb-2">
+            <MudCheckBox T="bool" Value="_options.RemoveUnneeded" ValueChanged="@(value => ChangeAsync(_options with { RemoveUnneeded = value }))" Label="Andere Sprachen entfernen" Dense="true" />
+            <MudCheckBox T="bool" Value="_options.Sort" ValueChanged="@(value => ChangeAsync(_options with { Sort = value }))" Label="Spuren sortieren" Dense="true" />
+            <MudCheckBox T="bool" Value="_options.EmbedSubtitles" ValueChanged="@(value => ChangeAsync(_options with { EmbedSubtitles = value }))" Label="Untertiteldateien einbetten" Dense="true" />
+        </div>
+        @if (_plans == null)
+        {
+            <MudProgressLinear Indeterminate="true" Color="Color.Primary" />
+        }
+        else if (_plans.Count == 0)
+        {
+            <MudAlert Severity="Severity.Success" Dense="true">Hier gibt es nichts zu bereinigen.</MudAlert>
+        }
+        else
+        {
+            <div style="max-height: 50vh; overflow-y: auto;">
+                @foreach (var (_, plan) in _plans.Take(MaxShown))
+                {
+                    <div @key="plan.FilePath" class="py-1" style="border-top: 1px solid var(--mud-palette-divider);">
+                        <MudText Typo="Typo.body2" Style="overflow-wrap: anywhere;">@Path.GetFileName(plan.FilePath)</MudText>
+                        <MudText Typo="Typo.caption" Color="Color.Secondary" Style="overflow-wrap: anywhere;">@Describe(plan)</MudText>
+                    </div>
+                }
+                @if (_plans.Count > MaxShown)
+                {
+                    <MudText Typo="Typo.body2" Class="py-2">und @(_plans.Count - MaxShown) weitere Dateien</MudText>
+                }
+            </div>
+        }
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => MudDialog.Cancel())">Abbrechen</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="@(_plans is not { Count: > 0 })" OnClick="@(() => MudDialog.Close(DialogResult.Ok(_plans)))">
+            @(_plans?.Count == 1 ? "1 Datei neu schreiben" : $"{_plans?.Count ?? 0} Dateien neu schreiben")
+        </MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    private const int MaxShown = 100;
+
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = null!;
+    [Parameter, EditorRequired] public IReadOnlyList<long> TitleIds { get; set; } = [];
+
+    private RemuxOptions _options = new();
+    private List<(CatalogEntry Entry, RemuxPlan Plan)>? _plans;
+
+    protected override Task OnInitializedAsync() => ChangeAsync(_options);
+
+    private async Task ChangeAsync(RemuxOptions options)
+    {
+        _options = options;
+        _plans = null;
+        var plans = await Remuxer.PlanAsync(TitleIds, options);
+        if (_options == options) _plans = plans;
+    }
+
+    private static string Describe(RemuxPlan plan)
+    {
+        var parts = new List<string>();
+        foreach (var group in plan.Removed.GroupBy(t => t.Type))
+        {
+            parts.Add($"entfernt {(group.Key == TrackType.Audio ? "Ton" : "Untertitel")}: {string.Join(", ", group.Select(t => LanguageCodes.GetName(t.Language)).Distinct())}");
+        }
+
+        if (plan.Embed.Count > 0) parts.Add($"bettet ein: {string.Join(", ", plan.Embed.Select(s => LanguageCodes.GetName(s.Language) + (s.IsForced ? " (erzwungen)" : "")))}");
+        if (plan.IsReordered) parts.Add("neue Reihenfolge");
+        if (plan.Note != null) parts.Add(plan.Note);
+        return string.Join(" · ", parts);
+    }
+
+    /// <summary>Zeigt die Vorschau und startet bei Bestätigung den Auftrag.</summary>
+    public static async Task ShowAsync(IDialogService dialogs, LibraryJobs jobs, IReadOnlyList<long> titleIds)
+    {
+        var dialog = await dialogs.ShowAsync<RemuxDialog>(null, new DialogParameters<RemuxDialog> { { d => d.TitleIds, titleIds } }, new DialogOptions { MaxWidth = MaxWidth.Medium, FullWidth = true });
+        if (await dialog.Result is { Canceled: false, Data: List<(CatalogEntry, RemuxPlan)> plans }) jobs.Remux(plans);
+    }
+}

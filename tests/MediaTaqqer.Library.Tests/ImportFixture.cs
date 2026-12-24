@@ -92,6 +92,7 @@ internal sealed class ImportFixture : IDisposable
         Compliance = new MkvComplianceService(_mkvTool, new FileService(TestAccess.Everything), presetDirectory: Temp.Combine("daten", "presets"));
         Tracks = new LibraryTracks(Catalog, Scanner, Compliance, _mkvTool, _settings, History);
         Duplicates = new DuplicateAdvisor(Scanner, bin, History);
+        Remuxer = new LibraryRemuxer(Catalog, Scanner, Tracks, _mkvTool, TestAccess.Operations, bin, _volumes, History);
         Session = new InboxSession(Analyzer, _planner, _executor, Catalog, Scanner);
         Tmdb = tmdb;
 
@@ -122,9 +123,13 @@ internal sealed class ImportFixture : IDisposable
     public MkvComplianceService Compliance { get; }
     public LibraryTracks Tracks { get; }
     public DuplicateAdvisor Duplicates { get; }
+    public LibraryRemuxer Remuxer { get; }
     public FakeProcessRunner Processes { get; } = new();
 
     /// <summary>Legt die Spuren einer Datei fest, z. B. „audio:ger*“ für eine deutsche Standardspur und „sub:eng!“ für erzwungene Untertitel.</summary>
+    public void SetTracks(string fileName, List<MkvTrack> tracks) => _details.Tracks[fileName] = tracks;
+
+    /// <inheritdoc cref="SetTracks(string, List{MkvTrack})"/>
     public void SetTracks(string fileName, params string[] tracks) => _details.Tracks[fileName] = tracks.Select((t, i) => new MkvTrack
     {
         Id = i + 1, Uid = (ulong)(100 + i), Type = t.StartsWith("audio") ? TrackType.Audio : TrackType.Subtitles,

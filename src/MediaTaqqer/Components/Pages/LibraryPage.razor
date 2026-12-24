@@ -95,6 +95,8 @@
             {
                 <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small" Disabled="@(IsBusy || _isChanging)" OnClick="FixAsync">Spuren in @SelectedFixable.Count korrigieren</MudButton>
             }
+            <MudButton Variant="Variant.Outlined" Color="Color.Primary" Size="Size.Small" Disabled="@(IsBusy || _isChanging)"
+                       OnClick="@(() => RemuxDialog.ShowAsync(DialogService, LibraryJobs, _selected.ToList()))">Spuren bereinigen</MudButton>
             <MudButton Variant="Variant.Filled" Color="Color.Primary" Size="Size.Small" Disabled="@(IsBusy || _isChanging)" OnClick="RenameAsync">@_selected.Count umbenennen</MudButton>
         }
         else if (VisibleTitles.Count > 0)
