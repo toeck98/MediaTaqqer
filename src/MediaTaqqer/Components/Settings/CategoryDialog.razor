@@ -1,0 +1,160 @@
+@implements IDisposable
+@inject LibraryJobs LibraryJobs
+@inject JobService Jobs
+
+@* Eine Kategorie anlegen oder ändern, liefert sie bei „Übernehmen“. Gespeichert wird mit den übrigen Einstellungen. *@
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">@(IsNew ? "Neue Kategorie" : "Kategorie bearbeiten")</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudStack Spacing="4">
+            <MudTextField @bind-Value="Category.Name" Label="Name" Immediate="true" AutoFocus="true" MaxLength="60" Variant="Variant.Outlined" Margin="Margin.Dense" />
+
+            @if (CanChangeKind)
+            {
+                <div>
+                    <MudToggleGroup T="MediaKind" @bind-Value="Category.Kind" Color="Color.Primary" Size="Size.Small">
+                        <MudToggleItem Value="MediaKind.Show">Serien</MudToggleItem>
+                        <MudToggleItem Value="MediaKind.Movie">Filme</MudToggleItem>
+                    </MudToggleGroup>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Das lässt sich später nicht mehr ändern. Dokus als Serie und als Film brauchen zwei Kategorien.</MudText>
+                </div>
+            }
+
+            <div>
+                <MudText Typo="Typo.subtitle2">Symbol</MudText>
+                <div class="d-flex flex-wrap">
+                    @foreach (var icon in CategoryStyles.Icons)
+                    {
+                        var isChosen = CategoryStyles.GetIconKey(Category.Icon, Category.Kind) == icon.Key;
+                        <MudIconButton @key="icon.Key" Icon="@icon.Value" Color="@(isChosen ? Color.Primary : Color.Default)" Variant="@(isChosen ? Variant.Outlined : Variant.Text)"
+                                       aria-label="@($"Symbol {icon.Label}")" aria-pressed="@(isChosen ? "true" : "false")" title="@icon.Label" OnClick="@(() => Category.Icon = icon.Key)" />
+                    }
+                </div>
+            </div>
+
+            <div>
+                <MudText Typo="Typo.subtitle2">Farbe</MudText>
+                <div class="d-flex flex-wrap">
+                    <MudIconButton Icon="@Icons.Material.Filled.FormatColorReset" Variant="@(ChosenColor == null ? Variant.Outlined : Variant.Text)"
+                                   aria-label="Keine Farbe" aria-pressed="@(ChosenColor == null ? "true" : "false")" title="Keine Farbe" OnClick="@(() => Category.Color = null)" />
+                    @foreach (var color in CategoryStyles.Colors)
+                    {
+                        var isChosen = ChosenColor == color.Value;
+                        <MudIconButton @key="color.Key" Icon="@(isChosen ? Icons.Material.Filled.CheckCircle : Icons.Material.Filled.Circle)" Style="@($"color: {color.Value};")"
+                                       aria-label="@($"Farbe {color.Label}")" aria-pressed="@(isChosen ? "true" : "false")" title="@color.Label" OnClick="@(() => Category.Color = color.Key)" />
+                    }
+                </div>
+            </div>
+
+            <div>
+                <MudText Typo="Typo.subtitle2" Class="mb-2">Ordner</MudText>
+                @if (LibraryJobs.IsLibraryInUse)
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">Bibliothek oder Eingang arbeiten gerade. Die Ordner lassen sich danach wieder ändern.</MudAlert>
+                }
+                <MudStack Spacing="2">
+                    @foreach (var folder in Category.Folders)
+                    {
+                        <div @key="folder" class="d-flex align-center gap-1">
+                            <FolderField @bind-Value="folder.Path" Label="Ordner" DialogTitle="Zielordner auswählen" Disabled="LibraryJobs.IsLibraryInUse" />
+                            @if (Category.Folders.Count > 1)
+                            {
+                                <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small" aria-label="Ordner nach oben" Disabled="@(LibraryJobs.IsLibraryInUse || folder == Category.Folders[0])"
+                                               OnClick="@(() => MoveUp(folder))" />
+                            }
+                            <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" aria-label="Ordner entfernen" Disabled="LibraryJobs.IsLibraryInUse"
+                                           OnClick="@(() => Category.Folders.Remove(folder))" />
+                        </div>
+                    }
+                </MudStack>
+                <MudButton Size="Size.Small" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" Class="mt-1" Disabled="LibraryJobs.IsLibraryInUse"
+                           OnClick="@(() => Category.Folders.Add(new CategoryFolder()))">Ordner hinzufügen</MudButton>
+                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">Neue Titel kommen in den ersten erreichbaren Ordner. Vorhandene findet MediaTaqqer in allen.</MudText>
+            </div>
+
+            <ProfileSettingsEditor Category="Category" />
+
+            <div>
+                <MudSwitch T="bool" Value="@(Category.IsDefault || IsOnlyDefault)" ValueChanged="@(value => Category.IsDefault = value)" Color="Color.Primary" Disabled="IsOnlyDefault" Label="Auffangkategorie" />
+                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                    Hierhin schlägt der Eingang neue @CategoryStyles.GetKindName(Category.Kind) vor, solange du nichts anderes wählst.
+                    @if (IsOnlyDefault)
+                    {
+                        <text>Um das zu ändern, schalte es bei einer anderen Kategorie ein.</text>
+                    }
+                </MudText>
+            </div>
+
+            @if (_problem != null)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true">@_problem</MudAlert>
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => MudDialog.Cancel())">Abbrechen</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Apply">Übernehmen</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    /// <summary>Kopie, die direkt bearbeitet wird. Ohne Kennung ist sie neu.</summary>
+    [Parameter, EditorRequired] public LibraryCategory Category { get; set; } = null!;
+
+    /// <summary>Einstellungen, zu denen sie gehören wird. Sie bleiben hier unverändert.</summary>
+    [Parameter, EditorRequired] public AppSettings Settings { get; set; } = null!;
+
+    /// <summary>Stand der zuletzt gespeicherten Einstellungen.</summary>
+    [Parameter, EditorRequired] public AppSettings Saved { get; set; } = null!;
+    [Parameter] public bool CanChangeKind { get; set; }
+
+    private string? _problem;
+
+    private bool IsNew => Category.Id.Length == 0;
+    private string? ChosenColor => CategoryStyles.GetColor(Category.Color);
+
+    /// <summary>Eine Auffangkategorie gibt es immer, sie wechselt nur.</summary>
+    private bool IsOnlyDefault => Settings.Categories.Exists(c => c.Id == Category.Id && c.IsDefault) || !Settings.Categories.Exists(c => c.Id != Category.Id && c.Kind == Category.Kind);
+
+    protected override void OnInitialized() => Jobs.OnChanged += Refresh;
+
+    private void Refresh(Job job) => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Jobs.OnChanged -= Refresh;
+
+    private void MoveUp(CategoryFolder folder)
+    {
+        var index = Category.Folders.IndexOf(folder);
+        Category.Folders.RemoveAt(index);
+        Category.Folders.Insert(index - 1, folder);
+    }
+
+    private void Apply()
+    {
+        // Eine Zeile, in der nie ein Ordner gewählt wurde, bedeutet nichts
+        Category.Folders.RemoveAll(f => string.IsNullOrWhiteSpace(f.Path));
+
+        var settings = Settings.Clone();
+        CategoryEditing.Save(settings.Categories, Category.Clone());
+        _problem = ImportSettingsValidator.GetCategoryProblem(settings, Saved);
+        if (_problem == null) MudDialog.Close(DialogResult.Ok(Category));
+    }
+
+    /// <returns>Die bearbeitete Kategorie oder <c>null</c> bei Abbruch.</returns>
+    public static async Task<LibraryCategory?> ShowAsync(IDialogService dialogs, LibraryCategory category, AppSettings settings, AppSettings saved, bool canChangeKind)
+    {
+        var parameters = new DialogParameters<CategoryDialog>
+        {
+            { d => d.Category, category.Clone() },
+            { d => d.Settings, settings },
+            { d => d.Saved, saved },
+            { d => d.CanChangeKind, canChangeKind }
+        };
+        var dialog = await dialogs.ShowAsync<CategoryDialog>(null, parameters, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        return await dialog.Result is { Canceled: false, Data: LibraryCategory result } ? result : null;
+    }
+}

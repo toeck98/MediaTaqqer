@@ -5,6 +5,7 @@
 @inject IFileAccessPolicy Policy
 @inject SystemCheck SystemCheck
 @inject OnlineCache OnlineCache
+@inject LibraryJobs LibraryJobs
 
 <PageTitle>Einstellungen - MediaTaqqer</PageTitle>
 
@@ -40,7 +41,27 @@ else
             </MudCard>
         </MudItem>
 
-        <!-- Eingang & Bibliothek -->
+        <!-- Kategorien -->
+        <MudItem xs="12">
+            <MudCard Elevation="2">
+                <MudCardHeader>
+                    <CardHeaderAvatar>
+                        <MudAvatar Color="Color.Primary">
+                            <MudIcon Icon="@Icons.Material.Filled.VideoLibrary" />
+                        </MudAvatar>
+                    </CardHeaderAvatar>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">Kategorien</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">Wie sich deine Bibliothek aufteilt, wo sie liegt und wonach Spuren geprüft werden</MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    <CategoriesEditor Settings="_settings" Saved="_saved" OnChanged="StateHasChanged" />
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+        <!-- Eingang -->
         <MudItem xs="12">
             <MudCard Elevation="2">
                 <MudCardHeader>
@@ -50,12 +71,12 @@ else
                         </MudAvatar>
                     </CardHeaderAvatar>
                     <CardHeaderContent>
-                        <MudText Typo="Typo.h6">Eingang & Bibliothek</MudText>
-                        <MudText Typo="Typo.body2" Color="Color.Secondary">Woher neue Dateien kommen und wohin sie gehören</MudText>
+                        <MudText Typo="Typo.h6">Eingang</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">Woher neue Dateien kommen</MudText>
                     </CardHeaderContent>
                 </MudCardHeader>
                 <MudCardContent>
-                    <ImportSettingsEditor Settings="_settings" Saved="_saved" />
+                    <ImportSettingsEditor Settings="_settings" />
                 </MudCardContent>
             </MudCard>
         </MudItem>
@@ -220,26 +241,6 @@ else
                 </MudCardHeader>
                 <MudCardContent>
                     <LibraryNamingEditor Naming="_settings.LibraryNaming" ReplaceUmlauts="_settings.ReplaceUmlauts" />
-                </MudCardContent>
-            </MudCard>
-        </MudItem>
-
-        <!-- Profile -->
-        <MudItem xs="12" md="6">
-            <MudCard Elevation="2" Style="height: 100%;">
-                <MudCardHeader>
-                    <CardHeaderAvatar>
-                        <MudAvatar Color="Color.Primary" Variant="Variant.Outlined">
-                            <MudIcon Icon="@Icons.Material.Filled.FactCheck" />
-                        </MudAvatar>
-                    </CardHeaderAvatar>
-                    <CardHeaderContent>
-                        <MudText Typo="Typo.h6">Profile für Spuren</MudText>
-                        <MudText Typo="Typo.body2" Color="Color.Secondary">Danach prüft die Bibliothek Ton und Untertitel, je Titel lässt sich abweichen</MudText>
-                    </CardHeaderContent>
-                </MudCardHeader>
-                <MudCardContent>
-                    <ProfileSettingsEditor Settings="_settings" />
                 </MudCardContent>
             </MudCard>
         </MudItem>
@@ -413,8 +414,10 @@ else
             try
             {
                 await SettingsService.SaveSettingsAsync(_settings);
+                var hasNewFolders = !CategoryEditing.HaveSameFolders(_saved.Categories, _settings.Categories);
                 _saved = _settings.Clone();
                 Snackbar.Add("Einstellungen erfolgreich gespeichert!", Severity.Success);
+                if (hasNewFolders) OfferScan();
                 await SystemCheck.RunAsync();
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -423,6 +426,19 @@ else
             }
         }
     }
+
+    /// <summary>Bis zum nächsten Einlesen zeigt die Bibliothek noch die alten Ordner.</summary>
+    private void OfferScan() => Snackbar.Add("Die Zielordner haben sich geändert. Die Bibliothek zeigt das erst nach dem Einlesen.", Severity.Info, options =>
+    {
+        options.Action = "Jetzt einlesen";
+        options.ActionColor = Color.Primary;
+        options.RequireInteraction = true;
+        options.OnClick = _ =>
+        {
+            LibraryJobs.Scan();
+            return Task.CompletedTask;
+        };
+    });
 
     private async Task ClearOnlineCacheAsync()
     {

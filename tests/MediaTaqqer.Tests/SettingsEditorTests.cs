@@ -6,93 +6,261 @@ using MediaTaqqer.Core.Import;
 using MediaTaqqer.Library.Compliance;
 using MediaTaqqer.Library.Settings;
 using MediaTaqqer.Library.Tests;
+using MediaTaqqer.Services.Jobs;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using MudBlazor;
 using MudBlazor.Services;
 
 namespace MediaTaqqer.Tests;
 
-/// <summary>Zielordner und Profile im Einstellungsformular. Beides steckt seit den Kategorien in <see cref="AppSettings.Categories"/>.</summary>
+/// <summary>Kategorien im Einstellungsformular, mit Dialog. Gespeichert wird erst mit dem ganzen Formular.</summary>
 public sealed class SettingsEditorTests : BunitContext, IAsyncLifetime
 {
     private readonly ImportFixture _fixture = new();
+    private readonly JobService _jobs = new(NullLogger<JobService>.Instance);
+    private readonly IRenderedComponent<MudDialogProvider> _dialogs;
+    private AppSettings _settings = null!;
 
     public SettingsEditorTests()
     {
         JSInterop.Mode = JSRuntimeMode.Loose;
         Services.AddMudServices();
+        Services.AddSingleton(_jobs);
         Services.AddSingleton<IFileAccessPolicy>(TestAccess.Everything);
         Services.AddSingleton(_fixture.Settings);
         Services.AddSingleton(_fixture.Compliance);
+        Services.AddSingleton(_fixture.Catalog);
+        Services.AddSingleton(_fixture.Scanner);
+        Services.AddSingleton(_fixture.Renamer);
+        Services.AddSingleton(_fixture.Tracks);
+        Services.AddSingleton(_fixture.Remuxer);
+        Services.AddSingleton<LibraryJobs>();
         Render<MudPopoverProvider>();
+        _dialogs = Render<MudDialogProvider>();
     }
 
-    public Task InitializeAsync() => Task.CompletedTask;
+    public Task InitializeAsync() => _jobs.StartAsync(CancellationToken.None);
 
     async Task IAsyncLifetime.DisposeAsync()
     {
+        await _jobs.StopAsync(CancellationToken.None);
         await DisposeAsync();
         _fixture.Dispose();
     }
 
-    private static List<string> Folders(AppSettings settings, MediaKind kind) => settings.GetCategories().GetFolders(kind).Select(f => Path.GetFileName(f.Path)).ToList();
+    private async Task<IRenderedComponent<CategoriesEditor>> OpenAsync()
+    {
+        _settings = await _fixture.Settings.GetSettingsAsync();
+        return Render<CategoriesEditor>(p => p.Add(e => e.Settings, _settings).Add(e => e.Saved, _settings.Clone()));
+    }
 
-    private static Task ClickAsync(IRenderedComponent<ImportSettingsEditor> editor, string text) =>
-        editor.InvokeAsync(() => editor.FindAll("button").First(b => b.TextContent.Contains(text) || b.GetAttribute("aria-label") == text).Click());
+    /// <param name="text">Sichtbarer Text oder die Beschriftung für Vorleseprogramme.</param>
+    private static Task ClickAsync<T>(IRenderedComponent<T> component, string text) where T : IComponent => component.InvokeAsync(() =>
+    {
+        // Ohne zu warten: Ein Klick, der einen Dialog öffnet, endet erst mit diesem
+        _ = component.FindAll("button").First(b => b.TextContent.Trim() == text || b.GetAttribute("aria-label") == text).ClickAsync(new());
+    });
+
+    private async Task<IRenderedComponent<CategoryDialog>> OpenDialogAsync(IRenderedComponent<CategoriesEditor> editor, string button)
+    {
+        await ClickAsync(editor, button);
+        _dialogs.WaitForAssertion(() => Assert.Contains("Auffangkategorie", _dialogs.Markup));
+        return _dialogs.FindComponent<CategoryDialog>();
+    }
+
+    private Task SetFolderAsync(int index, string path) =>
+        _dialogs.InvokeAsync(() => _dialogs.FindComponents<FolderField>()[index].Instance.ValueChanged.InvokeAsync(path));
+
+    private void SetName(string name) => _dialogs.Find("input").Input(name);
+
+    private Task ApplyAsync() => ClickAsync(_dialogs, "Übernehmen");
+
+    private void WaitUntilClosed() => _dialogs.WaitForAssertion(() => Assert.Empty(_dialogs.FindComponents<CategoryDialog>()));
+
+    private string Describe() => string.Join("; ", _settings.Categories.Select(c =>
+        $"{c.Id} {c.Name}{(c.IsDefault ? "*" : "")} [{string.Join(", ", c.Folders.Select(f => Path.GetRelativePath(_fixture.Temp.Path, f.Path).Replace('\\', '/')))}]"));
+
+    /// <summary>Die Abnahme: „Anime“ mit eigenem Ordner und Profil, ohne eine Datei von Hand zu bearbeiten.</summary>
+    [Fact]
+    public async Task NewCategory_WithFolderProfileAndLook()
+    {
+        var editor = await OpenAsync();
+        await OpenDialogAsync(editor, "Kategorie hinzufügen");
+
+        SetName("Anime");
+        await SetFolderAsync(0, _fixture.Temp.Combine("anime"));
+        await ClickAsync(_dialogs, "Symbol Animation");
+        await ClickAsync(_dialogs, "Farbe Türkis");
+        var profile = _dialogs.FindComponent<ProfileSettingsEditor>().FindComponent<MudSelect<string>>();
+        await _dialogs.InvokeAsync(() => profile.Instance.ValueChanged.InvokeAsync(CompliancePreset.Anime));
+        await ApplyAsync();
+        WaitUntilClosed();
+
+        Assert.Equal("serien Serien* [serien]; filme Filme* [filme]; anime Anime [anime]", Describe());
+        editor.WaitForAssertion(() => Assert.Contains($"Serien · Profil „{CompliancePreset.Anime}“", editor.Markup));
+
+        await _fixture.Settings.SaveSettingsAsync(_settings);
+        var saved = (await _fixture.Settings.GetSettingsAsync()).Categories[2];
+        Assert.Equal(("anime", "teal", CompliancePreset.Anime, MediaKind.Show), (saved.Icon, saved.Color, saved.Profile, saved.Kind));
+    }
 
     [Fact]
-    public async Task Folders_CanBeAddedMovedAndRemoved()
+    public async Task Problems_AreShownAndKeepTheDialogOpen()
     {
-        var settings = await _fixture.Settings.GetSettingsAsync();
-        var editor = Render<ImportSettingsEditor>(p => p.Add(e => e.Settings, settings).Add(e => e.Saved, settings.Clone()));
-        Assert.Equal(["Serien", "Filme"], editor.FindComponents<MudSelect<LibraryCategory>>().Select(s => s.Find("input").GetAttribute("value")));
+        var editor = await OpenAsync();
+        await OpenDialogAsync(editor, "Kategorie hinzufügen");
 
-        await ClickAsync(editor, "Zielordner hinzufügen");
-        Assert.Equal("Ein Zielordner ist noch leer.", ImportSettingsValidator.GetProblem(settings));
+        await ApplyAsync();
+        _dialogs.WaitForAssertion(() => Assert.Contains("noch keinen Namen", _dialogs.Find(".mud-alert").TextContent));
 
-        var added = editor.FindComponents<FolderField>()[2];
-        await editor.InvokeAsync(() => added.Instance.ValueChanged.InvokeAsync(_fixture.Temp.Combine("neu")));
-        Assert.Equal(["filme", "neu"], Folders(settings, MediaKind.Movie));
+        SetName("serien");
+        await ApplyAsync();
+        _dialogs.WaitForAssertion(() => Assert.Contains("„Serien“ gibt es schon", _dialogs.Find(".mud-alert").TextContent));
 
-        // Die Zeile wechselt die Kategorie und bleibt an ihrem Platz
-        var select = editor.FindComponents<MudSelect<LibraryCategory>>()[2];
-        await editor.InvokeAsync(() => select.Instance.ValueChanged.InvokeAsync(settings.Categories.First(c => c.Kind == MediaKind.Show)));
-        Assert.Equal(["serien", "neu"], Folders(settings, MediaKind.Show));
-        Assert.Equal(["serien", "filme", "neu"], editor.FindComponents<FolderField>().Select(f => Path.GetFileName(f.Instance.Value)));
+        SetName("Anime");
+        await ClickAsync(_dialogs, "Ordner hinzufügen");
+        await SetFolderAsync(0, _fixture.Temp.Combine("serien", "anime"));
+        await ApplyAsync();
+        _dialogs.WaitForAssertion(() => Assert.Contains("„anime“ liegt im Zielordner „serien“", _dialogs.Find(".mud-alert").TextContent));
 
-        await ClickAsync(editor, "Zielordner entfernen");
-        Assert.Equal(["neu"], Folders(settings, MediaKind.Show));
-        Assert.Equal(["filme"], Folders(settings, MediaKind.Movie));
+        await ClickAsync(_dialogs, "Abbrechen");
+        WaitUntilClosed();
+        Assert.Equal("serien Serien* [serien]; filme Filme* [filme]", Describe());
+    }
 
-        await _fixture.Settings.SaveSettingsAsync(settings);
-        Assert.Equal(["neu"], Folders(await _fixture.Settings.GetSettingsAsync(), MediaKind.Show));
+    [Fact]
+    public async Task Editing_KeepsTheIdAndFixesTheKind()
+    {
+        var editor = await OpenAsync();
+        await OpenDialogAsync(editor, "Serien bearbeiten");
+        Assert.Empty(_dialogs.FindComponents<MudToggleGroup<MediaKind>>());
+        Assert.True(_dialogs.FindComponent<MudSwitch<bool>>().Instance.Disabled); // die einzige Auffangkategorie bleibt es
+
+        SetName("Fernsehen");
+        await ClickAsync(_dialogs, "Ordner hinzufügen");
+        await SetFolderAsync(1, _fixture.Temp.Combine("platte2"));
+        await ClickAsync(_dialogs, "Ordner hinzufügen"); // bleibt leer und zählt nicht
+        await _dialogs.InvokeAsync(() => _dialogs.FindAll("button[aria-label='Ordner nach oben']")[1].Click());
+        Assert.Equal("serien Serien* [serien]; filme Filme* [filme]", Describe()); // noch nichts übernommen
+        await ApplyAsync();
+        WaitUntilClosed();
+
+        Assert.Equal("serien Fernsehen* [platte2, serien]; filme Filme* [filme]", Describe());
+    }
+
+    [Fact]
+    public async Task Order_CanBeChanged()
+    {
+        var editor = await OpenAsync();
+        Assert.True(editor.Find("button[aria-label='Serien nach oben']").HasAttribute("disabled"));
+
+        await ClickAsync(editor, "Filme nach oben");
+
+        Assert.Equal("filme Filme* [filme]; serien Serien* [serien]", Describe());
+    }
+
+    [Fact]
+    public async Task Folder_BecomesACategoryOfItsOwn()
+    {
+        await _fixture.ConfigureAsync(s => s.Libraries.Add(new LibrarySettings { Kind = MediaKind.Show, Path = _fixture.Temp.Combine("anime") }));
+        _fixture.Temp.CreateFile("anime/Dark (2017)/Season 01/S01E01.mkv");
+        var editor = await OpenAsync();
+        Assert.Equal(2, editor.FindAll("button").Count(b => b.TextContent.Contains("In eigene Kategorie")));
+
+        await editor.InvokeAsync(() => { _ = editor.FindAll("button").Last(b => b.TextContent.Contains("In eigene Kategorie")).ClickAsync(new()); });
+        _dialogs.WaitForAssertion(() => Assert.Equal("Anime", _dialogs.Find("input").GetAttribute("value")));
+        await ApplyAsync();
+        WaitUntilClosed();
+
+        Assert.Equal("serien Serien* [serien]; filme Filme* [filme]; anime Anime [anime]", Describe());
+        Assert.Equal(["Dark (2017)/Season 01/S01E01.mkv"], _fixture.FilesIn("anime"));
     }
 
     [Fact]
     public async Task SavedOverlap_IsShownUntilItIsResolved()
     {
         await _fixture.ConfigureAsync(s => s.Libraries.Add(new LibrarySettings { Kind = MediaKind.Show, Path = _fixture.Temp.Combine("serien", "anime") }));
-        var settings = await _fixture.Settings.GetSettingsAsync();
-        var editor = Render<ImportSettingsEditor>(p => p.Add(e => e.Settings, settings).Add(e => e.Saved, settings.Clone()));
+        var editor = await OpenAsync();
         Assert.Contains("„anime“ liegt im Zielordner „serien“", editor.Find(".mud-alert").TextContent);
 
-        await ClickAsync(editor, "Zielordner entfernen");
+        await OpenDialogAsync(editor, "Serien bearbeiten");
+        await ClickAsync(_dialogs, "Ordner entfernen");
+        await ApplyAsync();
 
-        Assert.Empty(editor.FindAll(".mud-alert"));
+        editor.WaitForAssertion(() => Assert.Empty(editor.FindAll(".mud-alert")));
     }
 
     [Fact]
-    public async Task Profiles_BelongToTheCategory()
+    public async Task Deleting_NamesTitlesAndFolders_AndKeepsTheFiles()
     {
-        var settings = await _fixture.Settings.GetSettingsAsync();
-        var editor = Render<ProfileSettingsEditor>(p => p.Add(e => e.Settings, settings));
-        Assert.Contains("Serien", editor.Markup);
-        Assert.Contains("Filme", editor.Markup);
+        _fixture.Temp.CreateFile("serien/Dark (2017)/Season 01/S01E01.mkv");
+        await _fixture.Scanner.ScanAsync();
+        var editor = await OpenAsync();
 
-        await editor.InvokeAsync(() => editor.FindComponents<MudSelect<string>>()[0].Instance.ValueChanged.InvokeAsync(CompliancePreset.Anime));
-        await _fixture.Settings.SaveSettingsAsync(settings);
+        await ClickAsync(editor, "Serien löschen");
+        _dialogs.WaitForAssertion(() => Assert.Contains("Es werden keine Dateien gelöscht.", _dialogs.Markup));
+        Assert.Contains("1 Titel verlässt", _dialogs.Markup);
+        Assert.Contains(_fixture.Temp.Combine("serien"), _dialogs.Markup);
+        await ClickAsync(_dialogs, "Löschen");
+        editor.WaitForAssertion(() => Assert.Equal("filme Filme* [filme]", Describe()));
 
-        var saved = await _fixture.Settings.GetSettingsAsync();
-        Assert.Equal((CompliancePreset.Anime, CompliancePreset.German), (saved.ShowProfile, saved.MovieProfile));
+        // Die letzte bleibt, sonst entstünden beim Laden wieder die alten
+        await ClickAsync(editor, "Filme löschen");
+        Assert.Contains("letzte Kategorie", Assert.Single(Services.GetRequiredService<ISnackbar>().ShownSnackbars).Message);
+
+        await _fixture.Settings.SaveSettingsAsync(_settings);
+        await _fixture.Scanner.ScanAsync();
+        Assert.Empty(_fixture.Catalog.GetTitles());
+        Assert.Equal(["Dark (2017)/Season 01/S01E01.mkv"], _fixture.FilesIn("serien"));
+    }
+
+    [Fact]
+    public async Task DefaultCategory_IsNotDeletedWhileThereAreOthers()
+    {
+        await _fixture.ConfigureAsync(s => s.Categories =
+        [
+            new LibraryCategory { Id = "serien", Name = "Serien", Kind = MediaKind.Show, IsDefault = true },
+            new LibraryCategory { Id = "anime", Name = "Anime", Kind = MediaKind.Show }
+        ]);
+        var editor = await OpenAsync();
+        await ClickAsync(editor, "Serien löschen");
+        Assert.Contains("Auffangkategorie", Assert.Single(Services.GetRequiredService<ISnackbar>().ShownSnackbars).Message);
+
+        await OpenDialogAsync(editor, "Anime bearbeiten");
+        await _dialogs.InvokeAsync(() => _dialogs.FindComponent<MudSwitch<bool>>().Instance.ValueChanged.InvokeAsync(true));
+        await ApplyAsync();
+        WaitUntilClosed();
+
+        Assert.Equal("serien Serien []; anime Anime* []", Describe());
+    }
+
+    [Theory]
+    [InlineData(LibraryJobs.JobKey)]
+    [InlineData(InboxJobs.JobKey)]
+    public async Task RunningJob_LocksFoldersButNotTheName(string jobKey)
+    {
+        var release = new TaskCompletionSource();
+        var editor = await OpenAsync();
+        bool IsLocked(string label) => editor.Find($"button[aria-label='{label}']").HasAttribute("disabled");
+        Assert.False(IsLocked("Serien löschen"));
+
+        var job = _jobs.Enqueue(new JobRequest(jobKey, "Test", JobLane.Background, async (_, _) =>
+        {
+            await release.Task;
+            return new JobOutcome("fertig");
+        }));
+        editor.WaitForAssertion(() => Assert.True(IsLocked("Serien löschen")));
+        await OpenDialogAsync(editor, "Serien bearbeiten");
+        Assert.True(_dialogs.FindComponent<FolderField>().Instance.Disabled);
+        SetName("Fernsehen");
+        await ApplyAsync();
+        WaitUntilClosed();
+        Assert.Equal("serien Fernsehen* [serien]; filme Filme* [filme]", Describe());
+
+        release.SetResult();
+        await job.Completion;
+        editor.WaitForAssertion(() => Assert.False(IsLocked("Fernsehen löschen")));
     }
 }

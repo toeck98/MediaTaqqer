@@ -1,42 +1,5 @@
-@* Eingangsordner und Bibliotheken bearbeiten. Gespeichert wird zusammen mit den übrigen Einstellungen. *@
+@* Eingangsordner bearbeiten. Gespeichert wird zusammen mit den übrigen Einstellungen. *@
 <MudStack Spacing="3">
-    <MudText Typo="Typo.subtitle1">Zielordner</MudText>
-    @foreach (var row in _rows)
-    {
-        <MudGrid @key="row" Spacing="2" Class="align-center">
-            <MudItem xs="12" sm="3">
-                <MudSelect T="LibraryCategory" Value="row.Category" ValueChanged="@(category => Change(() => row.Category = category!))" ToStringFunc="@(category => category?.Name)"
-                           Label="Inhalt" Variant="Variant.Outlined" Margin="Margin.Dense">
-                    @foreach (var category in Settings.Categories)
-                    {
-                        <MudSelectItem T="LibraryCategory" Value="category">@category.Name</MudSelectItem>
-                    }
-                </MudSelect>
-            </MudItem>
-            <MudItem xs="10" sm="8">
-                <FolderField Value="@row.Folder.Path" ValueChanged="@(path => Change(() => row.Folder.Path = path))" Label="Ordner" DialogTitle="Zielordner auswählen" />
-            </MudItem>
-            <MudItem xs="2" sm="1">
-                <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" aria-label="Zielordner entfernen" OnClick="@(() => Change(() => _rows.Remove(row)))" />
-            </MudItem>
-        </MudGrid>
-    }
-    @foreach (var warning in ImportSettingsValidator.GetWarnings(Settings, Saved))
-    {
-        <MudAlert @key="warning" Severity="Severity.Warning" Dense="true">
-            @warning Das ist noch so gespeichert und bleibt vorerst möglich. Trenne die Ordner, damit jeder Titel eindeutig zu einer Bibliothek gehört.
-        </MudAlert>
-    }
-    <MudText Typo="Typo.caption" Color="Color.Secondary">
-        Neue Titel kommen in den ersten passenden Ordner. Vorhandene Serien und Filme findet MediaTaqqer in allen.
-    </MudText>
-    <div>
-        <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="AddLibrary">Zielordner hinzufügen</MudButton>
-    </div>
-
-    <MudDivider />
-
-    <MudText Typo="Typo.subtitle1">Eingangsordner</MudText>
     @foreach (var inbox in Settings.Inboxes)
     {
         <MudGrid @key="inbox" Spacing="2" Class="align-center">
@@ -83,36 +46,4 @@
 @code {
     /// <summary>Wird direkt bearbeitet.</summary>
     [Parameter, EditorRequired] public AppSettings Settings { get; set; } = null!;
-
-    /// <summary>Stand der zuletzt gespeicherten Einstellungen.</summary>
-    [Parameter, EditorRequired] public AppSettings Saved { get; set; } = null!;
-
-    /// <summary>Ein Zielordner. Eigene Zeilen, damit beim Wechsel der Kategorie keine im Formular springt.</summary>
-    private sealed class FolderRow
-    {
-        public required LibraryCategory Category { get; set; }
-        public required CategoryFolder Folder { get; init; }
-    }
-
-    private AppSettings? _shown;
-    private List<FolderRow> _rows = [];
-
-    protected override void OnParametersSet()
-    {
-        if (ReferenceEquals(_shown, Settings)) return;
-        _shown = Settings;
-        _rows = Settings.Categories.SelectMany(c => c.Folders.Select(f => new FolderRow { Category = c, Folder = f })).ToList();
-    }
-
-    private void Change(Action change)
-    {
-        change();
-        foreach (var category in Settings.Categories) category.Folders = _rows.Where(r => r.Category == category).Select(r => r.Folder).ToList();
-    }
-
-    private void AddLibrary() => Change(() =>
-    {
-        var kind = _rows.Exists(r => r.Category.Kind == MediaKind.Show) ? MediaKind.Movie : MediaKind.Show;
-        _rows.Add(new FolderRow { Category = Settings.GetCategories().GetDefault(kind) ?? Settings.Categories[0], Folder = new CategoryFolder() });
-    });
 }

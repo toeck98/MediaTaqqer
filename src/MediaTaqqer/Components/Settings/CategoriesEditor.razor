@@ -1,0 +1,132 @@
+@implements IDisposable
+@inject IDialogService DialogService
+@inject IFileAccessPolicy Policy
+@inject LibraryCatalog Catalog
+@inject LibraryJobs LibraryJobs
+@inject JobService Jobs
+@inject ISnackbar Snackbar
+
+@* Kategorien mit ihren Ordnern und Profilen. Gespeichert wird zusammen mit den übrigen Einstellungen. *@
+<MudStack Spacing="3">
+    @if (LibraryJobs.IsLibraryInUse)
+    {
+        <MudAlert Severity="Severity.Info" Dense="true">Bibliothek oder Eingang arbeiten gerade. Ordner ändern und Löschen geht danach wieder.</MudAlert>
+    }
+    @foreach (var warning in ImportSettingsValidator.GetWarnings(Settings, Saved))
+    {
+        <MudAlert @key="warning" Severity="Severity.Warning" Dense="true">
+            @warning Das ist noch so gespeichert und bleibt vorerst möglich. Trenne die Ordner, damit jeder Titel eindeutig zu einer Kategorie gehört.
+        </MudAlert>
+    }
+    @foreach (var category in Settings.Categories)
+    {
+        <MudPaper @key="category.Id" Outlined="true" Class="pa-3 category-card">
+            <div class="d-flex flex-wrap align-center gap-2">
+                <CategoryIcon Category="category" Size="Size.Medium" />
+                <MudText Typo="Typo.subtitle1" Class="font-weight-bold" Style="overflow-wrap: anywhere;">@category.Name</MudText>
+                <MudText Typo="Typo.body2" Color="Color.Secondary">@Describe(category)</MudText>
+                <MudSpacer />
+                <div>
+                    <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small" aria-label="@($"{category.Name} nach oben")" Disabled="@(category == Settings.Categories[0])"
+                                   OnClick="@(() => CategoryEditing.Move(Settings.Categories, category, -1))" />
+                    <MudIconButton Icon="@Icons.Material.Filled.ArrowDownward" Size="Size.Small" aria-label="@($"{category.Name} nach unten")" Disabled="@(category == Settings.Categories[^1])"
+                                   OnClick="@(() => CategoryEditing.Move(Settings.Categories, category, 1))" />
+                    <MudIconButton Icon="@Icons.Material.Filled.Edit" Size="Size.Small" aria-label="@($"{category.Name} bearbeiten")" OnClick="@(() => EditAsync(category))" />
+                    <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" aria-label="@($"{category.Name} löschen")" Disabled="LibraryJobs.IsLibraryInUse"
+                                   OnClick="@(() => RemoveAsync(category))" />
+                </div>
+            </div>
+            @foreach (var folder in category.Folders)
+            {
+                <div @key="folder" class="d-flex flex-wrap align-center gap-2 pl-8">
+                    <MudText Typo="Typo.body2" Style="overflow-wrap: anywhere;">@Policy.ToDisplayPath(folder.Path)</MudText>
+                    @if (category.Folders.Count > 1)
+                    {
+                        <MudButton Size="Size.Small" StartIcon="@Icons.Material.Filled.CallSplit" Disabled="LibraryJobs.IsLibraryInUse" OnClick="@(() => SplitAsync(category, folder))">In eigene Kategorie</MudButton>
+                    }
+                </div>
+            }
+            @if (category.Folders.Count == 0)
+            {
+                <MudText Typo="Typo.body2" Color="Color.Secondary" Class="pl-8">Noch kein Ordner</MudText>
+            }
+        </MudPaper>
+    }
+    <MudText Typo="Typo.caption" Color="Color.Secondary">
+        Kategorien ordnen nur, was schon da ist. Anlegen, Ändern und Löschen bewegt keine Datei.
+    </MudText>
+    <div>
+        <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="AddAsync">Kategorie hinzufügen</MudButton>
+    </div>
+</MudStack>
+
+@code {
+    /// <summary>Wird direkt bearbeitet.</summary>
+    [Parameter, EditorRequired] public AppSettings Settings { get; set; } = null!;
+
+    /// <summary>Stand der zuletzt gespeicherten Einstellungen.</summary>
+    [Parameter, EditorRequired] public AppSettings Saved { get; set; } = null!;
+
+    /// <summary>Andere Teile des Formulars zeigen die Kategorien mit an.</summary>
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    protected override void OnInitialized() => Jobs.OnChanged += Refresh;
+
+    private void Refresh(Job job) => InvokeAsync(StateHasChanged);
+
+    public void Dispose() => Jobs.OnChanged -= Refresh;
+
+    private static string Describe(LibraryCategory category)
+    {
+        var parts = new[] { CategoryStyles.GetKindName(category.Kind), category.Profile.Length > 0 ? $"Profil „{category.Profile}“" : null, category.IsDefault ? "Auffangkategorie" : null };
+        return string.Join(" · ", parts.Where(p => p != null));
+    }
+
+    private Task AddAsync() => ShowAsync(new LibraryCategory { Profile = CompliancePreset.German, Folders = [new CategoryFolder()] }, canChangeKind: true);
+
+    private Task EditAsync(LibraryCategory category) => ShowAsync(category, canChangeKind: false);
+
+    private async Task ShowAsync(LibraryCategory category, bool canChangeKind)
+    {
+        if (await CategoryDialog.ShowAsync(DialogService, category, Settings, Saved, canChangeKind) is not { } result) return;
+
+        CategoryEditing.Save(Settings.Categories, result);
+        await OnChanged.InvokeAsync();
+    }
+
+    /// <summary>Macht aus einem von mehreren Ordnern eine eigene Kategorie, etwa aus „/media/anime“ unter „Serien“.</summary>
+    private async Task SplitAsync(LibraryCategory source, CategoryFolder folder)
+    {
+        // Im Dialog zählt der Ordner schon nicht mehr zur alten Kategorie, sonst gälte er als doppelt
+        var settings = Settings.Clone();
+        settings.Categories[Settings.Categories.IndexOf(source)].Folders.RemoveAt(source.Folders.IndexOf(folder));
+        var name = Path.GetFileName(PathText.Normalize(folder.Path));
+        var draft = new LibraryCategory { Name = name.Length == 0 ? name : char.ToUpper(name[0]) + name[1..], Kind = source.Kind, Profile = source.Profile, Folders = [folder.Clone()] };
+        if (await CategoryDialog.ShowAsync(DialogService, draft, settings, Saved, canChangeKind: false) is not { } result) return;
+
+        source.Folders.Remove(folder);
+        CategoryEditing.Save(Settings.Categories, result);
+        await OnChanged.InvokeAsync();
+    }
+
+    private async Task RemoveAsync(LibraryCategory category)
+    {
+        if (CategoryEditing.GetRemoveProblem(Settings.Categories, category) is { } problem)
+        {
+            Snackbar.Add(problem, Severity.Warning);
+            return;
+        }
+
+        var categories = Settings.GetCategories();
+        var titles = await Task.Run(() => Catalog.GetTitles().Count(t => categories.FindByPath(t.Path)?.Id == category.Id));
+        var folders = category.Folders.Count == 0 ? string.Empty : $" mit {string.Join(", ", category.Folders.Select(f => $"„{Policy.ToDisplayPath(f.Path)}“"))}";
+        var confirmed = await DialogService.ShowMessageBoxAsync(
+            $"„{category.Name}“ löschen?",
+            $"Die Kategorie{folders} verschwindet aus MediaTaqqer. {(titles == 0 ? string.Empty : $"{titles} Titel {(titles == 1 ? "verlässt" : "verlassen")} mit dem nächsten Einlesen die Bibliothek. ")}Es werden keine Dateien gelöscht.",
+            yesText: "Löschen", cancelText: "Abbrechen");
+        if (confirmed != true || LibraryJobs.IsLibraryInUse) return;
+
+        Settings.Categories.Remove(category);
+        await OnChanged.InvokeAsync();
+    }
+}
