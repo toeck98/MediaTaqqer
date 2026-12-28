@@ -52,7 +52,7 @@ public sealed class SystemCheck(
         await _lock.WaitAsync(ct);
         try
         {
-            var groups = await Task.WhenAll(CheckToolsAsync(ct), CheckRootsAsync(ct), CheckDataDirectoryAsync(ct), CheckTmdbAsync(ct), CheckJellyfinAsync(ct));
+            var groups = await Task.WhenAll(CheckToolsAsync(ct), CheckRootsAsync(ct), CheckCategoriesAsync(ct), CheckDataDirectoryAsync(ct), CheckTmdbAsync(ct), CheckJellyfinAsync(ct));
             Latest = items = groups.SelectMany(g => g).ToList();
         }
         finally
@@ -103,6 +103,36 @@ public sealed class SystemCheck(
         }
 
         return [.. await Task.WhenAll(policy.Roots.Select(root => CheckFolderAsync($"Freigabe „{root.Name}“", () => CheckRoot(root), ct)))];
+    }
+
+    /// <summary>Ein Punkt je Kategorie mit Zielordnern. Den freien Platz nennen schon die Freigaben.</summary>
+    private async Task<List<SystemCheckItem>> CheckCategoriesAsync(CancellationToken ct)
+    {
+        var categories = (await settingsService.GetSettingsAsync()).GetCategories();
+        return [.. await Task.WhenAll(categories.GetUsable().Select(async category =>
+        {
+            var paths = categories.GetFolders().Where(f => f.Category == category).Select(f => f.Path).Distinct();
+            var folders = await Task.WhenAll(paths.Select(path => CheckFolderAsync(policy.ToDisplayPath(path), () => CheckTargetFolder(path), ct)));
+            var problems = folders.Where(f => f.State >= CheckState.Warning).ToList();
+            return new SystemCheckItem(
+                $"Kategorie „{category.Name}“",
+                folders.Max(f => f.State),
+                problems.Count > 0 ? string.Join(" ", problems.Select(p => $"{p.Name}: {p.Message}"))
+                : folders.Length == 1 ? "Der Zielordner ist bereit" : $"Alle {folders.Length} Zielordner sind bereit");
+        }))];
+    }
+
+    private (CheckState, string) CheckTargetFolder(string path)
+    {
+        // Gefragt ist, ob darin etwas entstehen darf: Der Ordner einer Freigabe selbst wäre immer abgelehnt
+        var denial = policy.GetDenialReason(Path.Combine(path, "Titel"), FileAccessKind.Write);
+        if (policy.GetDenialReason(path, FileAccessKind.Read) != null) return (CheckState.Warning, $"{denial}.");
+        if (!Directory.Exists(path)) return (CheckState.Error, "Der Ordner fehlt. Ist das Laufwerk verbunden?");
+        if (denial != null) return (CheckState.Warning, $"{denial}. Neues lässt sich dort nicht einsortieren.");
+
+        return GetWriteProblem(path) is { } problem
+            ? (CheckState.Warning, $"Keine Schreibrechte, Neues lässt sich dort nicht einsortieren: {problem}.")
+            : (CheckState.Ok, string.Empty);
     }
 
     private async Task<List<SystemCheckItem>> CheckDataDirectoryAsync(CancellationToken ct) =>

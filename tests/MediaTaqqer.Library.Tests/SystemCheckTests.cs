@@ -1,4 +1,5 @@
 using MediaTaqqer.Core.FileSystem;
+using MediaTaqqer.Core.Import;
 using MediaTaqqer.Library.Health;
 using MediaTaqqer.Library.Jellyfin;
 using MediaTaqqer.Library.MediaTools;
@@ -86,6 +87,75 @@ public sealed class SystemCheckTests : IDisposable
 
         Assert.Equal(CheckState.Error, Find(items, "Netzlaufwerk").State);
         Assert.Equal(CheckState.Ok, Find(items, "Archiv").State);
+    }
+
+    /// <param name="folders">Ab dem Testordner, z. B. „Medien/anime“.</param>
+    private async Task SaveCategoryAsync(string name, params string[] folders)
+    {
+        var settings = new SettingsService(_temp.Combine("settings.json"));
+        var current = await settings.GetSettingsAsync();
+        current.Categories.Add(new LibraryCategory
+        {
+            Id = name.ToLowerInvariant(), Name = name, Kind = MediaKind.Show, Folders = folders.Select(f => new CategoryFolder { Path = _temp.Combine(f.Split('/')) }).ToList()
+        });
+        await settings.SaveSettingsAsync(current);
+    }
+
+    [Fact]
+    public async Task Categories_ReportMissingAndReadOnlyFolders()
+    {
+        AddRoot("Medien");
+        AddRoot("Archiv", readOnly: true);
+        foreach (var folder in new[] { "Medien/anime", "Archiv/dokus", "privat" }) Directory.CreateDirectory(_temp.Combine(folder.Split('/')));
+        await SaveCategoryAsync("Anime", "Medien/anime");
+        await SaveCategoryAsync("Krimis", "Medien/anime2", "Medien/weg");
+        await SaveCategoryAsync("Dokus", "Archiv/dokus");
+        await SaveCategoryAsync("Fremd", "privat");
+        await SaveCategoryAsync("Leer");
+        Directory.CreateDirectory(_temp.Combine("Medien", "anime2"));
+
+        var items = await Create().RunAsync();
+
+        Assert.Equal((CheckState.Ok, "Der Zielordner ist bereit"), (Find(items, "„Anime“").State, Find(items, "„Anime“").Message));
+        Assert.Equal((CheckState.Error, "Medien:/weg: Der Ordner fehlt. Ist das Laufwerk verbunden?"), (Find(items, "„Krimis“").State, Find(items, "„Krimis“").Message));
+        Assert.Equal(CheckState.Warning, Find(items, "„Dokus“").State);
+        Assert.Contains("„Archiv“ ist schreibgeschützt", Find(items, "„Dokus“").Message);
+        Assert.Equal(CheckState.Warning, Find(items, "„Fremd“").State);
+        Assert.Contains("außerhalb der Freigaben", Find(items, "„Fremd“").Message);
+        Assert.Equal(4, items.Count(i => i.Name.StartsWith("Kategorie", StringComparison.Ordinal))); // ohne Ordner gibt es nichts zu prüfen
+        Assert.DoesNotContain(items, i => i.Message.Contains(_temp.Path));
+        Assert.Empty(Directory.EnumerateFileSystemEntries(_temp.Combine("Medien", "anime")));
+    }
+
+    /// <summary>Üblich ist auch, den Ordner einer Freigabe selbst als Zielordner zu nehmen.</summary>
+    [Fact]
+    public async Task CategoryInTheRootOfAShare_IsFine()
+    {
+        AddRoot("Serien");
+        AddRoot("Serien2");
+        await SaveCategoryAsync("Anime", "Serien", "Serien2");
+
+        Assert.Equal((CheckState.Ok, "Alle 2 Zielordner sind bereit"), (Find(await Create().RunAsync(), "„Anime“").State, Find(await Create().RunAsync(), "„Anime“").Message));
+    }
+
+    [Fact]
+    public async Task UnwritableCategoryFolder_IsAWarning()
+    {
+        if (OperatingSystem.IsWindows() || Environment.UserName == "root") return;
+
+        AddRoot("Medien");
+        var folder = Directory.CreateDirectory(_temp.Combine("Medien", "anime")).FullName;
+        await SaveCategoryAsync("Anime", "Medien/anime");
+        File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        try
+        {
+            var item = Find(await Create().RunAsync(), "„Anime“");
+            Assert.Equal((CheckState.Warning, "Medien:/anime: Keine Schreibrechte, Neues lässt sich dort nicht einsortieren: Zugriff verweigert."), (item.State, item.Message));
+        }
+        finally
+        {
+            File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
     }
 
     [Fact]
