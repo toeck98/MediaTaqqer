@@ -55,7 +55,7 @@ else
                     </CardHeaderContent>
                 </MudCardHeader>
                 <MudCardContent>
-                    <ImportSettingsEditor Settings="_settings" />
+                    <ImportSettingsEditor Settings="_settings" Saved="_saved" />
                 </MudCardContent>
             </MudCard>
         </MudItem>
@@ -329,12 +329,16 @@ else
 
 @code {
     private AppSettings? _settings;
+
+    /// <summary>Zuletzt gespeicherter Stand. Was dort schon ungünstig war, warnt nur.</summary>
+    private AppSettings _saved = new();
     private List<FileRootSettings> _roots = [];
     private List<FileRootSettings> _savedRoots = [];
 
     protected override async Task OnInitializedAsync()
     {
         _settings = await SettingsService.GetSettingsAsync();
+        _saved = _settings.Clone();
         _roots = FileAccessConfigurator.GetEffectiveRoots(_settings, FileAccessConfigurator.IsContainer);
         RememberSavedRoots();
     }
@@ -391,7 +395,7 @@ else
                 return;
             }
 
-            if (ImportSettingsValidator.GetProblem(_settings) is { } importProblem)
+            if (ImportSettingsValidator.GetProblem(_settings, _saved) is { } importProblem)
             {
                 Snackbar.Add(importProblem, Severity.Error);
                 return;
@@ -409,6 +413,7 @@ else
             try
             {
                 await SettingsService.SaveSettingsAsync(_settings);
+                _saved = _settings.Clone();
                 Snackbar.Add("Einstellungen erfolgreich gespeichert!", Severity.Success);
                 await SystemCheck.RunAsync();
             }

@@ -65,20 +65,24 @@ public sealed class LibraryScanner(
             // Einmal je Durchlauf: Wer währenddessen Zielordner ändert, soll nicht den halben Bestand aus dem Verzeichnis werfen
             var categories = (await settings.GetSettingsAsync()).GetCategories();
             var run = CreateRun();
-            var found =new List<(MediaKind Kind, string Path)>();
+            var found = new List<(MediaKind Kind, string Path)>();
             var gone = new List<long>();
-            foreach (var library in categories.GetFolders())
+
+            // Jeder Titel gehört zu genau einem Zielordner, auch wenn sich in alten Einstellungen welche überschneiden
+            var knownByRoot = run.Known.Values.Select(e => e.Title).ToLookup(t => categories.FindFolder(t.Path)?.Root);
+            foreach (var library in GetDistinctFolders(categories, run))
             {
-                var titles = await Task.Run(() => FindTitles(library, run, ct), ct);
+                var known = knownByRoot[library.Root].ToList();
+                var titles = await Task.Run(() => FindTitles(library, categories, known.Count > 0, run, ct), ct);
                 if (titles == null) continue;
 
                 found.AddRange(titles.Select(t => (library.Category.Kind, t)));
                 var present = titles.ToHashSet(StringComparer.Ordinal);
-                gone.AddRange(run.Known.Values.Select(e => e.Title).Where(t => PathText.IsEqualOrBelow(t.Path, library.Root) && !present.Contains(t.Path)).Select(t => t.Id));
+                gone.AddRange(known.Where(t => !present.Contains(t.Path)).Select(t => t.Id));
             }
 
             // Bibliotheken, die nicht mehr eingestellt sind
-            gone.AddRange(run.Known.Values.Select(e => e.Title).Where(t => categories.FindFolder(t.Path) == null).Select(t => t.Id));
+            gone.AddRange(knownByRoot[null].Select(t => t.Id));
 
             var done = 0;
             await Parallel.ForEachAsync(found, new ParallelOptions { MaxDegreeOfParallelism = MaxParallelTitles, CancellationToken = ct }, async (title, token) =>
@@ -147,10 +151,30 @@ public sealed class LibraryScanner(
         return new ScanSummary(titles, run.Files, run.ReadFiles, problems);
     }
 
+    /// <summary>Ein mehrfach eingetragener Ordner wird nur einmal gelesen, sonst gewänne zufällig der zuletzt gespeicherte Eintrag.</summary>
+    private List<LibraryFolder> GetDistinctFolders(CategorySet categories, Run run)
+    {
+        var folders = new List<LibraryFolder>();
+        foreach (var same in categories.GetFolders().GroupBy(f => f.Root, StringComparer.FromComparison(PathText.Comparison)))
+        {
+            var first = same.First();
+            folders.Add(first);
+            if (same.Any(f => f.Category != first.Category))
+            {
+                run.Problems.Enqueue(new ScanProblem(policy.ToDisplayPath(first.Root), $"Der Ordner ist mehrfach eingetragen und wird nur für „{first.Category.Name}“ eingelesen"));
+            }
+        }
+
+        return folders;
+    }
+
     /// <summary>Titelordner einer Bibliothek, <c>null</c>, wenn sie gerade nicht verlässlich lesbar ist.</summary>
-    private List<string>? FindTitles(LibraryFolder library, Run run, CancellationToken ct)
+    /// <param name="hasKnownTitles">Laut Verzeichnis liegt dort etwas.</param>
+    private List<string>? FindTitles(LibraryFolder library, CategorySet categories, bool hasKnownTitles, Run run, CancellationToken ct)
     {
         var root = library.Root;
+        // Liegt ein anderer Zielordner darin, sind dessen Titel nicht Sache dieses Ordners
+        var inner = categories.GetFolders().Select(f => f.Root).Where(r => r.Length > root.Length && PathText.IsEqualOrBelow(r, root)).ToList();
         var titles = new List<string>();
         try
         {
@@ -158,11 +182,11 @@ public sealed class LibraryScanner(
             if (library.Category.Kind == MediaKind.Show)
             {
                 // Eine Serie darf „Extras“ heißen, daher gelten hier nur die Systemordner
-                titles.AddRange(GetFolders(root, MediaFolders.IsHidden));
+                titles.AddRange(GetFolders(root, MediaFolders.IsHidden).Where(d => !inner.Exists(r => PathText.IsEqualOrBelow(r, d))));
                 var loose = Directory.EnumerateFiles(root).Count(FileService.IsVideo);
                 if (loose > 0) run.Problems.Enqueue(new ScanProblem(policy.ToDisplayPath(root), $"{loose} Videos liegen ohne Serienordner direkt in der Bibliothek und werden übergangen"));
             }
-            else FindMovies(root, isRoot: true, titles, run, ct);
+            else FindMovies(root, isRoot: true, inner, titles, run, ct);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -171,7 +195,7 @@ public sealed class LibraryScanner(
         }
 
         // Ein nicht eingebundenes Netzlaufwerk sieht aus wie ein leerer Ordner
-        if (titles.Count == 0 && run.Known.Keys.Any(p => PathText.IsEqualOrBelow(p, root)))
+        if (titles.Count == 0 && hasKnownTitles)
         {
             run.Problems.Enqueue(new ScanProblem(policy.ToDisplayPath(root), "Der Ordner ist plötzlich leer, vermutlich fehlt das Laufwerk. Der Bestand bleibt unverändert"));
             return null;
@@ -181,7 +205,8 @@ public sealed class LibraryScanner(
     }
 
     /// <summary>Ein Ordner mit Videos ist ein Film. Ordner ohne Videos dürfen Filme gruppieren, z. B. „Marvel/Iron Man (2008)“.</summary>
-    private void FindMovies(string folder, bool isRoot, List<string> titles, Run run, CancellationToken ct)
+    /// <param name="inner">Andere Zielordner in dieser Bibliothek.</param>
+    private void FindMovies(string folder, bool isRoot, List<string> inner, List<string> titles, Run run, CancellationToken ct)
     {
         ct.ThrowIfCancellationRequested();
         var videos = Directory.EnumerateFiles(folder).Where(f => FileService.IsVideo(f) && !IsExtra(f)).ToList();
@@ -195,11 +220,11 @@ public sealed class LibraryScanner(
             return;
         }
 
-        foreach (var subfolder in GetFolders(folder, MediaFolders.IsIgnored))
+        foreach (var subfolder in GetFolders(folder, MediaFolders.IsIgnored).Where(d => !inner.Exists(r => r.Equals(d, PathText.Comparison))))
         {
             try
             {
-                FindMovies(subfolder, isRoot: false, titles, run, ct);
+                FindMovies(subfolder, isRoot: false, inner, titles, run, ct);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {

@@ -336,8 +336,8 @@ public sealed class ImportExecutorTests : IDisposable
     public async Task SeveralMatchingFolders_CanBeChosen()
     {
         AddToLibrary("serien/Dark (2017)/x.txt");
-        await _fixture.ConfigureAsync(s => s.Libraries.Add(new LibrarySettings { Kind = MediaKind.Show, Path = _fixture.Temp.Combine("filme") }));
-        AddToLibrary("filme/Dark (2017)/x.txt");
+        await _fixture.ConfigureAsync(s => s.Libraries.Add(new LibrarySettings { Kind = MediaKind.Show, Path = _fixture.Temp.Combine("serien2") }));
+        AddToLibrary("serien2/Dark (2017)/x.txt");
         _fixture.Add("Dark.S01E01.mkv");
 
         var plan = Assert.Single(await _fixture.PlanAsync());

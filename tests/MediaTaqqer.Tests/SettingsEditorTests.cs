@@ -44,7 +44,7 @@ public sealed class SettingsEditorTests : BunitContext, IAsyncLifetime
     public async Task Folders_CanBeAddedMovedAndRemoved()
     {
         var settings = await _fixture.Settings.GetSettingsAsync();
-        var editor = Render<ImportSettingsEditor>(p => p.Add(e => e.Settings, settings));
+        var editor = Render<ImportSettingsEditor>(p => p.Add(e => e.Settings, settings).Add(e => e.Saved, settings.Clone()));
         Assert.Equal(["Serien", "Filme"], editor.FindComponents<MudSelect<LibraryCategory>>().Select(s => s.Find("input").GetAttribute("value")));
 
         await ClickAsync(editor, "Zielordner hinzufügen");
@@ -66,6 +66,19 @@ public sealed class SettingsEditorTests : BunitContext, IAsyncLifetime
 
         await _fixture.Settings.SaveSettingsAsync(settings);
         Assert.Equal(["neu"], Folders(await _fixture.Settings.GetSettingsAsync(), MediaKind.Show));
+    }
+
+    [Fact]
+    public async Task SavedOverlap_IsShownUntilItIsResolved()
+    {
+        await _fixture.ConfigureAsync(s => s.Libraries.Add(new LibrarySettings { Kind = MediaKind.Show, Path = _fixture.Temp.Combine("serien", "anime") }));
+        var settings = await _fixture.Settings.GetSettingsAsync();
+        var editor = Render<ImportSettingsEditor>(p => p.Add(e => e.Settings, settings).Add(e => e.Saved, settings.Clone()));
+        Assert.Contains("„anime“ liegt im Zielordner „serien“", editor.Find(".mud-alert").TextContent);
+
+        await ClickAsync(editor, "Zielordner entfernen");
+
+        Assert.Empty(editor.FindAll(".mud-alert"));
     }
 
     [Fact]

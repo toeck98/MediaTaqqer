@@ -67,9 +67,9 @@ internal sealed class ImportFixture : IDisposable
         var matcher = new TitleMatcher(tmdb, decisions);
         Analyzer = new ImportAnalyzer(new FileService(TestAccess.Everything), _details, matcher, EpisodeResolver, decisions);
         Catalog = new LibraryCatalog(_database);
-        Scanner = new LibraryScanner(Catalog, _settings, new FileService(TestAccess.Everything), TestAccess.Everything, _details, matcher, EpisodeResolver, tmdb, Clock);
-
         var access = Access = new TestAccess(Temp.Path);
+        Scanner = new LibraryScanner(Catalog, _settings, new FileService(TestAccess.Everything), access, _details, matcher, EpisodeResolver, tmdb, Clock);
+
         var bin = new RecycleBin(access, TestAccess.Operations, Disks);
         _mkvTool = new MkvToolService(_settings, Processes, access);
         var transfer = new FileTransfer(access, TestAccess.Operations, Disks);

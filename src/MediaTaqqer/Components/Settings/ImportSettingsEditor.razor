@@ -21,6 +21,12 @@
             </MudItem>
         </MudGrid>
     }
+    @foreach (var warning in ImportSettingsValidator.GetWarnings(Settings, Saved))
+    {
+        <MudAlert @key="warning" Severity="Severity.Warning" Dense="true">
+            @warning Das ist noch so gespeichert und bleibt vorerst möglich. Trenne die Ordner, damit jeder Titel eindeutig zu einer Bibliothek gehört.
+        </MudAlert>
+    }
     <MudText Typo="Typo.caption" Color="Color.Secondary">
         Neue Titel kommen in den ersten passenden Ordner. Vorhandene Serien und Filme findet MediaTaqqer in allen.
     </MudText>
@@ -77,6 +83,9 @@
 @code {
     /// <summary>Wird direkt bearbeitet.</summary>
     [Parameter, EditorRequired] public AppSettings Settings { get; set; } = null!;
+
+    /// <summary>Stand der zuletzt gespeicherten Einstellungen.</summary>
+    [Parameter, EditorRequired] public AppSettings Saved { get; set; } = null!;
 
     /// <summary>Ein Zielordner. Eigene Zeilen, damit beim Wechsel der Kategorie keine im Formular springt.</summary>
     private sealed class FolderRow
