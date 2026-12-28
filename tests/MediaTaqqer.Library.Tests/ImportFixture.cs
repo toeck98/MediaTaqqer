@@ -69,7 +69,7 @@ internal sealed class ImportFixture : IDisposable
         Scanner = new LibraryScanner(Catalog, _settings, new FileService(TestAccess.Everything), TestAccess.Everything, _details, matcher, EpisodeResolver, tmdb, Clock);
 
         var access = new TestAccess(Temp.Path);
-        var bin = new RecycleBin(access, TestAccess.Operations);
+        var bin = new RecycleBin(access, TestAccess.Operations, Disks);
         _mkvTool = new MkvToolService(_settings, Processes, access);
         History = new OperationHistory(_database, TestAccess.Operations, bin, _mkvTool);
         History.Initialize();
@@ -193,14 +193,20 @@ internal sealed class ImportFixture : IDisposable
     public Task<List<ImportFileResult>> ExecuteAsync(IReadOnlyList<ImportPlanItem> plan, IProgress<int>? progress = null, CancellationToken ct = default) =>
         _executor.ExecuteAsync(plan, Inbox, progress, ct);
 
-    /// <summary>Alle Dateien unter einem Ordner, mit „/“ als Trenner.</summary>
-    public List<string> FilesIn(string folder) => !Directory.Exists(Temp.Combine(folder))
+    /// <summary>Alle Dateien unter einem Ordner, mit „/“ als Trenner. Auf eigenen Laufwerken liegt der Papierkorb mit darin.</summary>
+    public List<string> FilesIn(string folder, bool withRecycleBins = false) => !Directory.Exists(Temp.Combine(folder))
         ? []
         : Directory.GetFiles(Temp.Combine(folder), "*", SearchOption.AllDirectories)
-            .Select(f => Path.GetRelativePath(Temp.Combine(folder), f).Replace('\\', '/')).Order(StringComparer.Ordinal).ToList();
+            .Select(f => Path.GetRelativePath(Temp.Combine(folder), f).Replace('\\', '/'))
+            .Where(f => withRecycleBins || !f.Split('/').Contains(RecycleBin.FolderName))
+            .Order(StringComparer.Ordinal).ToList();
 
-    /// <summary>Namen der Dateien im Papierkorb.</summary>
-    public List<string> Discarded => FilesIn(RecycleBin.FolderName).Select(f => f.Split('/')[^1]).Where(f => f != ".ignore").ToList();
+    /// <summary>Namen der Dateien in den Papierkörben aller Laufwerke.</summary>
+    public List<string> Discarded => FilesIn(".", withRecycleBins: true)
+        .Where(f => f.Split('/').Contains(RecycleBin.FolderName))
+        .Select(f => f.Split('/')[^1])
+        .Where(f => f != ".ignore")
+        .ToList();
 
     public void Dispose()
     {

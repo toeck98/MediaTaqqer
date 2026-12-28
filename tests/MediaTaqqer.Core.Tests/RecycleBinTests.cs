@@ -70,13 +70,50 @@ public sealed class RecycleBinTests : IDisposable
     {
         var policy = new FileAccessPolicy();
         policy.SetRoots([new FileRootSettings { Name = "Nur lesen", Path = _temp.Combine("ro"), ReadOnly = true }]);
-        var bin = new RecycleBin(policy, new FileOperations(policy));
+        var bin = new RecycleBin(policy, new FileOperations(policy), new FakeDisks());
         var readOnly = _temp.CreateFile("ro/a.txt");
         var outside = _temp.CreateFile("b.txt");
 
         Assert.Throws<FileAccessDeniedException>(() => bin.Discard(readOnly));
         Assert.Throws<FileAccessDeniedException>(() => bin.Discard(outside));
         Assert.True(File.Exists(readOnly) && File.Exists(outside));
+    }
+
+    /// <summary>Eine Freigabe über allen Platten ist im Container der Normalfall.</summary>
+    [Fact]
+    public void EveryDrive_HasItsOwnRecycleBin()
+    {
+        var bin = TestAccess.RecycleBinIn(_temp.Path, _time, new FakeDisks().Add(_temp.Combine("platte1")).Add(_temp.Combine("platte2", "serien")));
+
+        Assert.Equal(_temp.Combine("platte1", RecycleBin.FolderName, "2026-12-01", "Dark", "a.mkv"), bin.Discard(_temp.CreateFile("platte1/Dark/a.mkv")));
+        Assert.Equal(_temp.Combine("platte2", "serien", RecycleBin.FolderName, "2026-12-01", "b.mkv"), bin.Discard(_temp.CreateFile("platte2/serien/b.mkv")));
+        Assert.Equal(_temp.Combine(RecycleBin.FolderName, "2026-12-01", "platte2", "c.mkv"), bin.Discard(_temp.CreateFile("platte2/c.mkv")));
+
+        Assert.Equal(3, Assert.Single(bin.GetContents()).FileCount);
+        _time.Now = _time.Now.AddDays(31);
+        Assert.Equal(3, bin.Purge(30));
+        Assert.Empty(bin.GetContents());
+    }
+
+    [Fact]
+    public void DriveInAnInnerRoot_BelongsOnlyToThatRoot()
+    {
+        var policy = new FileAccessPolicy();
+        policy.SetRoots(
+        [
+            new FileRootSettings { Name = "Alles", Path = _temp.Path },
+            new FileRootSettings { Name = "Archiv", Path = _temp.Combine("archiv"), ReadOnly = true },
+            new FileRootSettings { Name = "Serien", Path = _temp.Combine("platte1", "serien") }
+        ]);
+        var bin = new RecycleBin(policy, new FileOperations(policy), new FakeDisks().Add(_temp.Combine("platte1")).Add(_temp.Combine("archiv")), _time);
+
+        // Der Einhängepunkt liegt über der Freigabe, höher als sie darf der Papierkorb nicht liegen
+        Assert.StartsWith(_temp.Combine("platte1", "serien", RecycleBin.FolderName), bin.Discard(_temp.CreateFile("platte1/serien/a.mkv")));
+        var kept = _temp.CreateFile($"archiv/{RecycleBin.FolderName}/2026-01-01/alt.mkv");
+
+        Assert.Equal([("Archiv", 1), ("Serien", 1)], bin.GetContents().Select(c => (c.Root.Name, c.FileCount)));
+        Assert.Equal(1, bin.Empty());
+        Assert.True(File.Exists(kept));
     }
 
     [Fact]
