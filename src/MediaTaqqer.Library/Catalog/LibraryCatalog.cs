@@ -13,7 +13,7 @@ namespace MediaTaqqer.Library.Catalog;
 /// </summary>
 public sealed class LibraryCatalog(AppDatabase database)
 {
-    private static readonly IReadOnlyList<SchemaMigration> Migrations =
+    internal static readonly IReadOnlyList<SchemaMigration> Migrations =
     [
         new("catalog", 1, """
             CREATE TABLE catalog_titles (
@@ -54,7 +54,12 @@ public sealed class LibraryCatalog(AppDatabase database)
             ) WITHOUT ROWID;
             CREATE TABLE catalog_manual_matches (path TEXT PRIMARY KEY, tmdb_id INTEGER NOT NULL);
             """),
-        new("catalog", 2, "CREATE TABLE catalog_title_profiles (kind TEXT NOT NULL, tmdb_id INTEGER NOT NULL, profile TEXT NOT NULL, PRIMARY KEY (kind, tmdb_id));")
+        new("catalog", 2, "CREATE TABLE catalog_title_profiles (kind TEXT NOT NULL, tmdb_id INTEGER NOT NULL, profile TEXT NOT NULL, PRIMARY KEY (kind, tmdb_id));"),
+        // Bleibt leer, wenn der Titel gerade nicht im Verzeichnis steht. Die Spalte darf leer sein, damit auch v2.5.0 noch schreiben kann
+        new("catalog", 3, """
+            ALTER TABLE catalog_manual_matches ADD COLUMN kind TEXT;
+            UPDATE catalog_manual_matches SET kind = (SELECT t.kind FROM catalog_titles t WHERE t.path = catalog_manual_matches.path);
+            """)
     ];
 
     private readonly Lazy<AppDatabase> _database = new(() =>
@@ -164,10 +169,15 @@ public sealed class LibraryCatalog(AppDatabase database)
     /// <summary>Der Ordner des Titels heißt jetzt anders. Eine Zuordnung von Hand gilt weiter, auch falls das Umbenennen zurückgenommen wird.</summary>
     public void ChangePath(CatalogTitle title, string newPath)
     {
-        if (FindManualMatch(title.Path) is { } manual) RememberManualMatch(newPath, manual);
         lock (_writeLock)
         {
             using var connection = _database.Value.OpenConnection();
+            connection.Execute(
+                """
+                INSERT INTO catalog_manual_matches (path, tmdb_id, kind) SELECT $new, tmdb_id, kind FROM catalog_manual_matches WHERE path = $old
+                ON CONFLICT (path) DO UPDATE SET tmdb_id = excluded.tmdb_id, kind = excluded.kind
+                """,
+                ("$new", newPath), ("$old", title.Path));
             connection.Execute("UPDATE OR REPLACE catalog_titles SET path = $new WHERE path = $old", ("$new", newPath), ("$old", title.Path));
         }
     }
@@ -195,21 +205,28 @@ public sealed class LibraryCatalog(AppDatabase database)
         NotifyChanged();
     }
 
-    /// <summary>Zuordnung, die jemand für diesen Ordner von Hand festgelegt hat.</summary>
-    public int? FindManualMatch(string path)
+    /// <summary>
+    /// Zuordnung, die jemand für diesen Ordner von Hand festgelegt hat. TMDb zählt Serien und Filme getrennt, deshalb gilt sie nur
+    /// für ihre Art. Ältere ohne Art gelten immer.
+    /// </summary>
+    public int? FindManualMatch(string path, MediaKind kind)
     {
         using var connection = _database.Value.OpenConnection();
-        return (int?)connection.Scalar<long?>("SELECT tmdb_id FROM catalog_manual_matches WHERE path = $path", ("$path", path));
+        return (int?)connection.Scalar<long?>(
+            "SELECT tmdb_id FROM catalog_manual_matches WHERE path = $path AND (kind IS NULL OR kind = $kind)", ("$path", path), ("$kind", kind.ToString()));
     }
 
-    public void RememberManualMatch(string path, int tmdbId)
+    public void RememberManualMatch(string path, MediaKind kind, int tmdbId)
     {
         lock (_writeLock)
         {
             using var connection = _database.Value.OpenConnection();
             connection.Execute(
-                "INSERT INTO catalog_manual_matches (path, tmdb_id) VALUES ($path, $tmdb) ON CONFLICT (path) DO UPDATE SET tmdb_id = excluded.tmdb_id",
-                ("$path", path), ("$tmdb", tmdbId));
+                """
+                INSERT INTO catalog_manual_matches (path, tmdb_id, kind) VALUES ($path, $tmdb, $kind)
+                ON CONFLICT (path) DO UPDATE SET tmdb_id = excluded.tmdb_id, kind = excluded.kind
+                """,
+                ("$path", path), ("$tmdb", tmdbId), ("$kind", kind.ToString()));
         }
     }
 

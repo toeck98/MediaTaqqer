@@ -130,7 +130,7 @@ public sealed class LibraryScanner(
     {
         // Vorher prüfen, damit keine unbrauchbare Zuordnung gespeichert wird
         await titleMatcher.GetTitleAsync(title.Kind, tmdbId, ct);
-        catalog.RememberManualMatch(title.Path, tmdbId);
+        catalog.RememberManualMatch(title.Path, title.Kind, tmdbId);
         await ScanTitlesAsync([(title.Kind, title.Path)], ct);
     }
 
@@ -274,9 +274,11 @@ public sealed class LibraryScanner(
         // Leere Serienordner gehören niemandem, bekannte dürfen leer werden
         if (files.Count == 0 && kind == MediaKind.Show && known == null) return;
 
-        var (title, episodes) = await MatchAsync(kind, path, files, known?.Title, run, ct);
+        // Hat der Zielordner die Art gewechselt, sagt die bisherige Erkennung nichts mehr. Die gelesenen Dateien gelten weiter
+        var isOtherKind = known != null && known.Title.Kind != kind;
+        var (title, episodes) = await MatchAsync(kind, path, files, isOtherKind ? null : known?.Title, run, ct);
         if (kind == MediaKind.Show && title.TmdbId is { } showId) files = await ResolveAbsoluteAsync(showId, files, run, ct);
-        catalog.Save(title, files, episodes);
+        catalog.Save(title, files, isOtherKind ? episodes ?? [] : episodes);
         Interlocked.Add(ref run.Files, files.Count);
     }
 
@@ -330,7 +332,7 @@ public sealed class LibraryScanner(
     private async Task<(CatalogTitle Title, IReadOnlyList<CatalogEpisode>? Episodes)> MatchAsync(
         MediaKind kind, string path, List<CatalogFile> files, CatalogTitle? known, Run run, CancellationToken ct)
     {
-        var manual = catalog.FindManualMatch(path);
+        var manual = catalog.FindManualMatch(path, kind);
         var isFresh = known is { IsMatched: true, RefreshedAt: { } refreshed } && _timeProvider.GetUtcNow() - refreshed < RefreshAfter && (manual == null || manual == known.TmdbId);
         if (isFresh) return (manual == null ? known! : known! with { MatchState = TitleMatchState.Manual, Note = null }, null);
 

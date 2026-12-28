@@ -1,5 +1,6 @@
 using MediaTaqqer.Core.Import;
 using MediaTaqqer.Library.Catalog;
+using MediaTaqqer.Library.Data;
 using MediaTaqqer.Library.Settings;
 
 namespace MediaTaqqer.Library.Tests;
@@ -82,6 +83,95 @@ public sealed class LibraryFoldersTests : IDisposable
         Assert.Equal((1, 1), (summary.Titles, summary.Files));
         Assert.Contains("„Serien“", Assert.Single(summary.Problems).Reason);
         Assert.Equal(["Show alles/Dark (2017) Sure 1"], Titles);
+    }
+
+    // ---------- Wechsel der Art (B4, B5) ----------
+
+    [Fact]
+    public async Task ChangedKind_IsMatchedAgainAtOnce()
+    {
+        Add("serien/Inception (2010)/Inception (2010).mkv");
+        await ScanAsync();
+        Assert.Equal(["Show serien/Inception (2010) Open "], Titles);
+
+        await SetLibrariesAsync((MediaKind.Movie, "serien"));
+        await ScanAsync();
+        Assert.Equal(["Movie serien/Inception (2010) Sure 10"], Titles);
+
+        // Auch ein sicher erkannter Titel bleibt nicht bis zum nächsten Auffrischen stehen
+        await SetLibrariesAsync((MediaKind.Show, "serien"));
+        Assert.Equal(0, (await ScanAsync()).ReadFiles);
+        Assert.Equal(["Show serien/Inception (2010) Open "], Titles);
+    }
+
+    [Fact]
+    public async Task ChangedKind_WithoutTmdb_KeepsNothingOfTheOldTitle()
+    {
+        Add("serien/Dark (2017)/Dark S01E01.mkv");
+        await ScanAsync();
+        Assert.NotEmpty(Assert.Single(_fixture.Catalog.GetEntries()).Episodes);
+        await _fixture.ConfigureAsync(s =>
+        {
+            s.TmdbApiKey = "";
+            s.Libraries = Libraries((MediaKind.Movie, "serien"));
+        });
+
+        await ScanAsync();
+
+        Assert.Equal(["Movie serien/Dark (2017) Open "], Titles);
+        Assert.Empty(Assert.Single(_fixture.Catalog.GetEntries()).Episodes);
+    }
+
+    [Fact]
+    public async Task ManualMatch_IsNotUsedForTheOtherKind()
+    {
+        Add("serien/Inception (2010)/Inception (2010).mkv");
+        await ScanAsync();
+        await _fixture.Scanner.AssignAsync(Assert.Single(_fixture.Catalog.GetTitles()), 4);
+        Assert.Equal(["Show serien/Inception (2010) Manual 4"], Titles);
+
+        await SetLibrariesAsync((MediaKind.Movie, "serien"));
+        await ScanAsync();
+        Assert.Equal(["Movie serien/Inception (2010) Sure 10"], Titles);
+
+        await SetLibrariesAsync((MediaKind.Show, "serien"));
+        await ScanAsync();
+        Assert.Equal(["Show serien/Inception (2010) Manual 4"], Titles);
+    }
+
+    [Fact]
+    public void OldManualMatches_GetTheKindOfTheirTitle()
+    {
+        using var database = new AppDatabase(_fixture.Temp.Combine("alt.db"));
+        database.EnsureSchema(LibraryCatalog.Migrations.Where(m => m.Version <= 2).ToList());
+        using (var connection = database.OpenConnection())
+        {
+            connection.Execute("""
+                INSERT INTO catalog_titles (kind, path, title, original_title, match_state) VALUES ('Show', '/serien/Dark', 'Dark', '', 'Manual');
+                INSERT INTO catalog_manual_matches (path, tmdb_id) VALUES ('/serien/Dark', 1), ('/weg/Dune', 2);
+                """);
+        }
+
+        var catalog = new LibraryCatalog(database);
+
+        Assert.Equal(1, catalog.FindManualMatch("/serien/Dark", MediaKind.Show));
+        Assert.Null(catalog.FindManualMatch("/serien/Dark", MediaKind.Movie));
+
+        // Ohne Titel im Verzeichnis ist die Art unbekannt, dann gilt die Zuordnung wie bisher immer
+        Assert.Equal(2, catalog.FindManualMatch("/weg/Dune", MediaKind.Show));
+        Assert.Equal(2, catalog.FindManualMatch("/weg/Dune", MediaKind.Movie));
+
+        catalog.ChangePath(Assert.Single(catalog.GetTitles()), "/serien/Dark (2017)");
+        Assert.Equal(1, catalog.FindManualMatch("/serien/Dark (2017)", MediaKind.Show));
+        Assert.Null(catalog.FindManualMatch("/serien/Dark (2017)", MediaKind.Movie));
+
+        // So schreibt v2.5.0 nach einem Rückweg in dieselbe Datenbank
+        using (var connection = database.OpenConnection())
+        {
+            connection.Execute("INSERT INTO catalog_manual_matches (path, tmdb_id) VALUES ('/serien/Neu', 3) ON CONFLICT (path) DO UPDATE SET tmdb_id = excluded.tmdb_id");
+        }
+
+        Assert.Equal(3, catalog.FindManualMatch("/serien/Neu", MediaKind.Show));
     }
 
     // ---------- Eine Momentaufnahme je Einlesen ----------

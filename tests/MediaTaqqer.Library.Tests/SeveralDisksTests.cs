@@ -228,7 +228,7 @@ public sealed class SeveralDisksTests : IDisposable
     {
         AddTo(1, "Dark (2017)/Season 01/Dark S01E01.mkv");
         AddTo(2, "Zeitreisen/Season 01/S01E02.mkv");
-        _fixture.Catalog.RememberManualMatch(Path.Combine(_second, "Zeitreisen"), 1);
+        _fixture.Catalog.RememberManualMatch(Path.Combine(_second, "Zeitreisen"), MediaKind.Show, 1);
         await _fixture.Scanner.ScanAsync();
 
         var plan = await PlanSingleAsync();

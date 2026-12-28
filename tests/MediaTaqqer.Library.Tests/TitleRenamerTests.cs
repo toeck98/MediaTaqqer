@@ -62,7 +62,7 @@ public sealed class TitleRenamerTests : IDisposable
         var title = Assert.Single(_fixture.Catalog.GetTitles());
         Assert.Equal((4, TitleMatchState.Manual), (title.TmdbId, title.MatchState));
         Assert.StartsWith("The Office (2001)", Path.GetFileName(title.Path));
-        Assert.Equal(4, _fixture.Catalog.FindManualMatch(title.Path));
+        Assert.Equal(4, _fixture.Catalog.FindManualMatch(title.Path, title.Kind));
     }
 
     [Fact]
