@@ -82,6 +82,7 @@
         {
             CategoryStyles.GetKindName(category.Kind),
             category.Profile.Length > 0 ? $"Profil „{category.Profile}“" : null,
+            category.TitleLanguage is { } language ? $"Titel: {TitleLanguages.Describe(language)}" : null,
             category.Naming != null ? "eigene Vorlagen" : null,
             category.IsDefault ? "Auffangkategorie" : null
         };
@@ -114,6 +115,7 @@
             Kind = source.Kind,
             Profile = source.Profile,
             Naming = source.Naming,
+            TitleLanguage = source.TitleLanguage,
             Folders = [folder.Clone()]
         };
         if (await CategoryDialog.ShowAsync(DialogService, draft, settings, Saved, canChangeKind: false) is not { } result) return;

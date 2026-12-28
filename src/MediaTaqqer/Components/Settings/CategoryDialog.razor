@@ -79,6 +79,14 @@
             <MudExpansionPanels Elevation="0" Outlined="true">
                 <MudExpansionPanel Text="Abweichend von den Vorgaben" @bind-Expanded="_showsOverrides">
                     <MudStack Spacing="3">
+                        <MudSelect T="string" Value="@(Category.TitleLanguage ?? GlobalLanguage)" ValueChanged="SetTitleLanguage" Label="Titelsprache" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                   HelperText="Für Titel und Folgen. Die Bibliothek lädt sie beim nächsten Einlesen neu.">
+                            <MudSelectItem T="string" Value="GlobalLanguage">Wie global: @TitleLanguages.Describe(Settings.GetTitleLanguage())</MudSelectItem>
+                            @foreach (var code in _languages)
+                            {
+                                <MudSelectItem T="string" Value="code">@TitleLanguages.Describe(code)</MudSelectItem>
+                            }
+                        </MudSelect>
                         <div>
                             <MudSwitch T="bool" Value="@(Category.Naming != null)" ValueChanged="SetOwnNaming" Color="Color.Primary" Label="Eigene Vorlagen" />
                             <MudText Typo="Typo.caption" Color="Color.Secondary">
@@ -129,8 +137,12 @@
     [Parameter, EditorRequired] public AppSettings Saved { get; set; } = null!;
     [Parameter] public bool CanChangeKind { get; set; }
 
+    /// <summary>Auswahl ohne eigene Sprache.</summary>
+    private const string GlobalLanguage = "global";
+
     private string? _problem;
     private bool _showsOverrides;
+    private List<string> _languages = [];
 
     private bool IsNew => Category.Id.Length == 0;
     private string? ChosenColor => CategoryStyles.GetColor(Category.Color);
@@ -141,12 +153,16 @@
     protected override void OnInitialized()
     {
         // Wer schon etwas abweichend eingestellt hat, soll es sehen
-        _showsOverrides = Category.Naming != null;
+        _showsOverrides = Category.Naming != null || Category.TitleLanguage != null;
+        // Eine von Hand eingetragene Sprache bleibt wählbar
+        _languages = TitleLanguages.Codes.Append(Category.TitleLanguage).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         Jobs.OnChanged += Refresh;
     }
 
     /// <summary>Eigene Vorlagen beginnen als Kopie der globalen.</summary>
     private void SetOwnNaming(bool isOwn) => Category.Naming = isOwn ? Settings.LibraryNaming with { } : null;
+
+    private void SetTitleLanguage(string? language) => Category.TitleLanguage = language == GlobalLanguage ? null : language;
 
     private void Refresh(Job job) => InvokeAsync(StateHasChanged);
 

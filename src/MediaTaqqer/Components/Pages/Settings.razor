@@ -171,10 +171,10 @@ else
                         <MudSelect @bind-Value="_settings.TmdbLanguage"
                                    Label="Bevorzugte Sprache"
                                    Variant="Variant.Outlined">
-                            <MudSelectItem Value="@("de-DE")">Deutsch (de-DE)</MudSelectItem>
-                            <MudSelectItem Value="@("en-US")">Englisch (en-US)</MudSelectItem>
-                            <MudSelectItem Value="@("fr-FR")">Französisch (fr-FR)</MudSelectItem>
-                            <MudSelectItem Value="@("es-ES")">Spanisch (es-ES)</MudSelectItem>
+                            @foreach (var code in TitleLanguages.Codes)
+                            {
+                                <MudSelectItem Value="code">@TitleLanguages.Describe(code)</MudSelectItem>
+                            }
                         </MudSelect>
                     </MudStack>
                 </MudCardContent>
@@ -415,9 +415,11 @@ else
             {
                 await SettingsService.SaveSettingsAsync(_settings);
                 var hasNewFolders = !CategoryEditing.HaveSameFolders(_saved.Categories, _settings.Categories);
+                var hasNewLanguages = !_saved.HasSameTitleLanguages(_settings);
                 _saved = _settings.Clone();
                 Snackbar.Add("Einstellungen erfolgreich gespeichert!", Severity.Success);
-                if (hasNewFolders) OfferScan();
+                if (hasNewFolders) OfferScan("Die Zielordner haben sich geändert. Die Bibliothek zeigt das erst nach dem Einlesen.");
+                else if (hasNewLanguages) OfferScan("Die Titelsprache hat sich geändert. Die Bibliothek lädt die Titel beim nächsten Einlesen neu, die Dateien behalten ihre Namen.");
                 await SystemCheck.RunAsync();
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -427,8 +429,8 @@ else
         }
     }
 
-    /// <summary>Bis zum nächsten Einlesen zeigt die Bibliothek noch die alten Ordner.</summary>
-    private void OfferScan() => Snackbar.Add("Die Zielordner haben sich geändert. Die Bibliothek zeigt das erst nach dem Einlesen.", Severity.Info, options =>
+    /// <summary>Bis zum nächsten Einlesen zeigt die Bibliothek noch den alten Stand.</summary>
+    private void OfferScan(string message) => Snackbar.Add(message, Severity.Info, options =>
     {
         options.Action = "Jetzt einlesen";
         options.ActionColor = Color.Primary;

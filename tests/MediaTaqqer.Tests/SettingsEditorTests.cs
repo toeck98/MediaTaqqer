@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using MudBlazor;
+using MudBlazor.Extensions;
 using MudBlazor.Services;
 
 namespace MediaTaqqer.Tests;
@@ -206,6 +207,38 @@ public sealed class SettingsEditorTests : BunitContext, IAsyncLifetime
         WaitUntilClosed();
 
         Assert.Null(_settings.Categories[0].Naming);
+    }
+
+    private IRenderedComponent<MudSelect<string>> LanguageSelect() =>
+        _dialogs.FindComponents<MudSelect<string>>().Single(s => s.Instance.Label == "Titelsprache");
+
+    private Task ChooseLanguageAsync(string language) => _dialogs.InvokeAsync(() => LanguageSelect().Instance.ValueChanged.InvokeAsync(language));
+
+    [Fact]
+    public async Task TitleLanguage_IsSavedWithTheCategoryAndCanBeGivenUp()
+    {
+        var editor = await OpenAsync();
+        await OpenDialogAsync(editor, "Serien bearbeiten");
+        _dialogs.WaitForAssertion(() => Assert.Contains("Wie global: Deutsch (de-DE)", _dialogs.Markup));
+
+        await ChooseLanguageAsync("en-US");
+        await ApplyAsync();
+        WaitUntilClosed();
+
+        Assert.Equal(("en-US", null), (_settings.Categories[0].TitleLanguage, _settings.Categories[1].TitleLanguage));
+        editor.WaitForAssertion(() => Assert.Contains("Titel: Englisch (en-US)", editor.Markup));
+        await _fixture.Settings.SaveSettingsAsync(_settings);
+        Assert.Equal("en-US", (await _fixture.Settings.GetSettingsAsync()).Categories[0].TitleLanguage);
+
+        // Wer etwas Abweichendes hat, sieht es gleich
+        await OpenDialogAsync(editor, "Serien bearbeiten");
+        Assert.Equal("en-US", LanguageSelect().Instance.GetState(x => x.Value));
+        await ChooseLanguageAsync("global");
+        await ApplyAsync();
+        WaitUntilClosed();
+
+        Assert.Null(_settings.Categories[0].TitleLanguage);
+        editor.WaitForAssertion(() => Assert.DoesNotContain("Titel: ", editor.Markup));
     }
 
     [Fact]
