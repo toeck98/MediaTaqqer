@@ -1,5 +1,6 @@
 using MediaTaqqer.Core.Import;
 using MediaTaqqer.Core.Media;
+using MediaTaqqer.Library.Settings;
 
 namespace MediaTaqqer.Library.Catalog;
 
@@ -44,6 +45,14 @@ public sealed record CatalogTitle
 
     /// <summary>Wann die Angaben zuletzt von TMDb kamen.</summary>
     public DateTimeOffset? RefreshedAt { get; init; }
+
+    /// <summary>Sprache, in der Titel und Folgen geladen wurden. <c>null</c> bei Titeln aus der Zeit, als es nur die globale gab.</summary>
+    public string? Language { get; init; }
+
+    /// <summary>Stimmt die Sprache noch, die für den Ordner dieser Kategorie gilt?</summary>
+    public bool IsInTitleLanguage(AppSettings settings, LibraryCategory? category) => Language == null
+        ? settings.GetOwnTitleLanguage(category) == null
+        : Language.Equals(settings.GetTitleLanguage(category), StringComparison.OrdinalIgnoreCase);
 
     public string DisplayName => Year == null ? Title : $"{Title} ({Year})";
     public bool IsMatched => MatchState is TitleMatchState.Sure or TitleMatchState.Manual;

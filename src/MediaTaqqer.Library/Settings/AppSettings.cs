@@ -8,8 +8,10 @@ namespace MediaTaqqer.Library.Settings;
 
 public class AppSettings
 {
+    public const string DefaultTmdbLanguage = "de-DE";
+
     public string TmdbApiKey { get; set; } = string.Empty;
-    public string TmdbLanguage { get; set; } = "de-DE";
+    public string TmdbLanguage { get; set; } = DefaultTmdbLanguage;
     public string ExifToolPath { get; set; } = @"tools\exiftool.exe";
     public string MkvToolNixPath { get; set; } = @"C:\Program Files\MKVToolNix";
     public string DefaultFileExtension { get; set; } = ".mkv";
@@ -62,6 +64,27 @@ public class AppSettings
 
     /// <summary>Die Namensbildung einer Kategorie: mit ihren eigenen Vorlagen, sonst mit den globalen.</summary>
     public LibraryNaming CreateNaming(LibraryCategory? category) => new(category?.Naming ?? LibraryNaming, ReplaceUmlauts);
+
+    /// <summary>Sprache der Titel und Folgen: die der Kategorie, sonst die globale.</summary>
+    public string GetTitleLanguage(LibraryCategory? category = null) =>
+        !string.IsNullOrWhiteSpace(category?.TitleLanguage) ? category.TitleLanguage
+        : !string.IsNullOrWhiteSpace(TmdbLanguage) ? TmdbLanguage
+        : DefaultTmdbLanguage;
+
+    /// <summary>Die Sprache der Kategorie, wenn sie von der globalen abweicht, sonst <c>null</c>.</summary>
+    public string? GetOwnTitleLanguage(LibraryCategory? category)
+    {
+        var language = GetTitleLanguage(category);
+        return language.Equals(GetTitleLanguage(), StringComparison.OrdinalIgnoreCase) ? null : language;
+    }
+
+    /// <summary>Gilt in jedem Ordner, den beide Stände kennen, dieselbe Titelsprache?</summary>
+    public bool HasSameTitleLanguages(AppSettings other)
+    {
+        var theirs = other.GetCategories();
+        return GetCategories().GetFolders().All(folder => theirs.FindByPath(folder.Path, folder.Category.Kind) is not { } category
+            || GetTitleLanguage(folder.Category).Equals(other.GetTitleLanguage(category), StringComparison.OrdinalIgnoreCase));
+    }
 
     /// <summary>
     /// Erzeugt eine unabhängige Kopie (inkl. eigener Listen), damit Änderungen an der

@@ -7,6 +7,7 @@ using MediaTaqqer.Core.Parsing;
 using MediaTaqqer.Core.Quality;
 using MediaTaqqer.Library.Catalog;
 using MediaTaqqer.Library.MediaTools;
+using MediaTaqqer.Library.Online;
 using MediaTaqqer.Library.Settings;
 
 namespace MediaTaqqer.Library.Import;
@@ -19,6 +20,10 @@ public sealed class LibrarySnapshot
 {
     internal Dictionary<string, LibraryState> Libraries { get; } = [];
     internal Dictionary<string, MediaDetails?> Details { get; } = [];
+
+    /// <summary>Titel und Folgen in der Sprache einer Kategorie, damit erneutes Planen nicht erneut fragt.</summary>
+    internal Dictionary<(MediaKind Kind, int TmdbId, string Language), string> LocalTitles { get; } = [];
+    internal Dictionary<(int ShowId, int Season, string Language), IReadOnlyList<EpisodeInfo>> LocalSeasons { get; } = [];
 
     /// <summary>Kategorien, nach denen zuletzt geplant wurde, soweit sie das Ziel bestimmen.</summary>
     internal string? CategoryStamp { get; set; }
@@ -34,7 +39,14 @@ internal sealed record LibraryState(string Path, LibraryIndex? Index, string? Pr
 }
 
 /// <summary>Bestimmt für jede Datei den Zielpfad und was dort schon liegt. Ändert nichts.</summary>
-public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy policy, MediaDetailsReader detailsReader, DiskSpace diskSpace, LibraryCatalog catalog)
+public sealed class ImportPlanner(
+    SettingsService settings,
+    IFileAccessPolicy policy,
+    MediaDetailsReader detailsReader,
+    DiskSpace diskSpace,
+    LibraryCatalog catalog,
+    TitleMatcher titleMatcher,
+    EpisodeResolver episodeResolver)
 {
     private static readonly string[] SubtitleFolders = ["subs", "sub", "subtitles", "untertitel"];
 
@@ -74,7 +86,7 @@ public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy po
 
     /// <summary>Name, Symbol und Profil fehlen darin, sie ändern kein Ziel.</summary>
     private static string GetStamp(CategorySet categories) =>
-        string.Join('\n', categories.Categories.Select(c => $"{c.Id}|{c.Kind}|{c.IsDefault}|{c.Naming}|{string.Join('|', c.Folders.Select(f => f.Path))}"));
+        string.Join('\n', categories.Categories.Select(c => $"{c.Id}|{c.Kind}|{c.IsDefault}|{c.Naming}|{c.TitleLanguage}|{string.Join('|', c.Folders.Select(f => f.Path))}"));
 
     private async Task<ImportPlanItem> PlanAsync(
         ImportSelection selection, TransferMode mode, AppSettings current, CategorySet categories, LibrarySnapshot snapshot, bool isOnlyVideo, CancellationToken ct)
@@ -91,18 +103,40 @@ public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy po
             return new ImportPlanItem { Selection = selection, Issues = issues };
         }
 
-        var titleFolder = await FindTitleFolderAsync(selection, title, categories, snapshot, issues, ct);
-        if (titleFolder == null) return new ImportPlanItem { Selection = selection, Issues = issues };
+        TitleFolder? titleFolder;
+        LibraryCategory? category;
+        var named = title;
+        var episodes = item.Candidate.Episodes;
+        try
+        {
+            var searched = await AddLocalTitlesAsync(title, categories, snapshot, ct);
+            titleFolder = await FindTitleFolderAsync(selection, searched, categories, snapshot, issues, ct);
+            if (titleFolder == null) return new ImportPlanItem { Selection = selection, Issues = issues };
 
-        // Es gelten die Vorlagen der Kategorie, in deren Ordner der Titel liegt oder kommt
-        var category = categories.FindByPath(titleFolder.Library.Path, title.Kind);
+            // Es gelten Vorlagen und Sprache der Kategorie, in deren Ordner der Titel liegt oder kommt
+            category = categories.FindByPath(titleFolder.Library.Path, title.Kind);
+            if (GetOtherLanguage(category, title) is { } language)
+            {
+                named = title with { Title = await GetLocalTitleAsync(title, language, snapshot, ct) };
+                if (!isMovie) episodes = await GetLocalEpisodesAsync(title.TmdbId, episodes, language, snapshot, ct);
+                issues.AddRange(episodes.Where(e => !e.HasTitle && item.Candidate.Episodes.Any(o => o.Number == e.Number && o.HasTitle))
+                    .Select(e => new ImportIssue(ImportLevel.Check, $"Folge {e.Number} hat bei TMDb in der Sprache von „{category!.Name}“ noch keinen Titel.")));
+            }
+        }
+        catch (TmdbException ex)
+        {
+            // Lieber gar nicht einsortieren als unter einem Namen in der falschen Sprache
+            issues.Add(new ImportIssue(ImportLevel.Blocked, $"Der Titel ließ sich nicht in der Sprache der Kategorie laden: {ex.Message}"));
+            return new ImportPlanItem { Selection = selection, Issues = issues };
+        }
+
         var naming = current.CreateNaming(category);
-        var folder = titleFolder.Path ?? Path.Combine(titleFolder.Library.Path, isMovie ? naming.GetMovieFolder(title) : naming.GetShowFolder(title));
+        var folder = titleFolder.Path ?? Path.Combine(titleFolder.Library.Path, isMovie ? naming.GetMovieFolder(named) : naming.GetShowFolder(named));
         var targetFolder = isMovie
             ? folder
             : LibraryIndex.FindSeasonFolder(folder, item.Candidate.Episodes[0].Season)
               ?? Path.Combine(folder, LibraryIndex.GetSeasonFolderLike(folder, item.Candidate.Episodes[0].Season)
-                                      ?? naming.GetSeasonFolder(title, item.Candidate.Episodes[0].Season));
+                                      ?? naming.GetSeasonFolder(named, item.Candidate.Episodes[0].Season));
 
         var existing = await FindExistingAsync(targetFolder, item, snapshot, ct);
         if (!isMovie)
@@ -117,7 +151,7 @@ public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy po
         var isAlreadyImported = existing.Any(e => e.SizeBytes == item.File.FileSizeBytes);
         var baseName = isMovie
             ? GetMovieBaseName(folder, item, selection.Choice, existing)
-            : naming.GetEpisodeFile(title, item.Candidate.Episodes);
+            : naming.GetEpisodeFile(named, episodes);
         var target = Path.Combine(targetFolder, baseName + item.File.Extension.ToLowerInvariant());
 
         CheckAccess(item.File, target, mode, issues);
@@ -153,6 +187,50 @@ public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy po
             CanAddVersion = isMovie,
             CanReplace = canReplace
         };
+    }
+
+    /// <summary>Die Sprache der Kategorie, wenn sie eine eigene hat und der Titel nicht schon in ihr vorliegt.</summary>
+    private static string? GetOtherLanguage(LibraryCategory? category, TitleInfo title) =>
+        !string.IsNullOrWhiteSpace(category?.TitleLanguage) && !category.TitleLanguage.Equals(title.Language, StringComparison.OrdinalIgnoreCase)
+            ? category.TitleLanguage
+            : null;
+
+    /// <summary>
+    /// Vorhandene Ordner können in der Sprache ihrer Kategorie benannt sein. Damit sie gefunden werden, zählt der Titel auch in
+    /// diesen Sprachen. Ohne eigene Sprachen fragt das nichts an.
+    /// </summary>
+    private async Task<TitleInfo> AddLocalTitlesAsync(TitleInfo title, CategorySet categories, LibrarySnapshot snapshot, CancellationToken ct)
+    {
+        var languages = categories.GetUsable(title.Kind).Select(c => GetOtherLanguage(c, title)).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (languages.Count == 0) return title;
+
+        var titles = title.OtherTitles.ToList();
+        foreach (var language in languages) titles.Add(await GetLocalTitleAsync(title, language, snapshot, ct));
+        return title with { OtherTitles = titles };
+    }
+
+    private async Task<string> GetLocalTitleAsync(TitleInfo title, string language, LibrarySnapshot snapshot, CancellationToken ct)
+    {
+        var key = (title.Kind, title.TmdbId, language);
+        if (!snapshot.LocalTitles.TryGetValue(key, out var local))
+        {
+            snapshot.LocalTitles[key] = local = (await titleMatcher.GetTitleAsync(title.Kind, title.TmdbId, ct, language)).Title;
+        }
+
+        return local;
+    }
+
+    /// <summary>Dieselben Folgen mit ihren Titeln in einer anderen Sprache. Alle gehören zu einer Staffel.</summary>
+    private async Task<IReadOnlyList<EpisodeInfo>> GetLocalEpisodesAsync(
+        int showId, IReadOnlyList<EpisodeInfo> episodes, string language, LibrarySnapshot snapshot, CancellationToken ct)
+    {
+        var key = (showId, episodes[0].Season, language);
+        if (!snapshot.LocalSeasons.TryGetValue(key, out var season))
+        {
+            snapshot.LocalSeasons[key] = season = await episodeResolver.GetSeasonAsync(showId, episodes[0].Season, ct, language);
+        }
+
+        return episodes.Select(e => season.FirstOrDefault(s => s.Number == e.Number) ?? e).ToList();
     }
 
     /// <returns><c>null</c>, wenn es gerade kein Ziel gibt. Der Grund steht dann in <paramref name="issues"/>.</returns>

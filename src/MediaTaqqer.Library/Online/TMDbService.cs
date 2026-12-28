@@ -6,7 +6,6 @@ namespace MediaTaqqer.Library.Online;
 public class TMDbService(SettingsService settingsService, IHttpClientFactory httpClientFactory, OnlineCache? cache = null)
 {
     public const string HttpClientName = "tmdb";
-    private const string DefaultLanguage = "de-DE";
 
     private readonly TmdbClient _client = new(httpClientFactory, cache);
 
@@ -89,6 +88,7 @@ public class TMDbService(SettingsService settingsService, IHttpClientFactory htt
         return new TmdbShowDetails
         {
             Id = show.Id,
+            Language = lang,
             Title = ChooseTitle(show.Name, show.OriginalName, show.OriginalLanguage, lang, show.Translations?.Translations),
             OriginalTitle = show.OriginalName ?? string.Empty,
             OriginalLanguage = show.OriginalLanguage,
@@ -121,6 +121,7 @@ public class TMDbService(SettingsService settingsService, IHttpClientFactory htt
         return new TmdbMovieDetails
         {
             Id = movie.Id,
+            Language = lang,
             Title = ChooseTitle(movie.Title, movie.OriginalTitle, movie.OriginalLanguage, lang, movie.Translations?.Translations),
             OriginalTitle = movie.OriginalTitle ?? string.Empty,
             OriginalLanguage = movie.OriginalLanguage,
@@ -204,8 +205,7 @@ public class TMDbService(SettingsService settingsService, IHttpClientFactory htt
 
     private async Task<string> GetLanguageAsync(string? language)
     {
-        if (string.IsNullOrWhiteSpace(language)) language = (await settingsService.GetSettingsAsync()).TmdbLanguage;
-        return string.IsNullOrWhiteSpace(language) ? DefaultLanguage : language;
+        return string.IsNullOrWhiteSpace(language) ? (await settingsService.GetSettingsAsync()).GetTitleLanguage() : language;
     }
 
     /// <summary>

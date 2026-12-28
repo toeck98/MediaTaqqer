@@ -75,7 +75,7 @@ internal sealed class ImportFixture : IDisposable
         var transfer = new FileTransfer(access, TestAccess.Operations, Disks);
         History = new OperationHistory(_database, TestAccess.Operations, bin, transfer, Disks, _mkvTool);
         History.Initialize();
-        _planner = new ImportPlanner(_settings, access, _details, Disks, Catalog) { FolderTimeout = folderTimeout ?? TimeSpan.FromSeconds(15) };
+        _planner = new ImportPlanner(_settings, access, _details, Disks, Catalog, matcher, EpisodeResolver) { FolderTimeout = folderTimeout ?? TimeSpan.FromSeconds(15) };
         _executor = new ImportExecutor(TestAccess.Operations, transfer, bin, Disks, History);
         Renamer = new TitleRenamer(_settings, Catalog, Scanner, new RenameService(TestAccess.Operations), TestAccess.Operations, History);
         Compliance = new MkvComplianceService(_mkvTool, new FileService(TestAccess.Everything), presetDirectory: Temp.Combine("daten", "presets"));
@@ -86,7 +86,7 @@ internal sealed class ImportFixture : IDisposable
         Watcher = new InboxWatcher(_settings, TestAccess.Everything, Clock);
         Tmdb = tmdb;
 
-        Server.BodyFor = new TmdbCatalog()
+        Server.BodyFor = TmdbData
             .AddShow(1, "Dark", 2017, new() { [1] = TmdbCatalog.Episodes(10), [2] = TmdbCatalog.Episodes(8), [3] = TmdbCatalog.Episodes(8) }, runtime: 50)
             .AddShow(2, "Haus des Geldes", 2017, new() { [1] = TmdbCatalog.Episodes(13) }, original: "La casa de papel", language: "es", others: ["Money Heist"])
             .AddShow(3, "Das Büro", 2005, new() { [0] = TmdbCatalog.Episodes(3), [1] = TmdbCatalog.Episodes(6) }, original: "The Office", popularity: 90)
@@ -102,6 +102,8 @@ internal sealed class ImportFixture : IDisposable
             .Answer;
     }
 
+    /// <summary>Der Bestand hinter <see cref="Server"/>. Tests ergänzen ihn, z. B. um Übersetzungen.</summary>
+    public TmdbCatalog TmdbData { get; } = new();
     public TempDirectory Temp { get; } = new();
     public StubTmdbServer Server { get; } = new();
     public ImportAnalyzer Analyzer { get; }

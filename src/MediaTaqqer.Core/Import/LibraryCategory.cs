@@ -25,6 +25,9 @@ public sealed class LibraryCategory
     /// <summary>Eigene Vorlagen für Ordner und Dateien, <c>null</c> heißt: die globalen.</summary>
     public LibraryNamingSettings? Naming { get; set; }
 
+    /// <summary>Sprache der Titel und Folgen, z. B. „en-US“. <c>null</c> heißt: die globale.</summary>
+    public string? TitleLanguage { get; set; }
+
     /// <summary>Auffangkategorie ihrer Art: Dorthin kommt, was nirgends sonst hingehört.</summary>
     public bool IsDefault { get; set; }
 

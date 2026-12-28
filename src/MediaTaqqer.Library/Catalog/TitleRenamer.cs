@@ -42,7 +42,13 @@ public sealed class TitleRenamer(
         if (!entry.Title.IsMatched) return new TitleRenamePlan { Title = entry.Title, Problems = ["Der Titel ist noch nicht sicher zugeordnet."] };
 
         var current = await settings.GetSettingsAsync();
-        var naming = current.CreateNaming(current.GetCategories().FindByPath(entry.Title.Path, entry.Title.Kind));
+        var category = current.GetCategories().FindByPath(entry.Title.Path, entry.Title.Kind);
+        if (!entry.Title.IsInTitleLanguage(current, category))
+        {
+            return new TitleRenamePlan { Title = entry.Title, Problems = ["Die Titelsprache hat sich geändert. Lies die Bibliothek zuerst ein, sonst entstünden Namen in der alten Sprache."] };
+        }
+
+        var naming = current.CreateNaming(category);
         try
         {
             return await Task.Run(() => entry.Title.Kind == MediaKind.Movie ? PlanMovie(entry, naming) : PlanShow(entry, naming), ct);

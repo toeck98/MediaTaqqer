@@ -59,7 +59,9 @@ public sealed class LibraryCatalog(AppDatabase database)
         new("catalog", 3, """
             ALTER TABLE catalog_manual_matches ADD COLUMN kind TEXT;
             UPDATE catalog_manual_matches SET kind = (SELECT t.kind FROM catalog_titles t WHERE t.path = catalog_manual_matches.path);
-            """)
+            """),
+        // Bleibt bei vorhandenen Titeln leer, dann gelten sie als in der globalen Sprache geladen
+        new("catalog", 4, "ALTER TABLE catalog_titles ADD COLUMN language TEXT;")
     ];
 
     private readonly Lazy<AppDatabase> _database = new(() =>
@@ -124,17 +126,19 @@ public sealed class LibraryCatalog(AppDatabase database)
             using var transaction = connection.BeginTransaction();
             var id = connection.Scalar<long>(
                 """
-                INSERT INTO catalog_titles (kind, path, title, original_title, year, original_language, tmdb_id, imdb_id, tvdb_id, poster_url, match_state, note, refreshed_utc)
-                VALUES ($kind, $path, $title, $original, $year, $language, $tmdb, $imdb, $tvdb, $poster, $state, $note, $refreshed)
+                INSERT INTO catalog_titles (kind, path, title, original_title, year, original_language, tmdb_id, imdb_id, tvdb_id, poster_url, match_state, note, refreshed_utc, language)
+                VALUES ($kind, $path, $title, $original, $year, $language, $tmdb, $imdb, $tvdb, $poster, $state, $note, $refreshed, $titleLanguage)
                 ON CONFLICT (path) DO UPDATE SET
                   kind = excluded.kind, title = excluded.title, original_title = excluded.original_title, year = excluded.year,
                   original_language = excluded.original_language, tmdb_id = excluded.tmdb_id, imdb_id = excluded.imdb_id, tvdb_id = excluded.tvdb_id,
-                  poster_url = excluded.poster_url, match_state = excluded.match_state, note = excluded.note, refreshed_utc = excluded.refreshed_utc
+                  poster_url = excluded.poster_url, match_state = excluded.match_state, note = excluded.note, refreshed_utc = excluded.refreshed_utc,
+                  language = excluded.language
                 RETURNING id
                 """,
                 ("$kind", title.Kind.ToString()), ("$path", title.Path), ("$title", title.Title), ("$original", title.OriginalTitle), ("$year", title.Year),
                 ("$language", title.OriginalLanguage), ("$tmdb", title.TmdbId), ("$imdb", title.ImdbId), ("$tvdb", title.TvdbId), ("$poster", title.PosterUrl),
-                ("$state", title.MatchState.ToString()), ("$note", title.Note), ("$refreshed", title.RefreshedAt?.ToString("o", CultureInfo.InvariantCulture)));
+                ("$state", title.MatchState.ToString()), ("$note", title.Note), ("$refreshed", title.RefreshedAt?.ToString("o", CultureInfo.InvariantCulture)),
+                ("$titleLanguage", title.Language));
 
             connection.Execute("DELETE FROM catalog_files WHERE title_id = $id", ("$id", id));
             foreach (var file in files)
@@ -255,7 +259,7 @@ public sealed class LibraryCatalog(AppDatabase database)
     }
 
     private const string SelectTitles =
-        "SELECT id, kind, path, title, original_title, year, original_language, tmdb_id, imdb_id, tvdb_id, poster_url, match_state, note, refreshed_utc FROM catalog_titles";
+        "SELECT id, kind, path, title, original_title, year, original_language, tmdb_id, imdb_id, tvdb_id, poster_url, match_state, note, refreshed_utc, language FROM catalog_titles";
 
     private const string SelectFiles = "SELECT title_id, path, size, modified_ticks, season, episodes, disc, details, subtitles FROM catalog_files";
     private const string SelectEpisodes = "SELECT title_id, season, number, title, air_date FROM catalog_episodes";
@@ -275,7 +279,8 @@ public sealed class LibraryCatalog(AppDatabase database)
         PosterUrl = GetText(r, 10),
         MatchState = Enum.Parse<TitleMatchState>(r.GetString(11)),
         Note = GetText(r, 12),
-        RefreshedAt = GetText(r, 13) is { } refreshed ? DateTimeOffset.Parse(refreshed, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind) : null
+        RefreshedAt = GetText(r, 13) is { } refreshed ? DateTimeOffset.Parse(refreshed, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind) : null,
+        Language = GetText(r, 14)
     };
 
     private static (long TitleId, CatalogFile File) ReadFile(SqliteDataReader r) => (r.GetInt64(0), new CatalogFile

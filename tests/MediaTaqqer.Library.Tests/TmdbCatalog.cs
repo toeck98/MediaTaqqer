@@ -13,6 +13,7 @@ public sealed partial class TmdbCatalog
 
     private readonly List<Show> _shows = [];
     private readonly List<Movie> _movies = [];
+    private readonly Dictionary<(bool IsShow, int Id, string Language), (string Title, Dictionary<int, string[]> Seasons)> _translations = [];
 
     /// <summary>Staffel n startet im Jahr <paramref name="year"/> + n, je Tag erscheint eine Folge.</summary>
     /// <param name="seasons">Folgentitel je Staffel. Fehlt ein Titel, steht dort „Folge n“.</param>
@@ -28,6 +29,26 @@ public sealed partial class TmdbCatalog
         _movies.Add(new Movie(id, title, original ?? title, language, year, popularity, runtime));
         return this;
     }
+
+    /// <summary>Titel und Folgentitel in einer weiteren Sprache, z. B. „en“. Ohne Angabe liefert der Bestand in jeder Sprache dasselbe.</summary>
+    /// <param name="seasons">Ein leerer Folgentitel heißt: nicht übersetzt.</param>
+    public TmdbCatalog TranslateShow(int id, string language, string title, Dictionary<int, string[]>? seasons = null)
+    {
+        _translations[(true, id, language)] = (title, seasons ?? []);
+        return this;
+    }
+
+    public TmdbCatalog TranslateMovie(int id, string language, string title)
+    {
+        _translations[(false, id, language)] = (title, []);
+        return this;
+    }
+
+    private string LocalTitle(bool isShow, int id, string language, string title) =>
+        _translations.TryGetValue((isShow, id, language), out var translation) ? translation.Title : title;
+
+    private IEnumerable<string> TranslatedTitles(bool isShow, int id) =>
+        _translations.Where(t => t.Key.IsShow == isShow && t.Key.Id == id).Select(t => t.Value.Title);
 
     public static string[] Episodes(int count) => Enumerable.Range(1, count).Select(n => $"Titel {n}").ToArray();
 
@@ -66,8 +87,9 @@ public sealed partial class TmdbCatalog
     public string? Answer(string address)
     {
         var query = HttpUtility.ParseQueryString(address[(address.IndexOf('?') + 1)..]);
-        if (address.StartsWith("/3/search/tv")) return SearchShows(query["query"]!, query["first_air_date_year"]);
-        if (address.StartsWith("/3/search/movie")) return SearchMovies(query["query"]!, query["year"]);
+        var language = query["language"]?.Split('-')[0] ?? string.Empty;
+        if (address.StartsWith("/3/search/tv")) return SearchShows(query["query"]!, query["first_air_date_year"], language);
+        if (address.StartsWith("/3/search/movie")) return SearchMovies(query["query"]!, query["year"], language);
         if (address.StartsWith("/3/find/")) return FindByTvdb(address);
 
         if (address.StartsWith("/3/tv/episode_group/")) return DescribeOrder(address["/3/tv/episode_group/".Length..].Split('?')[0]);
@@ -77,9 +99,10 @@ public sealed partial class TmdbCatalog
         {
             var show = _shows.Single(s => s.Id == int.Parse(season.Groups[1].Value));
             var number = int.Parse(season.Groups[2].Value);
+            var titles = _translations.GetValueOrDefault((true, show.Id, language)).Seasons?.GetValueOrDefault(number) ?? show.Seasons[number];
             return JsonSerializer.Serialize(new
             {
-                episodes = show.Seasons[number].Select((title, i) => new { episode_number = i + 1, name = title, runtime = show.Runtime, air_date = $"{show.Year + number}-01-{i + 1:00}" })
+                episodes = titles.Select((title, i) => new { episode_number = i + 1, name = title, runtime = show.Runtime, air_date = $"{show.Year + number}-01-{i + 1:00}" })
             });
         }
 
@@ -87,7 +110,9 @@ public sealed partial class TmdbCatalog
         if (!details.Success) return null;
 
         var id = int.Parse(details.Groups[2].Value);
-        return details.Groups[1].Value == "tv" ? Describe(_shows.SingleOrDefault(s => s.Id == id)) : Describe(_movies.SingleOrDefault(m => m.Id == id));
+        return details.Groups[1].Value == "tv"
+            ? Describe(_shows.SingleOrDefault(s => s.Id == id), language)
+            : Describe(_movies.SingleOrDefault(m => m.Id == id), language);
     }
 
     // TVDB-ID = TMDb-ID + 1000
@@ -97,38 +122,44 @@ public sealed partial class TmdbCatalog
         return JsonSerializer.Serialize(new { tv_results = _shows.Where(s => s.Id == id).Select(s => new { id = s.Id }), movie_results = Array.Empty<object>() });
     }
 
-    private string SearchShows(string query, string? year) => JsonSerializer.Serialize(new
+    private string SearchShows(string query, string? year, string language) => JsonSerializer.Serialize(new
     {
         results = _shows
-            .Where(s => (year == null || year == $"{s.Year}") && s.Others.Append(s.Title).Append(s.Original).Any(t => Contains(t, query)))
-            .Select(s => new { id = s.Id, name = s.Title, original_name = s.Original, original_language = s.Language, popularity = s.Popularity, first_air_date = $"{s.Year}-01-01" })
+            .Where(s => (year == null || year == $"{s.Year}")
+                        && s.Others.Append(s.Title).Append(s.Original).Concat(TranslatedTitles(true, s.Id)).Any(t => Contains(t, query)))
+            .Select(s => new { id = s.Id, name = LocalTitle(true, s.Id, language, s.Title), original_name = s.Original, original_language = s.Language, popularity = s.Popularity, first_air_date = $"{s.Year}-01-01" })
     });
 
-    private string SearchMovies(string query, string? year) => JsonSerializer.Serialize(new
+    private string SearchMovies(string query, string? year, string language) => JsonSerializer.Serialize(new
     {
         results = _movies
-            .Where(m => (year == null || year == $"{m.Year}") && (Contains(m.Title, query) || Contains(m.Original, query)))
-            .Select(m => new { id = m.Id, title = m.Title, original_title = m.Original, original_language = m.Language, popularity = m.Popularity, release_date = $"{m.Year}-01-01" })
+            .Where(m => (year == null || year == $"{m.Year}") && TranslatedTitles(false, m.Id).Append(m.Title).Append(m.Original).Any(t => Contains(t, query)))
+            .Select(m => new { id = m.Id, title = LocalTitle(false, m.Id, language, m.Title), original_title = m.Original, original_language = m.Language, popularity = m.Popularity, release_date = $"{m.Year}-01-01" })
     });
 
     /// <summary>Großzügig wie die echte Suche: Der Anfang des ersten Wortes genügt.</summary>
     private static bool Contains(string title, string query) => title.Contains(query.Split(' ')[0][..Math.Min(4, query.Split(' ')[0].Length)], StringComparison.OrdinalIgnoreCase);
 
-    private static object Translations(string title, string field) =>
-        new { translations = new[] { new { iso_639_1 = "de", iso_3166_1 = "DE", data = new Dictionary<string, string> { [field] = title } } } };
-
-    private static string Describe(Show? s) => s == null ? string.Empty : JsonSerializer.Serialize(new
+    private object Translations(bool isShow, int id, string title, string field) => new
     {
-        id = s.Id, name = s.Title, original_name = s.Original, original_language = s.Language, first_air_date = $"{s.Year}-01-01",
+        translations = _translations.Where(t => t.Key.IsShow == isShow && t.Key.Id == id)
+            .Select(t => (t.Key.Language, t.Value.Title))
+            .Prepend(("de", title))
+            .Select(t => new { iso_639_1 = t.Item1, iso_3166_1 = t.Item1.ToUpperInvariant(), data = new Dictionary<string, string> { [field] = t.Item2 } })
+    };
+
+    private string Describe(Show? s, string language) => s == null ? string.Empty : JsonSerializer.Serialize(new
+    {
+        id = s.Id, name = LocalTitle(true, s.Id, language, s.Title), original_name = s.Original, original_language = s.Language, first_air_date = $"{s.Year}-01-01",
         seasons = s.Seasons.Select(x => new { season_number = x.Key, name = $"Staffel {x.Key}", episode_count = x.Value.Length }),
         external_ids = new { tvdb_id = s.Id + 1000 },
         alternative_titles = new { results = s.Others.Select(t => new { title = t }) },
-        translations = Translations(s.Title, "name")
+        translations = Translations(true, s.Id, s.Title, "name")
     });
 
-    private static string Describe(Movie? m) => m == null ? string.Empty : JsonSerializer.Serialize(new
+    private string Describe(Movie? m, string language) => m == null ? string.Empty : JsonSerializer.Serialize(new
     {
-        id = m.Id, title = m.Title, original_title = m.Original, original_language = m.Language, release_date = $"{m.Year}-01-01", runtime = m.Runtime,
-        translations = Translations(m.Title, "title")
+        id = m.Id, title = LocalTitle(false, m.Id, language, m.Title), original_title = m.Original, original_language = m.Language, release_date = $"{m.Year}-01-01", runtime = m.Runtime,
+        translations = Translations(false, m.Id, m.Title, "title")
     });
 }

@@ -45,6 +45,8 @@ public sealed class LibraryScanner(
     /// <summary>Was während eines Durchlaufs gilt.</summary>
     private sealed class Run
     {
+        public required AppSettings Settings { get; init; }
+        public required CategorySet Categories { get; init; }
         public required IReadOnlyDictionary<string, CatalogEntry> Known { get; init; }
 
         /// <summary>Dateien nach Größe und Änderungszeit, um Umbenanntes ohne erneutes Lesen wiederzuerkennen.</summary>
@@ -63,8 +65,8 @@ public sealed class LibraryScanner(
         try
         {
             // Einmal je Durchlauf: Wer währenddessen Zielordner ändert, soll nicht den halben Bestand aus dem Verzeichnis werfen
-            var categories = (await settings.GetSettingsAsync()).GetCategories();
-            var run = CreateRun();
+            var run = await CreateRunAsync();
+            var categories = run.Categories;
             var found = new List<(MediaKind Kind, string Path)>();
             var gone = new List<long>();
 
@@ -108,7 +110,7 @@ public sealed class LibraryScanner(
         await _lock.WaitAsync(ct);
         try
         {
-            var run = CreateRun();
+            var run = await CreateRunAsync();
             foreach (var (kind, path) in titles)
             {
                 if (Path.Exists(path)) await ScanTitleAsync(kind, path, run, ct);
@@ -128,17 +130,21 @@ public sealed class LibraryScanner(
     /// <exception cref="TmdbException">TMDb ist nicht erreichbar oder kennt den Titel nicht.</exception>
     public async Task AssignAsync(CatalogTitle title, int tmdbId, CancellationToken ct = default)
     {
-        // Vorher prüfen, damit keine unbrauchbare Zuordnung gespeichert wird
-        await titleMatcher.GetTitleAsync(title.Kind, tmdbId, ct);
+        // Vorher prüfen, damit keine unbrauchbare Zuordnung gespeichert wird. Gleich in der Sprache, die danach gebraucht wird
+        var current = await settings.GetSettingsAsync();
+        await titleMatcher.GetTitleAsync(title.Kind, tmdbId, ct, current.GetTitleLanguage(current.GetCategories().FindByPath(title.Path, title.Kind)));
         catalog.RememberManualMatch(title.Path, title.Kind, tmdbId);
         await ScanTitlesAsync([(title.Kind, title.Path)], ct);
     }
 
-    private Run CreateRun()
+    private async Task<Run> CreateRunAsync()
     {
+        var current = await settings.GetSettingsAsync();
         var known = catalog.GetEntries();
         return new Run
         {
+            Settings = current,
+            Categories = current.GetCategories(),
             Known = known.ToDictionary(e => e.Title.Path, StringComparer.Ordinal),
             KnownFiles = known.SelectMany(e => e.Files).Where(f => f.Details != null).ToLookup(f => (f.SizeBytes, f.ModifiedUtc))
         };
@@ -277,7 +283,7 @@ public sealed class LibraryScanner(
         // Hat der Zielordner die Art gewechselt, sagt die bisherige Erkennung nichts mehr. Die gelesenen Dateien gelten weiter
         var isOtherKind = known != null && known.Title.Kind != kind;
         var (title, episodes) = await MatchAsync(kind, path, files, isOtherKind ? null : known?.Title, run, ct);
-        if (kind == MediaKind.Show && title.TmdbId is { } showId) files = await ResolveAbsoluteAsync(showId, files, run, ct);
+        if (kind == MediaKind.Show && title.TmdbId is { } showId) files = await ResolveAbsoluteAsync(showId, run.Settings.GetTitleLanguage(run.Categories.FindByPath(path, kind)), files, run, ct);
         catalog.Save(title, files, isOtherKind ? episodes ?? [] : episodes);
         Interlocked.Add(ref run.Files, files.Count);
     }
@@ -333,8 +339,11 @@ public sealed class LibraryScanner(
         MediaKind kind, string path, List<CatalogFile> files, CatalogTitle? known, Run run, CancellationToken ct)
     {
         var manual = catalog.FindManualMatch(path, kind);
-        var isFresh = known is { IsMatched: true, RefreshedAt: { } refreshed } && _timeProvider.GetUtcNow() - refreshed < RefreshAfter && (manual == null || manual == known.TmdbId);
-        if (isFresh) return (manual == null ? known! : known! with { MatchState = TitleMatchState.Manual, Note = null }, null);
+        // Die Sprache steht mit dem Ordner fest, deshalb wird gleich in ihr gesucht und geladen
+        var category = run.Categories.FindByPath(path, kind);
+        var language = run.Settings.GetTitleLanguage(category);
+        var isRecent = known is { IsMatched: true, RefreshedAt: { } refreshed } && _timeProvider.GetUtcNow() - refreshed < RefreshAfter && (manual == null || manual == known.TmdbId);
+        if (isRecent && known!.IsInTitleLanguage(run.Settings, category)) return (manual == null ? known : known with { MatchState = TitleMatchState.Manual, Note = null }, null);
 
         var name = ReleaseNameParser.Parse(Path.GetFileName(path));
         var unmatched = known ?? new CatalogTitle { Kind = kind, Path = path, Title = name.Title.Length > 0 ? name.Title : Path.GetFileName(path), Year = name.Year };
@@ -344,11 +353,13 @@ public sealed class LibraryScanner(
         {
             if (!name.HasId && !FileService.IsVideo(path) && NfoIds.ReadFromFolder(path) is { } nfo) name = name with { TmdbId = nfo.TmdbId, ImdbId = nfo.ImdbId, TvdbId = nfo.TvdbId };
 
-            var match = manual is { } id ? new TitleMatch(await titleMatcher.GetTitleAsync(kind, id, ct), null) : await titleMatcher.MatchAsync(name, kind, ct);
+            // Fehlt nur die neue Sprache, gilt die bisherige Zuordnung. Der Name könnte in der anderen Sprache nicht mehr passen
+            var id = manual ?? (isRecent ? known!.TmdbId : null);
+            var match = id != null ? new TitleMatch(await titleMatcher.GetTitleAsync(kind, id.Value, ct, language), null) : await titleMatcher.MatchAsync(name, kind, ct, language);
             if (match.Title == null && kind == MediaKind.Movie && files.Count > 0)
             {
                 // „Neu/inception.2010.mkv“: Der Ordner sagt nichts, die Datei schon
-                match = await titleMatcher.MatchAsync(ReleaseNameParser.Parse(files[0].FileName), kind, ct);
+                match = await titleMatcher.MatchAsync(ReleaseNameParser.Parse(files[0].FileName), kind, ct, language);
             }
 
             if (match.Title is not { } found)
@@ -370,9 +381,10 @@ public sealed class LibraryScanner(
                 PosterUrl = found.PosterUrl,
                 MatchState = manual != null ? TitleMatchState.Manual : match.Issue == null ? TitleMatchState.Sure : TitleMatchState.Check,
                 Note = match.Issue?.Message,
-                RefreshedAt = _timeProvider.GetUtcNow()
+                RefreshedAt = _timeProvider.GetUtcNow(),
+                Language = language
             };
-            return (title, kind == MediaKind.Show ? await LoadEpisodesAsync(found.TmdbId, ct) : []);
+            return (title, kind == MediaKind.Show ? await LoadEpisodesAsync(found.TmdbId, language, ct) : []);
         }
         catch (TmdbException ex)
         {
@@ -383,19 +395,19 @@ public sealed class LibraryScanner(
         }
     }
 
-    private async Task<List<CatalogEpisode>> LoadEpisodesAsync(int showId, CancellationToken ct)
+    private async Task<List<CatalogEpisode>> LoadEpisodesAsync(int showId, string language, CancellationToken ct)
     {
         var episodes = new List<CatalogEpisode>();
-        foreach (var season in (await tmdb.GetTvShowAsync(showId, ct: ct)).Seasons.Where(s => s.EpisodeCount > 0))
+        foreach (var season in (await tmdb.GetTvShowAsync(showId, language, ct)).Seasons.Where(s => s.EpisodeCount > 0))
         {
-            episodes.AddRange((await episodeResolver.GetSeasonAsync(showId, season.SeasonNumber, ct)).Select(e => new CatalogEpisode(e.Season, e.Number, e.Title, e.AirDate)));
+            episodes.AddRange((await episodeResolver.GetSeasonAsync(showId, season.SeasonNumber, ct, language)).Select(e => new CatalogEpisode(e.Season, e.Number, e.Title, e.AirDate)));
         }
 
         return episodes;
     }
 
     /// <summary>Rechnet durchlaufende Nummern („Serie - 27.mkv“) in Staffel und Folge um.</summary>
-    private async Task<List<CatalogFile>> ResolveAbsoluteAsync(int showId, List<CatalogFile> files, Run run, CancellationToken ct)
+    private async Task<List<CatalogFile>> ResolveAbsoluteAsync(int showId, string language, List<CatalogFile> files, Run run, CancellationToken ct)
     {
         if (run.OnlineProblem != null || files.All(f => f.Season != null || f.Episodes.Count == 0)) return files;
 
@@ -411,7 +423,7 @@ public sealed class LibraryScanner(
                 }
 
                 // In der Bibliothek gilt immer die Zählung von TMDb, die gemerkte Zählweise betrifft nur den Eingang
-                var match = await episodeResolver.ResolveAsync(showId, new ReleaseName { AbsoluteEpisodes = file.Episodes }, ct, useRememberedOrder: false);
+                var match = await episodeResolver.ResolveAsync(showId, new ReleaseName { AbsoluteEpisodes = file.Episodes }, ct, useRememberedOrder: false, language);
                 resolved.Add(match.Episodes.Count == 0 ? file : file with { Season = match.Episodes[0].Season, Episodes = match.Episodes.Select(e => e.Number).ToList() });
             }
 

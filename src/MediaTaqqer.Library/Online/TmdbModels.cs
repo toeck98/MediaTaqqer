@@ -47,6 +47,9 @@ public abstract record TmdbTitleDetails
     public string Title { get; init; } = string.Empty;
     public string OriginalTitle { get; init; } = string.Empty;
 
+    /// <summary>Sprache, in der geladen wurde, z. B. „de-DE“.</summary>
+    public string? Language { get; init; }
+
     /// <summary>Zweistelliger Code, z. B. „ja“.</summary>
     public string? OriginalLanguage { get; init; }
     public IReadOnlyList<string> AlternativeTitles { get; init; } = [];
