@@ -1,9 +1,21 @@
+@implements IDisposable
+@inject SettingsService SettingsService
+
 <MudNavMenu Bordered="true">
     <MudNavLink Href="/" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Dashboard">Dashboard</MudNavLink>
     
     <MudNavGroup Title="Medienverwaltung" Icon="@Icons.Material.Filled.Tv" Expanded="true">
         <MudNavLink Href="/inbox" Icon="@Icons.Material.Filled.MoveToInbox">Eingang</MudNavLink>
         <MudNavLink Href="/library" Icon="@Icons.Material.Filled.VideoLibrary">Bibliothek</MudNavLink>
+        @if (_categories.Count > 1)
+        {
+            @foreach (var category in _categories)
+            {
+                <MudNavLink @key="category.Id" Href="@LibraryFilters.GetUrl(category.Id)" Class="pl-6">
+                    <span class="d-flex align-center gap-2"><CategoryIcon Category="category" />@category.Name</span>
+                </MudNavLink>
+            }
+        }
         <MudNavLink Href="/jellyfin" Icon="@Icons.Material.Filled.LiveTv">Jellyfin-Abgleich</MudNavLink>
         <MudNavLink Href="/series-rename" Icon="@Icons.Material.Filled.DriveFileRenameOutline">Serien & Filme</MudNavLink>
         <MudNavLink Href="/episode-list" Icon="@Icons.Material.Filled.FormatListNumbered">Episodenlisten</MudNavLink>
@@ -23,3 +35,24 @@
         <MudNavLink Href="/settings" Icon="@Icons.Material.Filled.Settings">Einstellungen</MudNavLink>
     </MudNavGroup>
 </MudNavMenu>
+
+@code {
+    /// <summary>Nur die mit Ordnern. Bei einer einzigen sagte der Eintrag dasselbe wie „Bibliothek“.</summary>
+    private List<LibraryCategory> _categories = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        SettingsService.OnSettingsChanged += Reload;
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync() => _categories = (await SettingsService.GetSettingsAsync()).GetCategories().GetUsable();
+
+    private void Reload() => _ = InvokeAsync(async () =>
+    {
+        await LoadAsync();
+        StateHasChanged();
+    });
+
+    public void Dispose() => SettingsService.OnSettingsChanged -= Reload;
+}

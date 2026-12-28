@@ -20,15 +20,13 @@ public sealed class ProfileSet
     public IReadOnlyCollection<string> Names => _profiles.Keys;
 
     /// <summary>
-    /// Profil der Kategorie, in deren Ordner der Titel liegt. Passt keine, weil sich die Ordner seit dem Einlesen geändert haben,
-    /// gilt die Auffangkategorie.
+    /// Kategorie, deren Profil für den Titel vorgegeben ist: die, in deren Ordner er liegt. Passt keine, weil sich die Ordner seit
+    /// dem Einlesen geändert haben, gilt die Auffangkategorie.
     /// </summary>
-    public string GetDefaultName(CatalogTitle title)
-    {
-        var category = _categories.FindByPath(title.Path);
-        if (category?.Kind != title.Kind) category = _categories.GetDefault(title.Kind);
-        return category is { Profile.Length: > 0 } ? category.Profile : CompliancePreset.German;
-    }
+    public LibraryCategory? GetDefaultCategory(CatalogTitle title) => _categories.FindByPath(title.Path, title.Kind) ?? _categories.GetDefault(title.Kind);
+
+    /// <summary>Profil dieser Kategorie. Nennt sie keines, gilt „Deutsch“.</summary>
+    public string GetDefaultName(CatalogTitle title) => GetDefaultCategory(title) is { Profile.Length: > 0 } category ? category.Profile : CompliancePreset.German;
 
     /// <summary>Abweichendes Profil dieses Titels, sonst <c>null</c>.</summary>
     public string? GetOwnName(CatalogTitle title) => title.TmdbId is { } id ? _titles.GetValueOrDefault((title.Kind, id)) : null;

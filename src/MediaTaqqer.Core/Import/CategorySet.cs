@@ -47,11 +47,19 @@ public sealed class CategorySet
     /// <summary>Kategorie, unter deren Ordner der Pfad liegt, sonst <c>null</c>.</summary>
     public LibraryCategory? FindByPath(string path) => FindFolder(path)?.Category;
 
+    /// <summary>
+    /// Kategorie eines eingelesenen Titels, gesucht nur unter denen seiner Art. <c>null</c>, wenn sein Ordner inzwischen zu keiner
+    /// davon gehört.
+    /// </summary>
+    public LibraryCategory? FindByPath(string path, MediaKind kind) => Find(path, _folders.Where(f => f.Category.Kind == kind))?.Category;
+
     /// <summary>Liegen Zielordner ineinander, gilt der innere. Ist einer mehrfach eingetragen, gilt der erste Eintrag.</summary>
-    public LibraryFolder? FindFolder(string path)
+    public LibraryFolder? FindFolder(string path) => Find(path, _folders);
+
+    private static LibraryFolder? Find(string path, IEnumerable<LibraryFolder> folders)
     {
         var normalized = PathText.Normalize(path);
-        return _folders.Where(f => PathText.IsEqualOrBelow(normalized, f.Root)).MaxBy(f => f.Root.Length);
+        return folders.Where(f => PathText.IsEqualOrBelow(normalized, f.Root)).MaxBy(f => f.Root.Length);
     }
 
     /// <summary>Auffangkategorie der Art. Ist keine festgelegt, gilt die erste, <c>null</c> ohne Kategorie dieser Art.</summary>

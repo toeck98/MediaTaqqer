@@ -5,6 +5,7 @@
 @inject LibraryScanner Scanner
 @inject LibraryTracks Tracks
 @inject DuplicateAdvisor DuplicateAdvisor
+@inject SettingsService SettingsService
 @inject IFileAccessPolicy Policy
 @inject IDialogService DialogService
 @inject NavigationManager Navigation
@@ -34,6 +35,17 @@
         {
             <MudText Typo="Typo.body2" Color="Color.Secondary">@entry.Title.OriginalTitle</MudText>
         }
+        @if (GetCategory(entry.Title) is { } category)
+        {
+            <div class="d-flex align-center gap-1">
+                <CategoryIcon Category="category" />
+                <MudLink Typo="Typo.body2" Href="@LibraryFilters.GetUrl(category.Id)">@category.Name</MudLink>
+            </div>
+        }
+        else
+        {
+            <MudText Typo="Typo.body2" Color="Color.Warning">Ohne Kategorie, der Ordner ist nicht mehr eingestellt</MudText>
+        }
         <MudText Typo="Typo.body2" Color="Color.Secondary" Style="overflow-wrap: anywhere;">@Policy.ToDisplayPath(entry.Title.Path)</MudText>
         <MudText Typo="Typo.body2" Color="Color.Secondary">
             @entry.Files.Count @(entry.Files.Count == 1 ? "Datei" : "Dateien"), @FileSizeText.Format(entry.Files.Sum(f => f.SizeBytes))
@@ -51,7 +63,7 @@
         @foreach (var other in _sameTitle)
         {
             <MudAlert @key="other.Id" Severity="Severity.Warning" Dense="true" Class="mt-2">
-                Liegt auch als <MudLink Href="@($"/library/{other.Id}")">@Policy.ToDisplayPath(other.Path)</MudLink> in der Bibliothek.
+                Liegt auch @(GetCategory(other) is { } otherCategory ? $"in „{otherCategory.Name}“" : "in der Bibliothek") als <MudLink Href="@($"/library/{other.Id}")">@Policy.ToDisplayPath(other.Path)</MudLink>.
             </MudAlert>
         }
         <div class="d-flex flex-wrap gap-2 mt-3">
@@ -69,7 +81,7 @@
             <div class="d-flex flex-wrap align-center gap-3 mt-3">
                 <MudSelect T="string" Value="@(profiles.GetOwnName(entry.Title) ?? string.Empty)" ValueChanged="SetProfile" Label="Profil für die Spuren" Variant="Variant.Outlined" Margin="Margin.Dense"
                            Disabled="@(IsBlocked || entry.Title.TmdbId == null)" Style="max-width: 380px;">
-                    <MudSelectItem T="string" Value="@string.Empty">Vorgabe (@profiles.GetDefaultName(entry.Title))</MudSelectItem>
+                    <MudSelectItem T="string" Value="@string.Empty">@DescribeDefault(profiles, entry.Title)</MudSelectItem>
                     @foreach (var name in profiles.Names)
                     {
                         <MudSelectItem T="string" Value="@name">@name</MudSelectItem>
@@ -213,6 +225,7 @@ else
     protected override string JobKey => LibraryJobs.JobKey;
 
     private CatalogEntry? _entry;
+    private CategorySet _categories = new([]);
     private bool _isLoaded;
     private bool _isChanging;
     private List<SeasonView> _seasons = [];
@@ -229,6 +242,7 @@ else
     {
         base.OnInitialized();
         Catalog.OnChanged += Reload;
+        SettingsService.OnSettingsChanged += Reload;
     }
 
     protected override Task OnParametersSetAsync() => LoadAsync();
@@ -236,6 +250,7 @@ else
     public override void Dispose()
     {
         Catalog.OnChanged -= Reload;
+        SettingsService.OnSettingsChanged -= Reload;
         base.Dispose();
     }
 
@@ -251,6 +266,7 @@ else
         var entry = await Task.Run(() => Catalog.GetEntry(id));
         var profiles = await Tracks.GetProfilesAsync();
         var checks = entry == null ? [] : Tracks.Check(entry, profiles);
+        _categories = (await SettingsService.GetSettingsAsync()).GetCategories();
         _profiles = profiles;
         _violations = checks.Where(c => !c.Passed).ToDictionary(c => c.FilePath, c => c.Violations);
         _fixableFiles = checks.Count(c => c.Violations.Any(v => v.IsAutoFixable));
@@ -262,6 +278,11 @@ else
         _entry = entry;
         _isLoaded = true;
     }
+
+    private LibraryCategory? GetCategory(CatalogTitle title) => _categories.FindByPath(title.Path, title.Kind);
+
+    private static string DescribeDefault(ProfileSet profiles, CatalogTitle title) =>
+        $"Vorgabe{(profiles.GetDefaultCategory(title) is { } category ? $" laut „{category.Name}“" : string.Empty)}: {profiles.GetDefaultName(title)}";
 
     private static List<SeasonView> BuildSeasons(CatalogEntry entry)
     {

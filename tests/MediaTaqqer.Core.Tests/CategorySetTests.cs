@@ -32,6 +32,19 @@ public sealed class CategorySetTests
         Assert.Equal(expected, _categories.FindByPath(path)?.Id);
     }
 
+    [Fact]
+    public void FindByPath_WithAKind_SkipsFoldersOfTheOther()
+    {
+        Assert.Equal("anime", _categories.FindByPath("/media/anime/Dark", MediaKind.Show)?.Id);
+        Assert.Null(_categories.FindByPath("/media/anime/Dune", MediaKind.Movie));
+        Assert.Null(_categories.FindByPath("/anders/Dark", MediaKind.Show));
+
+        // Bis v2.5.0 ließ sich derselbe Ordner für beide Arten eintragen
+        var shared = new CategorySet([Category("serien", MediaKind.Show, true, "/alles"), Category("filme", MediaKind.Movie, true, "/alles")]);
+        Assert.Equal("filme", shared.FindByPath("/alles/Dune", MediaKind.Movie)?.Id);
+        Assert.Equal("serien", shared.FindByPath("/alles/Dark", MediaKind.Show)?.Id);
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

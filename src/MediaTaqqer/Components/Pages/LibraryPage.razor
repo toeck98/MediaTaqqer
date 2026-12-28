@@ -25,7 +25,7 @@
     return;
 }
 
-@if (!_hasLibraries)
+@if (_usable.Count == 0)
 {
     <MudAlert Severity="Severity.Info">
         Es ist noch kein Film- oder Serienordner eingestellt. Das geht in den <MudLink Href="/settings">Einstellungen</MudLink>.
@@ -61,23 +61,37 @@
     <div class="d-flex flex-wrap align-center gap-3 mb-2">
         <MudTextField @bind-Value="_search" Placeholder="Suchen" Immediate="true" DebounceInterval="200" Clearable="true" Variant="Variant.Outlined" Margin="Margin.Dense"
                       Adornment="Adornment.Start" AdornmentIcon="@Icons.Material.Filled.Search" Style="max-width: 320px;" aria-label="Titel suchen" />
-        <MudToggleGroup T="Kinds" @bind-Value="_kinds" Color="Color.Primary" Size="Size.Small">
-            <MudToggleItem Value="Kinds.All">Alle</MudToggleItem>
-            <MudToggleItem Value="Kinds.Movies">Filme</MudToggleItem>
-            <MudToggleItem Value="Kinds.Shows">Serien</MudToggleItem>
-        </MudToggleGroup>
         <MudSpacer />
         <MudToggleGroup T="bool" @bind-Value="_isList" Color="Color.Primary" Size="Size.Small">
             <MudToggleItem Value="false"><MudIcon Icon="@Icons.Material.Filled.GridView" Size="Size.Small" Title="Poster" /></MudToggleItem>
             <MudToggleItem Value="true"><MudIcon Icon="@Icons.Material.Filled.ViewList" Size="Size.Small" Title="Liste" /></MudToggleItem>
         </MudToggleGroup>
     </div>
+    @if (_usable.Count > 1 || Category == LibraryFilters.WithoutCategory || HasTitlesWithoutCategory)
+    {
+        <div class="d-flex flex-wrap align-center gap-2 mb-2" role="group" aria-label="Kategorie">
+            <MudChip T="string" Variant="@GetVariant(Category == null)" Color="Color.Primary" OnClick="@(() => Show(null, Filter))">Alle Kategorien</MudChip>
+            @foreach (var category in _usable)
+            {
+                <MudChip @key="category.Id" T="string" Variant="@GetVariant(Category == category.Id)" Color="Color.Primary" Icon="@CategoryStyles.GetIcon(category.Icon, category.Kind)"
+                         OnClick="@(() => Show(category.Id, Filter))">@category.Name</MudChip>
+            }
+            @if (Category == LibraryFilters.WithoutCategory || HasTitlesWithoutCategory)
+            {
+                <MudChip T="string" Variant="@GetVariant(Category == LibraryFilters.WithoutCategory)" Color="Color.Warning" OnClick="@(() => Show(LibraryFilters.WithoutCategory, Filter))">Ohne Kategorie</MudChip>
+            }
+        </div>
+        @if (Category == LibraryFilters.WithoutCategory)
+        {
+            <MudText Typo="Typo.body2" Color="Color.Secondary" Class="mb-2">Diese Titel liegen unter keinem eingestellten Ordner mehr. Das nächste Einlesen nimmt sie aus der Bibliothek, die Dateien bleiben.</MudText>
+        }
+    }
     <div class="d-flex flex-wrap align-center gap-2 mb-3">
         @foreach (var filter in Enum.GetValues<LibraryFilter>())
         {
             var count = _titles.Count(t => MatchesSearch(t) && LibraryFilters.Matches(t, filter));
-            if (count == 0 && filter != LibraryFilter.All && filter != _filter) continue;
-            <MudChip T="string" Variant="@(_filter == filter ? Variant.Filled : Variant.Outlined)" Color="@FilterColor(filter)" OnClick="@(() => _filter = filter)">
+            if (count == 0 && filter != LibraryFilter.All && filter != Filter) continue;
+            <MudChip T="string" Variant="@GetVariant(Filter == filter)" Color="@FilterColor(filter)" OnClick="@(() => Show(Category, filter))">
                 @LibraryFilters.GetText(filter) (@count)
             </MudChip>
         }
@@ -151,7 +165,7 @@
                         }
                         else
                         {
-                            <div class="poster-empty"><MudIcon Icon="@(title.Title.Kind == MediaKind.Movie ? Icons.Material.Filled.Movie : Icons.Material.Filled.Tv)" Size="Size.Large" /></div>
+                            <div class="poster-empty"><CategoryIcon Category="@_categories.FindByPath(title.Title.Path, title.Title.Kind)" Kind="title.Title.Kind" Size="Size.Large" /></div>
                         }
                         <MudText Typo="Typo.body2" Class="mt-1 font-weight-bold">@title.Title.DisplayName</MudText>
                         <MudText Typo="Typo.caption" Color="@StatusColor(title)">@Describe(title)</MudText>
@@ -172,29 +186,32 @@
 @code {
     private const int PosterPage = 120;
 
-    private enum Kinds
-    {
-        All,
-        Movies,
-        Shows
-    }
-
     protected override string JobKey => LibraryJobs.JobKey;
 
     private List<TitleSummary>? _titles;
-    private bool _hasLibraries;
     private bool _isChanging;
     private string? _search;
-    private Kinds _kinds;
     private bool _isList;
     private int _shownPosters = PosterPage;
     private readonly HashSet<long> _selected = [];
-    private LibraryFilter _filter;
+    private CategorySet _categories = new([]);
+    private List<LibraryCategory> _usable = [];
 
-    /// <summary>Damit die Startseite direkt auf eine Auswahl verweisen kann.</summary>
+    /// <summary>Kennung der Kategorie je Titel, einmal je Laden bestimmt statt bei jedem Tastendruck in der Suche.</summary>
+    private Dictionary<long, string> _categoryIds = [];
+
+    // Die Auswahl steht allein in der Adresse: Navigation, Startseite und Titelseite verweisen darauf, und „Zurück“ stellt sie wieder her
     [SupplyParameterFromQuery(Name = "filter")] private string? RequestedFilter { get; set; }
+    [SupplyParameterFromQuery(Name = "category")] private string? RequestedCategory { get; set; }
 
-    private List<TitleSummary> VisibleTitles => _titles!.Where(t => MatchesSearch(t) && LibraryFilters.Matches(t, _filter)).ToList();
+    private LibraryFilter Filter => LibraryFilters.Parse(RequestedFilter);
+
+    /// <summary>Kennung der gewählten Kategorie. Gibt es sie nicht mehr, zeigt die Seite alle.</summary>
+    private string? Category => RequestedCategory == LibraryFilters.WithoutCategory || _usable.Exists(c => c.Id == RequestedCategory) ? RequestedCategory : null;
+
+    private bool HasTitlesWithoutCategory => _categoryIds.ContainsValue(LibraryFilters.WithoutCategory);
+
+    private List<TitleSummary> VisibleTitles => _titles!.Where(t => MatchesSearch(t) && LibraryFilters.Matches(t, Filter)).ToList();
     private List<TitleSummary> SelectedSuggestions => _titles!.Where(t => _selected.Contains(t.Title.Id) && t.Title is { MatchState: TitleMatchState.Check, TmdbId: not null }).ToList();
 
     private List<TitleSummary> SelectedFixable => _titles!.Where(t => _selected.Contains(t.Title.Id) && t.FixableFiles > 0).ToList();
@@ -202,14 +219,14 @@
     protected override async Task OnInitializedAsync()
     {
         Catalog.OnChanged += Reload;
-        if (Enum.TryParse<LibraryFilter>(RequestedFilter, true, out var requested) && Enum.IsDefined(requested)) _filter = requested;
-        _hasLibraries = (await SettingsService.GetSettingsAsync()).GetCategories().GetFolders().Count > 0;
+        SettingsService.OnSettingsChanged += Reload;
         await LoadAsync();
     }
 
     public override void Dispose()
     {
         Catalog.OnChanged -= Reload;
+        SettingsService.OnSettingsChanged -= Reload;
         base.Dispose();
     }
 
@@ -221,14 +238,20 @@
 
     private async Task LoadAsync()
     {
+        var categories = (await SettingsService.GetSettingsAsync()).GetCategories();
         var titles = await Task.Run(async () =>
         {
             var profiles = await Tracks.GetProfilesAsync();
             return TitleSummary.CreateAll(Catalog.GetEntries(), DateTime.Today, e => Tracks.Check(e, profiles));
         });
         _selected.IntersectWith(titles.Select(t => t.Title.Id));
-        _titles = titles;
+        (_titles, _categories, _usable) = (titles, categories, categories.GetUsable());
+        _categoryIds = titles.ToDictionary(t => t.Title.Id, t => categories.FindByPath(t.Title.Path, t.Title.Kind)?.Id ?? LibraryFilters.WithoutCategory);
     }
+
+    private static Variant GetVariant(bool isChosen) => isChosen ? Variant.Filled : Variant.Outlined;
+
+    private void Show(string? category, LibraryFilter filter) => Navigation.NavigateTo(LibraryFilters.GetUrl(category, filter), replace: true);
 
     private string Count(MediaKind kind, string one, string many) => _titles!.Count(t => t.Title.Kind == kind) is var count && count == 1 ? $"1 {one}" : $"{count} {many}";
 
@@ -280,7 +303,7 @@
     }
 
     private bool MatchesSearch(TitleSummary title) =>
-        (_kinds == Kinds.All || title.Title.Kind == (_kinds == Kinds.Movies ? MediaKind.Movie : MediaKind.Show))
+        (Category is not { } category || _categoryIds[title.Title.Id] == category)
         && (string.IsNullOrWhiteSpace(_search)
             || title.Title.DisplayName.Contains(_search.Trim(), StringComparison.CurrentCultureIgnoreCase)
             || title.Title.OriginalTitle.Contains(_search.Trim(), StringComparison.CurrentCultureIgnoreCase));
