@@ -11,14 +11,20 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 
 ### Hinzugefügt
 - **Eigenes Logo**: Prüf-Etikett als Zeichen in Browser-Tab, Kopfzeile, Anmeldung und README. Es ersetzt das Blazor-Standardsymbol.
+- **Eigene Kategorien**: Neben „Serien“ und „Filme“ gibt es auf Wunsch weitere, etwa „Anime“ oder „Dokus“, mit eigenen Ordnern, eigenem Spurenprofil, Symbol und Farbe. Ein vorhandener Ordner lässt sich in den Einstellungen mit einem Klick zur eigenen Kategorie machen. Anlegen, Ändern und Löschen bewegt keine Datei.
+- **Bibliothek nach Kategorie**: Navigation und Bibliothek zeigen auf Wunsch nur eine Kategorie, die Titelseite nennt sie samt vorgegebenem Profil.
+- **Kategorie im Eingang**: Jede Datei zeigt, in welche Kategorie sie kommt. Passen für einen neuen Titel mehrere, fragt MediaTaqqer einmal nach, weitere Folgen finden ihren Ordner selbst. Die Wahl gilt für alle Dateien des Titels.
+- **Zielordner in der Systemprüfung**: Sie meldet je Kategorie Ordner, die fehlen, schreibgeschützt sind oder außerhalb der Freigaben liegen.
 
 ### Geändert
 - **Fehlende Laufwerke im Eingang**: Ist ein Zielordner nicht erreichbar oder plötzlich leer, legt MediaTaqqer dort nichts mehr an, auch wenn das Laufwerk erst nach dem Einlesen verschwindet. Gesperrt sind nur noch Titel, die dort liegen könnten. Alles andere geht weiter.
 - **Leerer weiterer Zielordner**: Liegt in einem von mehreren Zielordnern noch gar nichts, fragt der Eingang bei neuen Titeln nach, ob das Laufwerk eingehängt ist. Mit dem ersten Titel dort erledigt sich das.
 - **Papierkorb je Laufwerk**: Umfasst eine Freigabe mehrere Platten, bekommt jede ihren eigenen Papierkorb. Wegwerfen und Ersetzen kopieren nichts mehr auf eine andere Platte. Vorhandene Papierkörbe gelten weiter.
 - **Zurücknehmen über mehrere Platten**: Prüft vorher den Platz, zeigt den Fortschritt nach Bytes und lässt sich mitten in einer Datei abbrechen.
-- **Zielordner gehören zu Kategorien**: Vorhandene Ordner und Profile übernimmt MediaTaqqer von selbst als „Serien“ und „Filme“. Das ist die Grundlage für eigene Kategorien, die später folgen. Die alten Angaben bleiben in der Datei stehen, damit die Rückkehr zu v2.5.0 möglich ist.
+- **Zielordner gehören zu Kategorien**: Vorhandene Ordner und Profile übernimmt MediaTaqqer von selbst als „Serien“ und „Filme“. Die alten Angaben bleiben in der Datei stehen, damit die Rückkehr zu v2.5.0 möglich ist.
 - **Zielordner dürfen sich nicht überschneiden**: Doppelte und ineinander liegende Zielordner lassen sich nicht mehr neu eintragen. Schon gespeicherte bleiben mit einem Warnhinweis möglich.
+- **Einstellungen**: Zielordner und Profile stehen jetzt bei den Kategorien. Die Pfade für Jellyfin sind danach gruppiert. Haben sich Ordner geändert, bietet MediaTaqqer nach dem Speichern das Einlesen an.
+- **Offene Eingangsliste**: Ändern sich die Kategorien, plant der Eingang vor dem Einsortieren neu. Dateien, deren Ziel sich dadurch ändert, verlieren ihren Haken und bleiben liegen.
 
 ### Behoben
 - Lagen Zielordner ineinander, etwa „serien“ und „serien/anime“, verschwanden die Titel des inneren beim Einlesen aus der Bibliothek.

@@ -1,6 +1,6 @@
 # Plan 02 – Eigene Kategorien: mehr als Serien und Filme
 
-> **Status:** Entwurf vom 28.12.2026 auf dem Stand v2.5.0. **K1 ist umgesetzt** (28.12.2026, noch nicht veröffentlicht), K2 bis K4 stehen
+> **Status:** Entwurf vom 28.12.2026 auf dem Stand v2.5.0. **K1 und K2 sind umgesetzt** (28.12.2026, noch nicht veröffentlicht), K3 und K4 stehen
 > aus, K5 entfällt. Entscheidungen stehen in [Abschnitt 11](#11-entscheidungen). Abschnitt 2 beschreibt den Stand vor K1.
 > Auf welche Festplatte ein neuer Titel kommt, plant [Plan 03](03-intelligente-speicherverteilung.md). Dieser Plan liefert dafür nur
 > die Ordnerliste je Kategorie. Übergabe und Unterschiede stehen in 3.6.
@@ -389,17 +389,31 @@ einer laufenden v2.5.0 im Docker ist er vor dem Release von Hand zu prüfen (Abs
 - Altbestand mit überlappenden Ordnern warnt nicht nur: Das Einlesen ordnet jeden Titel genau einem Ordner zu, dem innersten. Ist derselbe
   Ordner für Serien und Filme eingetragen, gilt der erste Eintrag, und das Einlesen meldet es.
 
-### K2 – Kategorien verwalten (v2.7.0)
+### K2 – Kategorien verwalten (v2.7.0) ✅
 
-| Paket | Inhalt | Größe |
-|---|---|---|
-| 2.1 | Editor und Dialog in den Einstellungen: anlegen, ändern, sortieren, löschen, „Ordner in eigene Kategorie“; Profil je Kategorie | L |
-| 2.2 | Bibliothek, Titelseite und Navigation nach Kategorie | M |
-| 2.3 | Kategorie im Eingang sehen und wählen; „Prüfen“, wenn mehrere ohne Regel in Frage kommen (3.4, Schritt 6) | M |
-| 2.4 | Zielordner in der Systemprüfung (fehlt, schreibgeschützt), Jellyfin-Pfade gruppiert. Speicherwarnungen ergänzt Plan 03, V3 | S |
+| Paket | Inhalt | Größe | Stand |
+|---|---|---|---|
+| 2.1 | Editor und Dialog in den Einstellungen: anlegen, ändern, sortieren, löschen, „Ordner in eigene Kategorie“; Profil je Kategorie | L | umgesetzt |
+| 2.2 | Bibliothek, Titelseite und Navigation nach Kategorie | M | umgesetzt |
+| 2.3 | Kategorie im Eingang sehen und wählen; „Prüfen“, wenn mehrere ohne Regel in Frage kommen (3.4, Schritt 6) | M | umgesetzt |
+| 2.4 | Zielordner in der Systemprüfung (fehlt, schreibgeschützt), Jellyfin-Pfade gruppiert. Speicherwarnungen ergänzt Plan 03, V3 | S | umgesetzt |
 
 **Abnahme:** Der Nutzer legt „Anime“ mit eigenem Ordner und Profil an, ohne eine Datei von Hand zu bearbeiten. Nach dem Einlesen stehen die
 Titel dort und werden gegen das Anime-Profil geprüft. Löschen entfernt keine Datei.
+
+**Noch offen:** Der Auto-Fix-Test mit echtem MKVToolNix (`AutoFix_FollowsTheProfileOfTheCategory`) ist geschrieben, aber noch nicht gelaufen. Er
+läuft mit `docker build -f tests/Dockerfile .` Die Oberfläche ist mit bUnit geprüft, im Browser noch nicht angesehen.
+
+**Abweichungen vom Entwurf:**
+
+- Die allerletzte Kategorie lässt sich nicht löschen. Ganz ohne sähe `settings.json` aus wie eine aus v2.5.0, und beim nächsten Laden entstünden
+  „Serien“ und „Filme“ neu.
+- Das Profil steht offen im Dialog. Der eingeklappte Bereich „Abweichend von den Vorgaben“ lohnt erst mit Vorlagen und Sprache (K3). Die
+  Starthilfen „Anime“ und „Dokus“ beim Anlegen füllen vor allem Regeln vor und kommen deshalb mit K4.
+- Wer im Eingang eine Kategorie wählt, legt den Titel auch dann dort an, wenn er schon in einer anderen liegt. Die Datei steht dann auf
+  „Prüfen“ mit dem Hinweis auf den zweiten Ordner.
+- Nach einer Wahl von Hand fragt der Eingang nur noch wegen leerer Ordner der gewählten Kategorie nach dem Laufwerk. Sonst hielte eine neue, noch
+  leere Kategorie jeden neuen Titel der anderen auf.
 
 ### K3 – Eigene Benennung und Sprache (v2.8.0)
 
@@ -490,11 +504,11 @@ ein und braucht wegen B2 einen eigenen.
 | E1 | Welche weiteren Bibliotheken gibt es heute? | Liste mit Name, Art und Ordnern | **Entschieden:** `Anime` (Serie), `Anime Filme` (Film), `Dokus` (Variation von Serie/Film). Alle sind Varianten von Serie oder Film, nur mit eigenem Namen. | K2, K4 |
 | E2 | „Dokus“ mit Serien und Filmen | a) Zwei Kategorien, b) eine gemischte | **Empfehlung a)** übernommen: Serien und Filme bleiben getrennt (Vorlagen, TMDb und Jellyfin trennen ebenso). | K1 |
 | E3 | Art „Sonstiges“ ohne TMDb | a) K5 bauen, b) erst bei Bedarf, c) nie | **Entschieden: entfällt / nicht bauen** – alle genutzten Bibliotheken sind Varianten von Film oder Serie. | K5 entfällt |
-| E4 | Neuer Titel, andere Kategorie ohne Regel vorhanden | a) Nachfragen, b) still in die Auffangkategorie | Offen (Empfehlung **a)**) | K2 |
+| E4 | Neuer Titel, andere Kategorie ohne Regel vorhanden | a) Nachfragen, b) still in die Auffangkategorie | Mit K2 wie empfohlen umgesetzt: **a)** | K2 |
 | E5 | Fest zugewiesener Eingang | a) Vorrang vor Regeln, b) nur Vorschlag | Offen (Empfehlung **a)**) | K4 |
 | E6 | Mehrere vorhandene Serienordner nach dem Update | a) Eine Kategorie, später von Hand trennen, b) je Ordner eine | Mit K1 wie empfohlen umgesetzt: **a)** | K1 |
 | E7 | Titel in andere Kategorie verschieben | a) Von Hand auf der Platte, dann einlesen, b) eigene Funktion | Offen (Empfehlung **a)**) | später |
-| E8 | Gleicher Titel in zwei Kategorien | a) Weiter als Dublette melden, b) erlauben und schweigen | Offen (Empfehlung **a)**) | K2 |
+| E8 | Gleicher Titel in zwei Kategorien | a) Weiter als Dublette melden, b) erlauben und schweigen | Mit K2 wie empfohlen umgesetzt: **a)** | K2 |
 | E9 | Titelsprache für Anime | a) Deutsch wie sonst, b) Original oder Englisch | Offen (Empfehlung **a)**) | K3 |
-| E10 | Navigation | a) Eintrag je Kategorie, b) nur Filter auf der Seite | Offen (Empfehlung **a)** ab zwei Kategorien) | K2 |
-| E11 | Farbe je Kategorie | a) Symbol und Farbe, b) nur Symbol | Offen (Empfehlung **a)**) | K2 |
+| E10 | Navigation | a) Eintrag je Kategorie, b) nur Filter auf der Seite | Mit K2 wie empfohlen umgesetzt: **a)** ab zwei Kategorien | K2 |
+| E11 | Farbe je Kategorie | a) Symbol und Farbe, b) nur Symbol | Mit K2 wie empfohlen umgesetzt: **a)** | K2 |

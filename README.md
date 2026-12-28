@@ -16,6 +16,7 @@ Die Anwendung ersetzt und modernisiert den ursprünglichen WinForms-Dateimanager
 - **Eingang**: Erkennt neue Filme und Folgen, nennt bei Zweifeln den Grund und sortiert sie nach Bestätigung in die Bibliothek ein.
 - **Überwachter Eingang**: Liest Neues auf Wunsch selbst ein, sobald es vollständig ist, und sortiert auf Wunsch zweifelsfrei Erkanntes gleich ein. Beides ist ab Werk aus.
 - **Bibliothek**: Zeigt den Bestand mit Postern und Spuren, findet fehlende Folgen und Dubletten und benennt Titel auf Wunsch einheitlich um.
+- **Eigene Kategorien**: Teilt die Bibliothek neben Serien und Filmen auch in „Anime“, „Dokus“ oder andere auf, jede mit eigenen Ordnern und eigenem Spurenprofil.
 - **Spuren nach Profil**: Prüft Sprachen und Standardspuren im ganzen Bestand, korrigiert sie gesammelt und schreibt MKV-Dateien auf Wunsch ohne überflüssige Sprachen neu.
 - **Jellyfin-Anbindung**: Meldet Jellyfin geänderte Dateien und zeigt, was dort falsch oder gar nicht erkannt wurde.
 - **Serien- & Film-Umbenennung**: Direkte Konvertierung in das offizielle Jellyfin-Format (`S01E01`, Multi-Episodes `S01E01-E02`).
