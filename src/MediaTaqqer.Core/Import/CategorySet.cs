@@ -1,0 +1,51 @@
+using MediaTaqqer.Core.FileSystem;
+
+namespace MediaTaqqer.Core.Import;
+
+/// <summary>Ein Zielordner mit seiner Kategorie.</summary>
+/// <param name="Path">Wie eingestellt, z. B. als Schlüssel für die Pfadzuordnung von Jellyfin.</param>
+public sealed record LibraryFolder(LibraryCategory Category, string Path)
+{
+    /// <summary>Normalisierter Pfad zum Vergleichen.</summary>
+    public string Root { get; } = PathText.Normalize(Path);
+}
+
+/// <summary>
+/// Die eingestellten Kategorien zum Nachschlagen. Welche für einen Titel gilt, sagt allein der Ordner, unter dem er liegt. Eine
+/// Momentaufnahme: Spätere Änderungen an den Ordnern der Kategorien wirken sich nicht aus.
+/// </summary>
+public sealed class CategorySet
+{
+    /// <summary>Auffangkategorien stehen vorn, sonst gilt die eingestellte Reihenfolge.</summary>
+    private readonly List<LibraryCategory> _categories;
+    private readonly List<LibraryFolder> _folders;
+
+    public CategorySet(IEnumerable<LibraryCategory> categories)
+    {
+        _categories = categories.OrderByDescending(c => c.IsDefault).ToList();
+        _folders = _categories
+            .SelectMany(c => c.Folders.Where(f => !string.IsNullOrWhiteSpace(f.Path)).Select(f => new LibraryFolder(c, f.Path)))
+            .ToList();
+    }
+
+    /// <summary>Alle Zielordner. Noch leere Einträge fehlen.</summary>
+    public IReadOnlyList<LibraryFolder> GetFolders() => _folders;
+
+    /// <summary>Zielordner einer Art. Neue Titel kommen in den ersten.</summary>
+    public List<LibraryFolder> GetFolders(MediaKind kind) => _folders.Where(f => f.Category.Kind == kind).ToList();
+
+    public LibraryCategory? FindById(string id) => _categories.Find(c => c.Id == id);
+
+    /// <summary>Kategorie, unter deren Ordner der Pfad liegt, sonst <c>null</c>.</summary>
+    public LibraryCategory? FindByPath(string path) => FindFolder(path)?.Category;
+
+    /// <summary>Liegen Zielordner ineinander, gilt der innere. Ist einer mehrfach eingetragen, gilt der erste Eintrag.</summary>
+    public LibraryFolder? FindFolder(string path)
+    {
+        var normalized = PathText.Normalize(path);
+        return _folders.Where(f => PathText.IsEqualOrBelow(normalized, f.Root)).MaxBy(f => f.Root.Length);
+    }
+
+    /// <summary>Auffangkategorie der Art. Ist keine festgelegt, gilt die erste, <c>null</c> ohne Kategorie dieser Art.</summary>
+    public LibraryCategory? GetDefault(MediaKind kind) => _categories.Find(c => c.Kind == kind);
+}

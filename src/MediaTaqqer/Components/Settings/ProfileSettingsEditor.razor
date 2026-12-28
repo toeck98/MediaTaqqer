@@ -1,19 +1,16 @@
 @inject MkvComplianceService ComplianceService
 
-@* Vorgabe je Titelart. Gespeichert wird zusammen mit den übrigen Einstellungen. *@
+@* Vorgabe je Kategorie. Gespeichert wird zusammen mit den übrigen Einstellungen. *@
 <MudStack Spacing="3">
-    <MudSelect @bind-Value="Settings.MovieProfile" Label="Filme" Variant="Variant.Outlined">
-        @foreach (var name in _names)
-        {
-            <MudSelectItem Value="@name">@name</MudSelectItem>
-        }
-    </MudSelect>
-    <MudSelect @bind-Value="Settings.ShowProfile" Label="Serien" Variant="Variant.Outlined">
-        @foreach (var name in _names)
-        {
-            <MudSelectItem Value="@name">@name</MudSelectItem>
-        }
-    </MudSelect>
+    @foreach (var category in Settings.Categories)
+    {
+        <MudSelect @key="category" @bind-Value="category.Profile" Label="@category.Name" Variant="Variant.Outlined">
+            @foreach (var name in _names)
+            {
+                <MudSelectItem Value="@name">@name</MudSelectItem>
+            }
+        </MudSelect>
+    }
     <MudText Typo="Typo.body2" Color="Color.Secondary">Eigene Profile legst du beim <MudLink Typo="Typo.body2" Href="/mkv-compliance">Compliance-Check</MudLink> an.</MudText>
 </MudStack>
 

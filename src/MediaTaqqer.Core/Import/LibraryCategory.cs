@@ -1,0 +1,34 @@
+namespace MediaTaqqer.Core.Import;
+
+/// <summary>Eine Bibliothek mit eigenem Namen, z. B. „Serien“, „Filme“ oder „Anime“. Sie beruht immer auf Serien oder Filmen.</summary>
+public sealed class LibraryCategory
+{
+    /// <summary>Kennung wie „serien“. Ändert sich nie, auch wenn die Kategorie umbenannt wird.</summary>
+    public string Id { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public MediaKind Kind { get; set; }
+
+    /// <summary>Unter jedem Ordner liegt je Titel ein Unterordner. Neue Titel kommen in den ersten, vorhandene werden in allen gesucht.</summary>
+    public List<CategoryFolder> Folders { get; set; } = [];
+
+    /// <summary>Name des Profils, nach dem Spuren geprüft werden. Einzelne Titel können abweichen.</summary>
+    public string Profile { get; set; } = string.Empty;
+
+    /// <summary>Auffangkategorie ihrer Art: Dorthin kommt, was nirgends sonst hingehört.</summary>
+    public bool IsDefault { get; set; }
+
+    public LibraryCategory Clone()
+    {
+        var copy = (LibraryCategory)MemberwiseClone();
+        copy.Folders = Folders.Select(f => f.Clone()).ToList();
+        return copy;
+    }
+}
+
+/// <summary>Ein Zielordner. Eigenes Objekt, damit spätere Angaben je Ordner keine neue Übernahme der Einstellungen brauchen.</summary>
+public sealed class CategoryFolder
+{
+    public string Path { get; set; } = string.Empty;
+
+    public CategoryFolder Clone() => (CategoryFolder)MemberwiseClone();
+}

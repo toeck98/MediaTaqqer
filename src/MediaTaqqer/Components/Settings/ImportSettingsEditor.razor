@@ -1,20 +1,23 @@
 @* Eingangsordner und Bibliotheken bearbeiten. Gespeichert wird zusammen mit den übrigen Einstellungen. *@
 <MudStack Spacing="3">
     <MudText Typo="Typo.subtitle1">Zielordner</MudText>
-    @foreach (var library in Settings.Libraries)
+    @foreach (var row in _rows)
     {
-        <MudGrid @key="library" Spacing="2" Class="align-center">
+        <MudGrid @key="row" Spacing="2" Class="align-center">
             <MudItem xs="12" sm="3">
-                <MudSelect @bind-Value="library.Kind" Label="Inhalt" Variant="Variant.Outlined" Margin="Margin.Dense">
-                    <MudSelectItem Value="MediaKind.Show">Serien</MudSelectItem>
-                    <MudSelectItem Value="MediaKind.Movie">Filme</MudSelectItem>
+                <MudSelect T="LibraryCategory" Value="row.Category" ValueChanged="@(category => Change(() => row.Category = category!))" ToStringFunc="@(category => category?.Name)"
+                           Label="Inhalt" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var category in Settings.Categories)
+                    {
+                        <MudSelectItem T="LibraryCategory" Value="category">@category.Name</MudSelectItem>
+                    }
                 </MudSelect>
             </MudItem>
             <MudItem xs="10" sm="8">
-                <FolderField @bind-Value="library.Path" Label="Ordner" DialogTitle="Zielordner auswählen" />
+                <FolderField Value="@row.Folder.Path" ValueChanged="@(path => Change(() => row.Folder.Path = path))" Label="Ordner" DialogTitle="Zielordner auswählen" />
             </MudItem>
             <MudItem xs="2" sm="1">
-                <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" aria-label="Zielordner entfernen" OnClick="@(() => Settings.Libraries.Remove(library))" />
+                <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" aria-label="Zielordner entfernen" OnClick="@(() => Change(() => _rows.Remove(row)))" />
             </MudItem>
         </MudGrid>
     }
@@ -75,8 +78,32 @@
     /// <summary>Wird direkt bearbeitet.</summary>
     [Parameter, EditorRequired] public AppSettings Settings { get; set; } = null!;
 
-    private void AddLibrary() => Settings.Libraries.Add(new LibrarySettings
+    /// <summary>Ein Zielordner. Eigene Zeilen, damit beim Wechsel der Kategorie keine im Formular springt.</summary>
+    private sealed class FolderRow
     {
-        Kind = Settings.Libraries.Any(l => l.Kind == MediaKind.Show) ? MediaKind.Movie : MediaKind.Show
+        public required LibraryCategory Category { get; set; }
+        public required CategoryFolder Folder { get; init; }
+    }
+
+    private AppSettings? _shown;
+    private List<FolderRow> _rows = [];
+
+    protected override void OnParametersSet()
+    {
+        if (ReferenceEquals(_shown, Settings)) return;
+        _shown = Settings;
+        _rows = Settings.Categories.SelectMany(c => c.Folders.Select(f => new FolderRow { Category = c, Folder = f })).ToList();
+    }
+
+    private void Change(Action change)
+    {
+        change();
+        foreach (var category in Settings.Categories) category.Folders = _rows.Where(r => r.Category == category).Select(r => r.Folder).ToList();
+    }
+
+    private void AddLibrary() => Change(() =>
+    {
+        var kind = _rows.Exists(r => r.Category.Kind == MediaKind.Show) ? MediaKind.Movie : MediaKind.Show;
+        _rows.Add(new FolderRow { Category = Settings.GetCategories().GetDefault(kind) ?? Settings.Categories[0], Folder = new CategoryFolder() });
     });
 }

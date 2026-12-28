@@ -11,19 +11,20 @@ public static class ImportSettingsValidator
     public static string? GetProblem(AppSettings settings)
     {
         if (settings.Inboxes.Any(i => string.IsNullOrWhiteSpace(i.Path))) return "Ein Eingangsordner ist noch leer.";
-        if (settings.Libraries.Any(l => string.IsNullOrWhiteSpace(l.Path))) return "Ein Zielordner ist noch leer.";
+        if (settings.Categories.Any(c => c.Folders.Any(f => string.IsNullOrWhiteSpace(f.Path)))) return "Ein Zielordner ist noch leer.";
 
+        var libraries = settings.GetCategories().GetFolders();
         foreach (var inbox in settings.Inboxes)
         {
             // Sonst würde Einsortiertes gleich wieder als neu gelten, oder Bibliothek und Eingang kämen sich beim Aufräumen in die Quere
-            if (settings.Libraries.Find(l => Overlaps(l.Path, inbox.Path)) is { } library)
+            if (libraries.FirstOrDefault(l => Overlaps(l.Path, inbox.Path)) is { } library)
             {
                 return $"Eingang „{Path.GetFileName(Path.TrimEndingDirectorySeparator(inbox.Path))}“ und Zielordner „{Path.GetFileName(Path.TrimEndingDirectorySeparator(library.Path))}“ dürfen nicht ineinander liegen.";
             }
         }
 
         if (HasDuplicates(settings.Inboxes.Select(i => i.Path))) return "Ein Eingangsordner ist doppelt eingetragen.";
-        if (HasDuplicates(settings.Libraries.Select(l => $"{l.Kind}{l.Path}"))) return "Ein Zielordner ist doppelt eingetragen.";
+        if (HasDuplicates(libraries.Select(l => $"{l.Category.Kind}{l.Path}"))) return "Ein Zielordner ist doppelt eingetragen.";
         return LibraryNaming.GetProblem(settings.LibraryNaming);
     }
 

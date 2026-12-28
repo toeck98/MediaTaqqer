@@ -1,0 +1,73 @@
+{
+  "TmdbApiKey": "beispiel",
+  "TmdbLanguage": "de-DE",
+  "ExifToolPath": "",
+  "MkvToolNixPath": "",
+  "DefaultFileExtension": ".mkv",
+  "JellyfinNamingPattern": "{SeriesName} S{Season}E{Episode} {Title}",
+  "IsDarkMode": true,
+  "ReplaceUmlauts": true,
+  "CreateSeasonFolders": true,
+  "RecentFolders": [
+    "/media/downloads"
+  ],
+  "Roots": [
+    {
+      "Name": "Medien",
+      "Path": "/media",
+      "ReadOnly": false
+    },
+    {
+      "Name": "Medien 2",
+      "Path": "/media2",
+      "ReadOnly": false
+    }
+  ],
+  "Inboxes": [
+    {
+      "Path": "/media/downloads",
+      "Mode": 0,
+      "DiscardLeftovers": true,
+      "IsWatched": true,
+      "ImportsAutomatically": false
+    }
+  ],
+  "Libraries": [
+    {
+      "Kind": 1,
+      "Path": "/media/filme"
+    },
+    {
+      "Kind": 0,
+      "Path": "/media/serien"
+    },
+    {
+      "Kind": 0,
+      "Path": "/media2/serien"
+    }
+  ],
+  "LibraryNaming": {
+    "Movie": "{Titel} ({Jahr}) [tmdbid-{TmdbId}]",
+    "ShowFolder": "{Serie} ({Jahr}) [tmdbid-{TmdbId}]",
+    "SeasonFolder": "Season {Staffel:00}",
+    "Episode": "{Serie} S{Staffel:00}E{Folge:00} {Titel}"
+  },
+  "MovieProfile": "Englisch",
+  "ShowProfile": "Anime: Originalton mit deutschen Untertiteln",
+  "RecycleBinRetentionDays": 30,
+  "Jellyfin": {
+    "Url": "http://jellyfin:8096",
+    "ApiKey": "beispiel",
+    "ReportChanges": true,
+    "Paths": [
+      {
+        "Local": "/media/serien",
+        "Remote": "/data/serien"
+      }
+    ],
+    "IsConfigured": true
+  },
+  "WebhookUrl": "",
+  "ApiKey": "",
+  "ChecksForUpdates": true
+}

@@ -66,7 +66,7 @@ public class SettingsService
             {
                 // Datei vorübergehend nicht lesbar (gesperrt/keine Rechte): Defaults für diesen Aufruf, aber NICHT
                 // cachen - sonst würde ein späteres Speichern die eigentlich vorhandenen Einstellungen überschreiben.
-                return new AppSettings();
+                return CreateDefaults();
             }
 
             _cachedSettings = loaded;
@@ -86,8 +86,10 @@ public class SettingsService
         await _lock.WaitAsync();
         try
         {
-            _cachedSettings = settings.Clone();
-            await SaveInternalAsync(_cachedSettings);
+            var copy = settings.Clone();
+            CategoryMigration.Apply(copy);
+            _cachedSettings = copy;
+            await SaveInternalAsync(copy);
         }
         finally
         {
@@ -126,6 +128,13 @@ public class SettingsService
     public bool IsExifToolInstalled(string? customPath = null) =>
         ToolLocator.FindFile(customPath ?? _cachedSettings?.ExifToolPath) != null || ToolLocator.IsOnPath("exiftool");
 
+    private static AppSettings CreateDefaults()
+    {
+        var settings = new AppSettings();
+        CategoryMigration.Apply(settings);
+        return settings;
+    }
+
     /// <summary>
     /// Lädt die Einstellungen von der Platte. Fehlt die Datei, werden Defaults angelegt.
     /// Ist der Inhalt kein gültiges JSON, wird die Datei als Backup gesichert und es werden Defaults geliefert.
@@ -135,7 +144,7 @@ public class SettingsService
     {
         if (!File.Exists(_settingsFilePath))
         {
-            var defaults = new AppSettings();
+            var defaults = CreateDefaults();
             try
             {
                 await SaveInternalAsync(defaults);
@@ -167,6 +176,7 @@ public class SettingsService
                 throw new JsonException("Die Einstellungsdatei enthält kein Einstellungsobjekt (null).");
             }
 
+            CategoryMigration.Apply(settings);
             return settings;
         }
         catch (JsonException ex)
@@ -177,7 +187,7 @@ public class SettingsService
                 "Einstellungsdatei {Path} enthält ungültiges JSON. Sicherung: {Backup}. Es werden Standardwerte geladen.",
                 _settingsFilePath,
                 backupPath ?? "(Sicherung fehlgeschlagen)");
-            return new AppSettings();
+            return CreateDefaults();
         }
     }
 

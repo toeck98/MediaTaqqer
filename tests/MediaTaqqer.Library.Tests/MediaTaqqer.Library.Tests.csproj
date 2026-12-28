@@ -21,4 +21,8 @@
     <ProjectReference Include="..\..\src\MediaTaqqer.Library\MediaTaqqer.Library.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <None Update="TestData\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>
