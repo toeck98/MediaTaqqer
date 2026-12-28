@@ -1,7 +1,7 @@
 # Plan 02 – Eigene Kategorien: mehr als Serien und Filme
 
-> **Status:** Entwurf vom 28.12.2026, noch nichts umgesetzt. Offene Entscheidungen stehen in [Abschnitt 11](#11-offene-entscheidungen).
-> Grundlage ist der gelesene Quellcode von v2.5.0. Die Befunde in 2.3 sind aus dem Code abgeleitet und noch nicht mit Tests nachgestellt.
+> **Status:** Entwurf vom 28.12.2026 auf dem Stand v2.5.0. **K1 ist umgesetzt** (28.12.2026, noch nicht veröffentlicht), K2 bis K4 stehen
+> aus, K5 entfällt. Entscheidungen stehen in [Abschnitt 11](#11-entscheidungen). Abschnitt 2 beschreibt den Stand vor K1.
 > Auf welche Festplatte ein neuer Titel kommt, plant [Plan 03](03-intelligente-speicherverteilung.md). Dieser Plan liefert dafür nur
 > die Ordnerliste je Kategorie. Übergabe und Unterschiede stehen in 3.6.
 
@@ -74,6 +74,9 @@ Pfade ohne Projekt beziehen sich auf `src/MediaTaqqer.Library/`, `Core/` steht f
 | **B4** | `MatchAsync` (`LibraryScanner.cs:308`) prüft beim Auffrischen weder Art noch Sprache. | Nach einem Wechsel bleibt der alte Titel bis zu sieben Tage stehen. | 1.4, 3.2 |
 | **B5** | Handzuordnungen speichern nur die TMDb-ID, nicht die Art. | Wechselt ein Ordner von Serien zu Filmen, wird die Serien-ID als Film-ID gelesen. | 1.4 |
 | **B6** | `BackupService.cs:107` schreibt in jede Sicherung das Datenschema der **laufenden** Version, auch vor dem Versionswechsel. | Steigt `DataSchema`, lehnt die alte Version genau die Sicherung ab, die den Rückweg sichern soll. | 5.1 |
+
+> **Stand nach K1:** B1, B2 und B5 sind mit Tests nachgestellt und behoben, B4 für den Wechsel der Art. Der Wechsel der Sprache folgt mit
+> 3.2. B3 ist mit Plan 03, V1 behoben. B6 bleibt offen, betrifft aber erst eine höhere Schemanummer.
 
 ## 3. Zielmodell
 
@@ -364,17 +367,27 @@ gesperrt aber nur, was wirklich betroffen ist.
 Jeder Meilenstein ist ein eigenes Release und einzeln nutzbar. Größe wie in Plan 01: S = ein kleiner PR, M = ein größerer, L = mehrere PRs.
 Versionsnummern sind Vorschläge und hängen davon ab, was aus Plan 03 vorher kommt.
 
-### K1 – Fundament (v2.6.0)
+### K1 – Fundament (v2.6.0) ✅
 
-| Paket | Inhalt | Größe |
-|---|---|---|
-| 1.1 | `LibraryCategory`, `CategorySet`, Übernahme alter Einstellungen, alte Felder mitschreiben | M |
-| 1.2 | Alle Leser von `Libraries`, `MovieProfile` und `ShowProfile` auf `CategorySet` umstellen, ohne Verhaltensänderung | M |
-| 1.3 | Überlappende und doppelte Zielordner ablehnen, Altbestand warnt (B1, B2) | S |
-| 1.4 | Handzuordnung mit Art, Auffrischen bei Artwechsel, eine Momentaufnahme je Einlesen (B4, B5) | S |
+| Paket | Inhalt | Größe | Stand |
+|---|---|---|---|
+| 1.1 | `LibraryCategory`, `CategorySet`, Übernahme alter Einstellungen, alte Felder mitschreiben | M | umgesetzt |
+| 1.2 | Alle Leser von `Libraries`, `MovieProfile` und `ShowProfile` auf `CategorySet` umstellen, ohne Verhaltensänderung | M | umgesetzt |
+| 1.3 | Überlappende und doppelte Zielordner ablehnen, Altbestand warnt (B1, B2) | S | umgesetzt |
+| 1.4 | Handzuordnung mit Art, Auffrischen bei Artwechsel, eine Momentaufnahme je Einlesen (B4, B5) | S | umgesetzt |
 
 **Abnahme:** Mit einer `settings.json` aus v2.5.0 liefern Einlesen, Eingang, Umbenennen und Jellyfin-Zuordnung dieselben Ergebnisse wie vorher.
 Danach startet v2.5.0 mit denselben Daten und behält Ordner, Profile und Verzeichnis.
+
+**Noch offen:** Der Rückweg ist nur mit Tests am Dateiaufbau belegt (alte Felder in `settings.json`, Schreiben ohne die Spalte `kind`). Mit
+einer laufenden v2.5.0 im Docker ist er vor dem Release von Hand zu prüfen (Abschnitt 9).
+
+**Abweichungen vom Entwurf:**
+
+- `LibraryCategory` kennt vorerst nur `Id`, `Name`, `Kind`, `Folders`, `Profile` und `IsDefault`. `Icon` und `Color` kommen mit K2, `Naming` und
+  `TitleLanguage` mit K3, `Rules` mit K4. Vorher hätten sie keine Wirkung, und neue Felder in der Datei brauchen keine Übernahme.
+- Altbestand mit überlappenden Ordnern warnt nicht nur: Das Einlesen ordnet jeden Titel genau einem Ordner zu, dem innersten. Ist derselbe
+  Ordner für Serien und Filme eingetragen, gilt der erste Eintrag, und das Einlesen meldet es.
 
 ### K2 – Kategorien verwalten (v2.7.0)
 
@@ -479,7 +492,7 @@ ein und braucht wegen B2 einen eigenen.
 | E3 | Art „Sonstiges“ ohne TMDb | a) K5 bauen, b) erst bei Bedarf, c) nie | **Entschieden: entfällt / nicht bauen** – alle genutzten Bibliotheken sind Varianten von Film oder Serie. | K5 entfällt |
 | E4 | Neuer Titel, andere Kategorie ohne Regel vorhanden | a) Nachfragen, b) still in die Auffangkategorie | Offen (Empfehlung **a)**) | K2 |
 | E5 | Fest zugewiesener Eingang | a) Vorrang vor Regeln, b) nur Vorschlag | Offen (Empfehlung **a)**) | K4 |
-| E6 | Mehrere vorhandene Serienordner nach dem Update | a) Eine Kategorie, später von Hand trennen, b) je Ordner eine | Offen (Empfehlung **a)**) | K1 |
+| E6 | Mehrere vorhandene Serienordner nach dem Update | a) Eine Kategorie, später von Hand trennen, b) je Ordner eine | Mit K1 wie empfohlen umgesetzt: **a)** | K1 |
 | E7 | Titel in andere Kategorie verschieben | a) Von Hand auf der Platte, dann einlesen, b) eigene Funktion | Offen (Empfehlung **a)**) | später |
 | E8 | Gleicher Titel in zwei Kategorien | a) Weiter als Dublette melden, b) erlauben und schweigen | Offen (Empfehlung **a)**) | K2 |
 | E9 | Titelsprache für Anime | a) Deutsch wie sonst, b) Original oder Englisch | Offen (Empfehlung **a)**) | K3 |

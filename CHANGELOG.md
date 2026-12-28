@@ -17,8 +17,13 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 - **Leerer weiterer Zielordner**: Liegt in einem von mehreren Zielordnern noch gar nichts, fragt der Eingang bei neuen Titeln nach, ob das Laufwerk eingehängt ist. Mit dem ersten Titel dort erledigt sich das.
 - **Papierkorb je Laufwerk**: Umfasst eine Freigabe mehrere Platten, bekommt jede ihren eigenen Papierkorb. Wegwerfen und Ersetzen kopieren nichts mehr auf eine andere Platte. Vorhandene Papierkörbe gelten weiter.
 - **Zurücknehmen über mehrere Platten**: Prüft vorher den Platz, zeigt den Fortschritt nach Bytes und lässt sich mitten in einer Datei abbrechen.
+- **Zielordner gehören zu Kategorien**: Vorhandene Ordner und Profile übernimmt MediaTaqqer von selbst als „Serien“ und „Filme“. Das ist die Grundlage für eigene Kategorien, die später folgen. Die alten Angaben bleiben in der Datei stehen, damit die Rückkehr zu v2.5.0 möglich ist.
+- **Zielordner dürfen sich nicht überschneiden**: Doppelte und ineinander liegende Zielordner lassen sich nicht mehr neu eintragen. Schon gespeicherte bleiben mit einem Warnhinweis möglich.
 
 ### Behoben
+- Lagen Zielordner ineinander, etwa „serien“ und „serien/anime“, verschwanden die Titel des inneren beim Einlesen aus der Bibliothek.
+- Wird ein Serienordner zum Filmordner oder umgekehrt, erkennt das nächste Einlesen seine Titel sofort neu. Eine Zuordnung von Hand gilt nur noch für ihre Art.
+- Wer während des Einlesens die Zielordner änderte, konnte Titel aus dem Verzeichnis verlieren.
 - Eine Folge, die auf einer anderen Platte schon vorhanden ist, wird im Eingang jetzt erkannt.
 - Beim Zurücknehmen über Laufwerksgrenzen lag nach einem Absturz eine halbe Datei unter dem richtigen Namen.
 - Nach einem Absturz beim Verschieben ließ sich der Vorgang nicht zurücknehmen, wenn beide Dateien vollständig dalagen. Halbe Kopien räumt MediaTaqqer jetzt selbst weg.
