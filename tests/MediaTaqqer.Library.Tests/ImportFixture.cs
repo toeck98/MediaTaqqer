@@ -43,20 +43,8 @@ internal sealed class ImportFixture : IDisposable
         }
     }
 
-    private sealed class Volumes(string root) : DiskSpace
-    {
-        public bool HasSeparateLibrary { get; set; }
-        public long FreeBytes { get; set; } = long.MaxValue;
-
-        protected override IReadOnlyList<string> GetMounts() =>
-            HasSeparateLibrary ? [Path.GetPathRoot(root)!, Path.Combine(root, "filme"), Path.Combine(root, "serien")] : [Path.GetPathRoot(root)!];
-
-        public override long? GetFreeBytes(string path) => FreeBytes;
-    }
-
     private readonly AppDatabase _database;
     private readonly FakeDetailsReader _details = new();
-    private readonly Volumes _volumes;
     private readonly ImportPlanner _planner;
     private readonly ImportExecutor _executor;
     private readonly SettingsService _settings;
@@ -82,17 +70,16 @@ internal sealed class ImportFixture : IDisposable
 
         var access = new TestAccess(Temp.Path);
         var bin = new RecycleBin(access, TestAccess.Operations);
-        _volumes = new Volumes(Temp.Path);
         _mkvTool = new MkvToolService(_settings, Processes, access);
         History = new OperationHistory(_database, TestAccess.Operations, bin, _mkvTool);
         History.Initialize();
-        _planner = new ImportPlanner(_settings, access, _details, _volumes, Catalog);
-        _executor = new ImportExecutor(TestAccess.Operations, new FileTransfer(access, TestAccess.Operations, _volumes), bin, _volumes, History);
+        _planner = new ImportPlanner(_settings, access, _details, Disks, Catalog);
+        _executor = new ImportExecutor(TestAccess.Operations, new FileTransfer(access, TestAccess.Operations, Disks), bin, Disks, History);
         Renamer = new TitleRenamer(_settings, Catalog, Scanner, new RenameService(TestAccess.Operations), TestAccess.Operations, History);
         Compliance = new MkvComplianceService(_mkvTool, new FileService(TestAccess.Everything), presetDirectory: Temp.Combine("daten", "presets"));
         Tracks = new LibraryTracks(Catalog, Scanner, Compliance, _mkvTool, _settings, History);
         Duplicates = new DuplicateAdvisor(Scanner, bin, History);
-        Remuxer = new LibraryRemuxer(Catalog, Scanner, Tracks, _mkvTool, TestAccess.Operations, bin, _volumes, History);
+        Remuxer = new LibraryRemuxer(Catalog, Scanner, Tracks, _mkvTool, TestAccess.Operations, bin, Disks, History);
         Sessions = new InboxSessions(() => new InboxSession(Analyzer, _planner, _executor, Catalog, Scanner));
         Watcher = new InboxWatcher(_settings, TestAccess.Everything, Clock);
         Tmdb = tmdb;
@@ -153,9 +140,24 @@ internal sealed class ImportFixture : IDisposable
     public SettingsService Settings => _settings;
     public InboxSettings Inbox { get; }
 
-    /// <summary>Film- und Serienordner liegen auf einem anderen Laufwerk als der Eingang.</summary>
-    public bool HasSeparateLibrary { set => _volumes.HasSeparateLibrary = value; }
-    public long FreeBytes { set => _volumes.FreeBytes = value; }
+    /// <summary>Zu Beginn liegt alles auf einem Laufwerk.</summary>
+    public FakeDisks Disks { get; } = new();
+
+    /// <summary>Legt einen Ordner an, der ein eigenes Laufwerk ist.</summary>
+    public string AddDisk(string folder, long? freeBytes = FakeDisks.Plenty)
+    {
+        var path = Temp.Combine(folder.Split('/'));
+        Directory.CreateDirectory(path);
+        Disks.Add(path, freeBytes);
+        return path;
+    }
+
+    /// <summary>Film- und Serienordner liegen auf anderen Laufwerken als der Eingang.</summary>
+    public void SeparateLibrary(long? freeBytes = FakeDisks.Plenty)
+    {
+        AddDisk("filme", freeBytes);
+        AddDisk("serien", freeBytes);
+    }
 
     public Task ConfigureAsync(Action<AppSettings> change)
     {

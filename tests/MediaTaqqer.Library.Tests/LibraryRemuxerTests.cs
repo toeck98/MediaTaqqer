@@ -153,10 +153,10 @@ public sealed class LibraryRemuxerTests : IDisposable
         Assert.Contains("kaputt", Assert.Single((await _fixture.Remuxer.ExecuteAsync(plans)).Errors).Item2);
 
         _fixture.Processes.Handler = works;
-        _fixture.FreeBytes = 10;
+        _fixture.Disks.SystemFreeBytes = 10;
         Assert.Contains("Speicherplatz", Assert.Single((await _fixture.Remuxer.ExecuteAsync(plans)).Errors).Item2);
 
-        _fixture.FreeBytes = long.MaxValue;
+        _fixture.Disks.SystemFreeBytes = FakeDisks.Plenty;
         File.WriteAllText(plans[0].Plan.FilePath, "inzwischen geändert");
         Assert.Contains("geändert", Assert.Single((await _fixture.Remuxer.ExecuteAsync(plans)).Errors).Item2);
         Assert.Equal(["S01E01.mkv"], _fixture.FilesIn(Folder));

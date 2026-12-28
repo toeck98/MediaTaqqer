@@ -29,7 +29,7 @@ public sealed class ImportExecutorTests : IDisposable
     [InlineData(true)]
     public async Task MixedFolder_IsImportedWithoutTyping(bool hasSeparateLibrary)
     {
-        _fixture.HasSeparateLibrary = hasSeparateLibrary;
+        if (hasSeparateLibrary) _fixture.SeparateLibrary();
         _fixture.Add($"{DarkRelease}/Dark.S01E01.German.1080p.WEB.x264-GRP.mkv");
         _fixture.Add($"{DarkRelease}/Dark.S01E01.German.1080p.WEB.x264-GRP.de.forced.srt");
         _fixture.Add($"{DarkRelease}/Dark.S01E02.German.1080p.WEB.x264-GRP.mkv");
@@ -293,7 +293,7 @@ public sealed class ImportExecutorTests : IDisposable
         Assert.False(plan.CanExecute);
 
         await _fixture.ConfigureAsync(_ => { });
-        _fixture.HasSeparateLibrary = true;
+        _fixture.SeparateLibrary();
         _fixture.Inbox.Mode = TransferMode.Hardlink;
         Assert.Contains("Hardlinks gehen nur", Reasons(Assert.Single(await _fixture.PlanAsync())));
     }
@@ -301,8 +301,7 @@ public sealed class ImportExecutorTests : IDisposable
     [Fact]
     public async Task FullDisk_ChangesNothing()
     {
-        _fixture.HasSeparateLibrary = true;
-        _fixture.FreeBytes = 1000;
+        _fixture.SeparateLibrary(freeBytes: 1000);
         _fixture.Add("Dark.S01E01.mkv");
 
         await Assert.ThrowsAsync<IOException>(async () => await _fixture.ExecuteAsync(await _fixture.PlanAsync()));

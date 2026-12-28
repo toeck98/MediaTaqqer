@@ -4,12 +4,6 @@ namespace MediaTaqqer.Core.Tests;
 
 public sealed class FileTransferTests : IDisposable
 {
-    /// <summary>Tut so, als wäre der Ordner „nas“ ein eigenes Laufwerk.</summary>
-    private sealed class TwoVolumes(string root) : DiskSpace
-    {
-        protected override IReadOnlyList<string> GetMounts() => [Path.GetPathRoot(root)!, Path.Combine(root, "nas")];
-    }
-
     private sealed class Journal : IChangeJournal
     {
         public List<string> Entries { get; } = [];
@@ -32,7 +26,7 @@ public sealed class FileTransferTests : IDisposable
 
     public FileTransferTests()
     {
-        _transfer = new FileTransfer(TestAccess.Everything, TestAccess.Operations, new TwoVolumes(_temp.Path));
+        _transfer = new FileTransfer(TestAccess.Everything, TestAccess.Operations, new FakeDisks().Add(_temp.Combine("nas")));
         _source = _temp.CreateFile("film.mkv", new string('x', 3_000_000));
         File.SetLastWriteTimeUtc(_source, new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc));
         Directory.CreateDirectory(_temp.Combine("nas"));

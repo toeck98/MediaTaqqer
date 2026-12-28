@@ -9,13 +9,6 @@ namespace MediaTaqqer.Library.Tests;
 
 public sealed class SystemCheckTests : IDisposable
 {
-    private sealed class FakeDiskSpace(Func<long?> getFree) : DiskSpace
-    {
-        public override long? GetFreeBytes(string path) => getFree();
-    }
-
-    private const long Plenty = 1024L * 1024 * 1024 * 1024;
-
     private readonly TempDirectory _temp = new();
     private readonly FileAccessPolicy _policy = new();
     private readonly FakeProcessRunner _runner = new();
@@ -27,12 +20,12 @@ public sealed class SystemCheckTests : IDisposable
 
     public void Dispose() => _temp.Dispose();
 
-    private SystemCheck Create(Func<long?>? getFree = null, TimeSpan? folderTimeout = null)
+    private SystemCheck Create(FakeDisks? disks = null, TimeSpan? folderTimeout = null)
     {
         var settings = new SettingsService(_temp.Combine("settings.json"));
         var mkvTools = new MkvToolService(settings, _runner, _policy);
         return new SystemCheck(
-            _policy, new FakeDiskSpace(getFree ?? (() => Plenty)), _runner, mkvTools,
+            _policy, disks ?? new FakeDisks(), _runner, mkvTools,
             new MetadataService(settings, mkvTools, _runner, _policy), settings, new TMDbService(settings, new StubHttpClientFactory()),
             new JellyfinClient(new StubHttpClientFactory()), _temp.Path)
         {
@@ -100,7 +93,7 @@ public sealed class SystemCheckTests : IDisposable
     {
         AddRoot("Serien");
 
-        var item = Find(await Create(() => SystemCheck.LowSpace - 1).RunAsync(), "Serien");
+        var item = Find(await Create(new FakeDisks(SystemCheck.LowSpace - 1)).RunAsync(), "Serien");
 
         Assert.Equal(CheckState.Warning, item.State);
         Assert.Contains("frei", item.Message);
@@ -111,7 +104,7 @@ public sealed class SystemCheckTests : IDisposable
     {
         using var release = new ManualResetEventSlim();
         AddRoot("Serien");
-        var check = Create(() => { release.Wait(); return Plenty; }, TimeSpan.FromMilliseconds(200));
+        var check = Create(new FakeDisks { OnMeasure = _ => release.Wait() }, TimeSpan.FromMilliseconds(200));
 
         var items = await check.RunAsync();
         release.Set();
