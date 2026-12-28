@@ -1,6 +1,6 @@
 # Plan 02 – Eigene Kategorien: mehr als Serien und Filme
 
-> **Status:** Entwurf vom 28.12.2026 auf dem Stand v2.5.0. **K1 und K2 sind umgesetzt** (28.12.2026, noch nicht veröffentlicht), K3 und K4 stehen
+> **Status:** Entwurf vom 28.12.2026 auf dem Stand v2.5.0. **K1 bis K3 sind umgesetzt** (28.12.2026, noch nicht veröffentlicht), K4 steht
 > aus, K5 entfällt. Entscheidungen stehen in [Abschnitt 11](#11-entscheidungen). Abschnitt 2 beschreibt den Stand vor K1.
 > Auf welche Festplatte ein neuer Titel kommt, plant [Plan 03](03-intelligente-speicherverteilung.md). Dieser Plan liefert dafür nur
 > die Ordnerliste je Kategorie. Übergabe und Unterschiede stehen in 3.6.
@@ -75,8 +75,8 @@ Pfade ohne Projekt beziehen sich auf `src/MediaTaqqer.Library/`, `Core/` steht f
 | **B5** | Handzuordnungen speichern nur die TMDb-ID, nicht die Art. | Wechselt ein Ordner von Serien zu Filmen, wird die Serien-ID als Film-ID gelesen. | 1.4 |
 | **B6** | `BackupService.cs:107` schreibt in jede Sicherung das Datenschema der **laufenden** Version, auch vor dem Versionswechsel. | Steigt `DataSchema`, lehnt die alte Version genau die Sicherung ab, die den Rückweg sichern soll. | 5.1 |
 
-> **Stand nach K1:** B1, B2 und B5 sind mit Tests nachgestellt und behoben, B4 für den Wechsel der Art. Der Wechsel der Sprache folgt mit
-> 3.2. B3 ist mit Plan 03, V1 behoben. B6 bleibt offen, betrifft aber erst eine höhere Schemanummer.
+> **Stand nach K1:** B1, B2 und B5 sind mit Tests nachgestellt und behoben, B4 für den Wechsel der Art. Der Wechsel der Sprache ist mit K3
+> (3.2) behoben. B3 ist mit Plan 03, V1 behoben. B6 bleibt offen, betrifft aber erst eine höhere Schemanummer.
 
 ## 3. Zielmodell
 
@@ -217,7 +217,8 @@ weiter. Speichert es Einstellungen, gehen die Kategorien verloren; sie stehen da
 
 | Daten | Änderung |
 |---|---|
-| `catalog_titles`, `catalog_files`, `catalog_episodes` | Keine |
+| `catalog_titles` | `catalog` Version 4 (K3): neue Spalte `language`, leer erlaubt. Gefüllt wird sie, sobald der Titel das nächste Mal geladen wird |
+| `catalog_files`, `catalog_episodes` | Keine |
 | `catalog_title_profiles` | Keine, Schlüssel bleibt Art und TMDb-ID |
 | `catalog_manual_matches` | `catalog` Version 3: neue Spalte `kind`, leer erlaubt, gefüllt aus `catalog_titles` über den Pfad. Leer heißt wie bisher „gilt immer“ (B5) |
 | `import_decisions`, `import_episode_orders` | Keine. Die Kategorie wird nicht gemerkt, der vorhandene Ordner genügt |
@@ -264,7 +265,7 @@ ausdrücklich, kommt mit der zusätzlichen Spalte also zurecht.
 | `Import/ImportPlanner.cs` | Ordnersuche über `CategorySet`, neue Titel über `CategorySelector`, danach Vorlagen und Sprache der Kategorie |
 | `Import/ImportPlanModels.cs`, `InboxSession.cs` | `ImportSelection.CategoryId`; Plan merkt sich seine Kategorie; Liste nach geänderten Kategorien neu planen |
 | `Catalog/LibraryScanner.cs` | Einstellungen einmal je Lauf lesen (heute zweimal, `:68` und `:79`); Sprache der Kategorie; B4 |
-| `Catalog/LibraryCatalog.cs` | Spalte `kind` bei Handzuordnungen; `MarkStale(folder)` leert `refreshed_utc` nach Sprachwechsel |
+| `Catalog/LibraryCatalog.cs` | Spalte `kind` bei Handzuordnungen; Spalte `language` je Titel, damit ein Sprachwechsel auffällt |
 | `Catalog/ProfileSet.cs` | `GetDefaultName(CatalogTitle)` statt `GetDefaultName(MediaKind)` |
 | `Catalog/TitleRenamer.cs` | Vorlagen der Kategorie. Umbenannt wird weiter nur innerhalb desselben Ordners |
 | `Jellyfin/JellyfinPathMapper.cs`, `JellyfinCheck.cs`, `JellyfinUpdater.cs` | Nehmen die Ordner aus `CategorySet`, Logik unverändert |
@@ -415,15 +416,29 @@ läuft mit `docker build -f tests/Dockerfile .` Die Oberfläche ist mit bUnit ge
 - Nach einer Wahl von Hand fragt der Eingang nur noch wegen leerer Ordner der gewählten Kategorie nach dem Laufwerk. Sonst hielte eine neue, noch
   leere Kategorie jeden neuen Titel der anderen auf.
 
-### K3 – Eigene Benennung und Sprache (v2.8.0)
+### K3 – Eigene Benennung und Sprache (v2.8.0) ✅
 
-| Paket | Inhalt | Größe |
-|---|---|---|
-| 3.1 | Vorlagen je Kategorie für Eingang und Umbenennen, mit Vorschau | S |
-| 3.2 | Titelsprache je Kategorie, Auffrischen nach Wechsel (B4) | M |
+| Paket | Inhalt | Größe | Stand |
+|---|---|---|---|
+| 3.1 | Vorlagen je Kategorie für Eingang und Umbenennen, mit Vorschau | S | umgesetzt |
+| 3.2 | Titelsprache je Kategorie, Auffrischen nach Wechsel (B4) | M | umgesetzt |
 
 **Abnahme:** Dieselbe Serie erhält in zwei Kategorien verschiedene Namen, je nach Vorlage und Sprache. Ohne Abweichung fragt MediaTaqqer TMDb nicht
 öfter als heute.
+
+**Noch offen:** Die Oberfläche ist mit bUnit geprüft, im Browser noch nicht angesehen. Der Hinweis zum Einlesen nach einem Sprachwechsel hat
+keinen Oberflächentest.
+
+**Abweichungen vom Entwurf:**
+
+- Statt `MarkStale(folder)` merkt sich das Verzeichnis je Titel die geladene Sprache. Das nächste Einlesen lädt jeden erkannten Titel, dessen
+  Sprache nicht mehr passt, über seine TMDb-ID neu, ohne ihn neu zu suchen. Das wirkt auch nach einem Wechsel der globalen Sprache, nach dem
+  Trennen von Ordnern und nach einer Wiederherstellung, und ein laufendes Einlesen kann nichts davon überschreiben. Einträge aus älteren
+  Versionen kennen ihre Sprache noch nicht: Ein globaler Wechsel erreicht sie erst beim regulären Auffrischen (bis zu sieben Tage).
+- Bis zum Einlesen benennt *Umbenennen* einen solchen Titel nicht, sonst entstünden Namen in der alten Sprache.
+- Der Eingang sucht vorhandene Ordner auch unter dem Titel in der Sprache der Kategorie.
+- Hat eine Folge in der Sprache der Kategorie noch keinen Titel, steht die Datei auf „Prüfen“.
+- Im eingeklappten Bereich „Abweichend von den Vorgaben“ stehen Vorlagen und Sprache, das Profil bleibt offen im Dialog.
 
 ### K4 – Eingang sortiert selbst (v2.9.0)
 
@@ -509,6 +524,6 @@ ein und braucht wegen B2 einen eigenen.
 | E6 | Mehrere vorhandene Serienordner nach dem Update | a) Eine Kategorie, später von Hand trennen, b) je Ordner eine | Mit K1 wie empfohlen umgesetzt: **a)** | K1 |
 | E7 | Titel in andere Kategorie verschieben | a) Von Hand auf der Platte, dann einlesen, b) eigene Funktion | Offen (Empfehlung **a)**) | später |
 | E8 | Gleicher Titel in zwei Kategorien | a) Weiter als Dublette melden, b) erlauben und schweigen | Mit K2 wie empfohlen umgesetzt: **a)** | K2 |
-| E9 | Titelsprache für Anime | a) Deutsch wie sonst, b) Original oder Englisch | Offen (Empfehlung **a)**) | K3 |
+| E9 | Titelsprache für Anime | a) Deutsch wie sonst, b) Original oder Englisch | Mit K3 wie empfohlen umgesetzt: **a)** als Vorgabe, je Kategorie änderbar | K3 |
 | E10 | Navigation | a) Eintrag je Kategorie, b) nur Filter auf der Seite | Mit K2 wie empfohlen umgesetzt: **a)** ab zwei Kategorien | K2 |
 | E11 | Farbe je Kategorie | a) Symbol und Farbe, b) nur Symbol | Mit K2 wie empfohlen umgesetzt: **a)** | K2 |

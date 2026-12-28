@@ -13,6 +13,8 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 - **Eigenes Logo**: Prüf-Etikett als Zeichen in Browser-Tab, Kopfzeile, Anmeldung und README. Es ersetzt das Blazor-Standardsymbol.
 - **Eigene Kategorien**: Neben „Serien“ und „Filme“ gibt es auf Wunsch weitere, etwa „Anime“ oder „Dokus“, mit eigenen Ordnern, eigenem Spurenprofil, Symbol und Farbe. Ein vorhandener Ordner lässt sich in den Einstellungen mit einem Klick zur eigenen Kategorie machen. Anlegen, Ändern und Löschen bewegt keine Datei.
 - **Bibliothek nach Kategorie**: Navigation und Bibliothek zeigen auf Wunsch nur eine Kategorie, die Titelseite nennt sie samt vorgegebenem Profil.
+- **Benennung je Kategorie**: Eine Kategorie kann eigene Vorlagen für Ordner- und Dateinamen haben, mit Vorschau. Sie gelten im Eingang und beim Umbenennen.
+- **Titelsprache je Kategorie**: Titel und Folgentitel kommen auf Wunsch in einer anderen Sprache als der global eingestellten. Die Bibliothek lädt sie beim nächsten Einlesen neu, Dateien behalten ihre Namen, bis du sie umbenennst. Ohne eigene Sprache fragt MediaTaqqer TMDb nicht öfter als bisher.
 - **Kategorie im Eingang**: Jede Datei zeigt, in welche Kategorie sie kommt. Passen für einen neuen Titel mehrere, fragt MediaTaqqer einmal nach, weitere Folgen finden ihren Ordner selbst. Die Wahl gilt für alle Dateien des Titels.
 - **Zielordner in der Systemprüfung**: Sie meldet je Kategorie Ordner, die fehlen, schreibgeschützt sind oder außerhalb der Freigaben liegen.
 
@@ -27,6 +29,7 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 - **Offene Eingangsliste**: Ändern sich die Kategorien, plant der Eingang vor dem Einsortieren neu. Dateien, deren Ziel sich dadurch ändert, verlieren ihren Haken und bleiben liegen.
 
 ### Behoben
+- Eine geänderte Titelsprache gilt ab dem nächsten Einlesen, nicht erst nach bis zu sieben Tagen.
 - Lagen Zielordner ineinander, etwa „serien“ und „serien/anime“, verschwanden die Titel des inneren beim Einlesen aus der Bibliothek.
 - Wird ein Serienordner zum Filmordner oder umgekehrt, erkennt das nächste Einlesen seine Titel sofort neu. Eine Zuordnung von Hand gilt nur noch für ihre Art.
 - Wer während des Einlesens die Zielordner änderte, konnte Titel aus dem Verzeichnis verlieren.
