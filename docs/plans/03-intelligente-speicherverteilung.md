@@ -1,6 +1,7 @@
 # Plan 03 – Intelligente Speicherverteilung über mehrere Festplatten
 
-> **Status:** Entwurf vom 28.12.2026 auf dem Stand v2.5.0. Entscheidungen in [Abschnitt 10](#10-offene-entscheidungen) sind offen.
+> **Status:** Entwurf vom 28.12.2026 auf dem Stand v2.5.0. **V1 ist umgesetzt** (28.12.2026, noch nicht veröffentlicht), V2 und V3
+> stehen aus. Entscheidungen in [Abschnitt 10](#10-entscheidungen) sind teilweise offen.
 > Baut auf [Plan 01](01-version-2.md) auf und berührt Plan 02 (`02-benutzerdefinierte-kategorien.md`). Der lag beim Schreiben noch
 > nicht vor, die Annahmen dazu stehen in [Abschnitt 5](#5-zusammenspiel-mit-benutzerdefinierten-kategorien).
 
@@ -70,6 +71,8 @@ Neues, die Planung über den Stapel und der Umgang mit verteilten Serien.
 
 B2, B3 und B5 bis B7 sind Fehler, die es heute schon gibt. Mit mehreren Platten treten sie regelmäßig auf und gehören deshalb **vor**
 die Verteilung (Meilenstein V1).
+
+> **Stand nach V1:** B2 bis B9 sind behoben. Die Abschnitte 2.1 bis 2.3 beschreiben weiterhin den Stand davor. B1 folgt mit V2.
 
 ## 3. Entscheidungslogik
 
@@ -172,7 +175,7 @@ Platten laufen weiter. Das ersetzt den heutigen Abbruch des ganzen Stapels.
 |---|---|---|
 | Nicht erreichbar | Ordner fehlt, Lesefehler oder keine Antwort in 15 s (wie `SystemCheck.FolderTimeout`) | Scheidet für Neues aus, siehe unten |
 | **Plötzlich leer** | Weder Titelordner noch Videos, das Verzeichnis kennt dort aber Titel | Gilt als nicht erreichbar, gleiche Regel und gleicher Text wie im `LibraryScanner` |
-| Leer und unbekannt | Leer, das Verzeichnis kennt dort nichts, und es gibt weitere Zielordner | „Prüfen“: „Serien 3 ist noch leer. Ist das Laufwerk eingehängt?“ Nach dem ersten Titel erledigt sich die Frage. |
+| Leer und unbekannt | Leer, das Verzeichnis kennt dort nichts, und es gibt weitere Zielordner derselben Art | „Prüfen“ für jeden neuen Titel, egal wohin er käme: „Serien 3 ist noch leer. Ist das Laufwerk eingehängt?“ Nach dem ersten Titel dort erledigt sich die Frage. |
 | Schreibgeschützt | `IFileAccessPolicy` oder Schreibversuch in der Systemprüfung | Scheidet für Neues aus. Vorhandene Titel dort: „Gesperrt“. |
 | Freier Platz unbekannt | `GetFreeBytes` liefert `null` | Nur gewählt, wenn keine Platte mit bekanntem Platz passt, dann „Prüfen“ |
 
@@ -295,7 +298,7 @@ Geteilter Speicher zählt, nicht das Gehäuse: Zwei Partitionen einer Festplatte
 | Linux | `DriveInfo` auf den **Einhängepunkt**. Für fehlende Pfade wirft es `DriveNotFoundException` (gemessen). | Gerätenummer `major:minor` aus `/proc/self/mountinfo` |
 | Docker mit Bind-Mounts | Wie Linux, es zählt das Dateisystem des Hosts | Zwei Bind-Mounts derselben Platte tragen dieselbe Gerätenummer |
 | Netzlaufwerk (NFS, SMB) | Was der Server meldet, oft der ganze Pool | Zwei Freigaben eines NAS haben **verschiedene** Nummern, daher die Zusatzregel unten |
-| Windows, Laufwerk | `DriveInfo` | Laufwerkswurzel. Eingehängte Ordner brauchen `GetVolumePathNameW`. |
+| Windows, Laufwerk | `GetDiskFreeSpaceExW` | Kennung des Volumes. `FindFirstVolumeW` nennt auch Laufwerke, die in Ordner eingehängt sind. |
 | Windows, UNC (`\\nas\serien`) | `DriveInfo` nimmt nur Laufwerksbuchstaben, daher `GetDiskFreeSpaceExW` | Freigabe, dazu die Zusatzregel |
 | mergerfs, Unraid-Freigabe | Summe des Verbunds | Ein einziges Ziel. Mehrere Zielordner darin sind sinnlos. |
 
@@ -311,6 +314,9 @@ Platte wird der volle Bedarf angesetzt, obwohl die Quelle danach verschwindet. D
 Kontingent. „Platte voll“ mitten im Kopieren bleibt also ein normaler Fall: Teildatei weg, Quelle unberührt, Eintrag gestrichen. Das leistet
 `FileTransfer` heute schon.
 
+**Verknüpfungen (Symlinks) werden dabei nicht aufgelöst.** Zeigt ein Ordner der Freigabe per Symlink auf eine andere Platte, zählt er zum
+Laufwerk, auf dem der Link liegt. Verschieben kopiert dann wie vor V1 direkt unter dem Zielnamen. Platten also einhängen, nicht verlinken.
+
 ### 6.2 Verschieben zwischen Platten
 
 Der Ablauf in `FileTransfer` und der Tausch beim Ersetzen bleiben. Zu ergänzen ist:
@@ -320,7 +326,7 @@ Der Ablauf in `FileTransfer` und der Tausch beim Ersetzen bleiben. Zu ergänzen 
 | **Rückgängig** (B5) | `OperationHistory` nutzt `FileTransfer` statt `FileOperations.MoveFile`. Vorher prüft es den Platz auf der alten Platte. Fortschritt nach Bytes, Abbruch mitten in der Datei möglich. |
 | **Papierkorb** (B6) | Er liegt im obersten Ordner der Freigabe, der noch auf **demselben Einhängepunkt** wie die Datei ist. `GetContents`, `Purge` und `Empty` sehen in allen diesen Ordnern nach. Bestehende Papierkörbe gelten weiter. |
 | **Absturz nach der Kopie** (B7) | Ist ein `MoveFile`-Schritt noch `Pending` und liegen beide Dateien gleich groß da, geht beim Zurücknehmen die Kopie in den Papierkorb |
-| **Teildateien** (B7) | Nach einem Absturz darf nur `NewPath + ".mediataqqer-teil"` eines `Pending`-Schritts weg, und nur, wenn die Quelle noch da ist und **nicht selbst** diese Datei ist. Siehe Warnung. |
+| **Teildateien** (B7) | Nach einem Absturz darf nur `NewPath + ".mediataqqer-teil"` eines `Pending`-Schritts weg, und nur, wenn die Quelle noch da ist und **nicht selbst** diese Datei ist. Brach das Zurücknehmen ab, gilt dasselbe in Gegenrichtung für `OldPath`. Steht die Datei selbst als Ziel im Verlauf und wurde nicht weiterverschoben, bleibt sie immer. Neue Kopien überschreiben nie einen belegten Zwischennamen. Siehe Warnung. |
 | **Rechte** (B8) | `KeepAttributes` aus `LibraryRemuxer` zieht nach Core um und gilt auch für Kopien. Besitzer und Gruppe bestimmt das Zielsystem. |
 | **Prüfung der Kopie** | Größe und `Flush(flushToDisk: true)` wie bisher. Eine Prüfsumme läse jede Datei noch einmal (S7). |
 
@@ -400,20 +406,27 @@ mindestens Stufe „Prüfen“ und wartet.
 
 Größe wie in Plan 01: S = ein kleiner PR, M = ein größerer, L = mehrere PRs. Jeder Meilenstein ist einzeln nutzbar.
 
-### V1 – Sicher über mehrere Platten
+### V1 – Sicher über mehrere Platten ✅
 
-Behebt B2 bis B9, ohne die Zielwahl für Neues zu ändern.
+Behebt B2 bis B9, ohne die Zielwahl für Neues zu ändern. Einzige Ausnahme: Fehlt der erste Zielordner, ist der erste erreichbare das Ziel.
 
-| Paket | Inhalt | Größe |
-|---|---|---|
-| 1.1 | `Volume` und `DiskSpace`: gemeinsamer Speicher, UNC-Pfade, Zeitlimit (B9) | M |
-| 1.2 | Papierkorb auf demselben Einhängepunkt (B6) | M |
-| 1.3 | Rückgängig über `FileTransfer`, unterbrochene Verschiebungen, Teildateien, Rechte (B5, B7, B8) | M |
-| 1.4 | Eingang: leere und fehlende Zielordner nach 3.6 (B2, B4), vorhandene Folgen auf allen Platten (B3) | M |
+| Paket | Inhalt | Größe | Stand |
+|---|---|---|---|
+| 1.1 | `Volume` und `DiskSpace`: gemeinsamer Speicher, UNC-Pfade, Zeitlimit (B9) | M | umgesetzt |
+| 1.2 | Papierkorb auf demselben Einhängepunkt (B6) | M | umgesetzt |
+| 1.3 | Rückgängig über `FileTransfer`, unterbrochene Verschiebungen, Teildateien, Rechte (B5, B7, B8) | M | umgesetzt |
+| 1.4 | Eingang: leere und fehlende Zielordner nach 3.6 (B2, B4), vorhandene Folgen auf allen Platten (B3) | M | umgesetzt |
 
 **Abnahme:** Ein nicht eingehängtes Laufwerk führt nie zu einem neuen Titelordner. Eine Folge, die auf Platte 2 liegt, wird erkannt, auch
 wenn das Ziel Platte 1 wäre. Nach einem Absturz an jeder Stelle einer Verschiebung bleibt mindestens eine vollständige Datei, und der
 Verlauf stellt den Ausgangszustand wieder her.
+
+**Offen nach V1:**
+
+- Die Messung auf dem Zielserver steht aus. Unter Linux ist der Ablauf zwischen zwei echten Dateisystemen getestet, NFS, SMB und Windows sind
+  es nicht. Den Windows-Teil prüft erst die CI.
+- Der Ordner-Packer (`FolderPackerService`) verschiebt weiter mit `FileOperations.MoveFile`, über Laufwerke also ohne Zwischennamen. Er
+  gehört auf `FileTransfer` umgestellt.
 
 ### V2 – Verteilen
 
@@ -495,7 +508,7 @@ Kenntnis der Schnittstellen beschrieben, nicht gemessen. Paket 1.1 beginnt desha
 | **S3** | Verteilte Serie, neue Staffel | Platte der neuesten Staffel / meiste Folgen / meister freier Speicher | Empfehlung: **Neueste Staffel**, mit Bestätigung |
 | **S4** | Höhe der Reserve | 10 / 20 / 50 GB, dazu Prozent | Empfehlung: **20 GB und 0 %** (bei 4K/Remux eher 50 GB) |
 | **S5** | Dürfen neue Folgen die Reserve aufbrauchen? | Ja, bis 200 MB / nein | Empfehlung: **Ja**, mit Hinweis |
-| **S6** | Eine Platte fehlt, der Titel ist unbekannt | Immer sperren / bestätigen lassen, wenn die Platte schon eingelesen war | Empfehlung: **Bestätigen lassen**, das automatische Einsortieren wartet dann |
+| **S6** | Eine Platte fehlt, der Titel ist unbekannt | Immer sperren / bestätigen lassen, wenn die Platte schon eingelesen war | Mit V1 wie empfohlen umgesetzt: **Bestätigen lassen**, das automatische Einsortieren wartet dann |
 | **S7** | Kopien zusätzlich per Prüfsumme vergleichen? | Nein / einstellbar / immer | Empfehlung: **Nein** |
 | **S8** | Reihenfolge der Pläne | Erst 02, dann 03 / erst 03 / verschränkt | Empfehlung: **Verschränkt:** V1 sofort, dann Plan 02, dann V2 und V3 |
 | **S9** | Serie oder Film auf eine andere Platte umziehen | Hier aufnehmen / eigener Plan / gar nicht | **Entschieden:** Mit S2 verknüpft – **kompletter Umzug einer Serie** wird als Option angeboten, wenn ihre Platte voll ist (baut auf V1 und `FileTransfer`/`OperationHistory` auf). |

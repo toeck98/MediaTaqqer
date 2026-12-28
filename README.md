@@ -29,7 +29,7 @@ Die Anwendung ersetzt und modernisiert den ursprünglichen WinForms-Dateimanager
   - Konsolidierung von Discs und Staffelordnern.
   - Metadaten- & Zeitstempel-Anpassungen (ExifTool / TagLibSharp).
 - **Quality of Life**: Live-Vorschau aller Änderungen, Drag & Drop Sortierung und Dark Mode (MudBlazor).
-- **Sicherheit**: Zugriff nur auf freigegebene Ordner, dauerhafter Verlauf mit Rückgängig, Papierkorb je Freigabe und optionales Passwort.
+- **Sicherheit**: Zugriff nur auf freigegebene Ordner, dauerhafter Verlauf mit Rückgängig, Papierkorb je Laufwerk und optionales Passwort.
 - **Sicherung und Version**: Sichert Einstellungen und Verlauf täglich und vor jedem Versionswechsel, meldet neue Versionen und kann ohne Docker selbst aktualisieren und zurückkehren.
 - **Hintergrundaufträge**: Lange Vorgänge laufen weiter, auch wenn der Browser geschlossen wird.
 

@@ -12,6 +12,20 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 ### Hinzugefügt
 - **Eigenes Logo**: Prüf-Etikett als Zeichen in Browser-Tab, Kopfzeile, Anmeldung und README. Es ersetzt das Blazor-Standardsymbol.
 
+### Geändert
+- **Fehlende Laufwerke im Eingang**: Ist ein Zielordner nicht erreichbar oder plötzlich leer, legt MediaTaqqer dort nichts mehr an, auch wenn das Laufwerk erst nach dem Einlesen verschwindet. Gesperrt sind nur noch Titel, die dort liegen könnten. Alles andere geht weiter.
+- **Leerer weiterer Zielordner**: Liegt in einem von mehreren Zielordnern noch gar nichts, fragt der Eingang bei neuen Titeln nach, ob das Laufwerk eingehängt ist. Mit dem ersten Titel dort erledigt sich das.
+- **Papierkorb je Laufwerk**: Umfasst eine Freigabe mehrere Platten, bekommt jede ihren eigenen Papierkorb. Wegwerfen und Ersetzen kopieren nichts mehr auf eine andere Platte. Vorhandene Papierkörbe gelten weiter.
+- **Zurücknehmen über mehrere Platten**: Prüft vorher den Platz, zeigt den Fortschritt nach Bytes und lässt sich mitten in einer Datei abbrechen.
+
+### Behoben
+- Eine Folge, die auf einer anderen Platte schon vorhanden ist, wird im Eingang jetzt erkannt.
+- Beim Zurücknehmen über Laufwerksgrenzen lag nach einem Absturz eine halbe Datei unter dem richtigen Namen.
+- Nach einem Absturz beim Verschieben ließ sich der Vorgang nicht zurücknehmen, wenn beide Dateien vollständig dalagen. Halbe Kopien räumt MediaTaqqer jetzt selbst weg.
+- Nach einem Absturz beim Ersetzen konnte ein neuer Versuch die schon übertragene Datei überschreiben.
+- Kopien auf ein anderes Laufwerk behalten ihre Unix-Rechte, und auch verknüpfte Dateien lassen sich dorthin einsortieren.
+- Zwei Ordner derselben Platte oder desselben NAS zählen bei der Speicherprüfung nur noch einmal. Ein Netzlaufwerk, das nicht antwortet, hält sie nicht mehr auf.
+
 ### Entfernt
 - Der Hinweis „Jellyfin Prep“ in der Kopfzeile.
 
