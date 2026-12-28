@@ -60,6 +60,9 @@ public class AppSettings
     /// <summary>Momentaufnahme der Kategorien. Nie gespeicherte Einstellungen ohne Kategorien liefern die aus den alten Feldern.</summary>
     public CategorySet GetCategories() => new(Categories.Count > 0 ? Categories : CategoryMigration.CreateFromOldFields(this));
 
+    /// <summary>Die Namensbildung einer Kategorie: mit ihren eigenen Vorlagen, sonst mit den globalen.</summary>
+    public LibraryNaming CreateNaming(LibraryCategory? category) => new(category?.Naming ?? LibraryNaming, ReplaceUmlauts);
+
     /// <summary>
     /// Erzeugt eine unabhängige Kopie (inkl. eigener Listen), damit Änderungen an der
     /// Kopie - z. B. in einem noch nicht gespeicherten Einstellungsformular - die globalen Einstellungen nicht berühren.

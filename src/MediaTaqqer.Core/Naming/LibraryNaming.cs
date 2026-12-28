@@ -82,6 +82,11 @@ public sealed partial class LibraryNaming(LibraryNamingSettings settings, bool r
     public static string? GetProblem(LibraryNamingSettings settings) =>
         GetMovieProblem(settings.Movie) ?? GetShowFolderProblem(settings.ShowFolder) ?? GetSeasonFolderProblem(settings.SeasonFolder) ?? GetEpisodeProblem(settings.Episode);
 
+    /// <summary>Nur die Vorlagen, die eine Kategorie dieser Art benutzt.</summary>
+    public static string? GetProblem(LibraryNamingSettings settings, MediaKind kind) => kind == MediaKind.Movie
+        ? GetMovieProblem(settings.Movie)
+        : GetShowFolderProblem(settings.ShowFolder) ?? GetSeasonFolderProblem(settings.SeasonFolder) ?? GetEpisodeProblem(settings.Episode);
+
     public static string? GetMovieProblem(string? template) => NameTemplate.GetProblem(template, MoviePlaceholders, "Titel");
     public static string? GetShowFolderProblem(string? template) => NameTemplate.GetProblem(template, ShowPlaceholders, "Serie");
     public static string? GetSeasonFolderProblem(string? template) => NameTemplate.GetProblem(template, SeasonPlaceholders, "Staffel");

@@ -1,3 +1,5 @@
+using MediaTaqqer.Core.Naming;
+
 namespace MediaTaqqer.Core.Import;
 
 /// <summary>Eine Bibliothek mit eigenem Namen, z. B. „Serien“, „Filme“ oder „Anime“. Sie beruht immer auf Serien oder Filmen.</summary>
@@ -20,6 +22,9 @@ public sealed class LibraryCategory
     /// <summary>Name des Profils, nach dem Spuren geprüft werden. Einzelne Titel können abweichen.</summary>
     public string Profile { get; set; } = string.Empty;
 
+    /// <summary>Eigene Vorlagen für Ordner und Dateien, <c>null</c> heißt: die globalen.</summary>
+    public LibraryNamingSettings? Naming { get; set; }
+
     /// <summary>Auffangkategorie ihrer Art: Dorthin kommt, was nirgends sonst hingehört.</summary>
     public bool IsDefault { get; set; }
 
@@ -27,6 +32,7 @@ public sealed class LibraryCategory
     {
         var copy = (LibraryCategory)MemberwiseClone();
         copy.Folders = Folders.Select(f => f.Clone()).ToList();
+        copy.Naming = Naming == null ? null : Naming with { };
         return copy;
     }
 }

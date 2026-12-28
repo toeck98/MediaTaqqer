@@ -1,4 +1,5 @@
 using MediaTaqqer.Core.Import;
+using MediaTaqqer.Core.Naming;
 using MediaTaqqer.Library.Import;
 using MediaTaqqer.Library.Settings;
 
@@ -256,6 +257,79 @@ public sealed class CategoryImportTests : IDisposable
 
         Assert.Equal(["Inception (2010).mkv"], Session.Rows.Where(r => r.IsSelected).Select(r => Path.GetFileName(r.Path)));
         Assert.Equal("anime", Target(Session.Rows.Single(r => r.Path != movie).Plan));
+    }
+
+    private static LibraryNamingSettings ShortNames => new()
+    {
+        Movie = "{Titel} {Jahr}", ShowFolder = "{Serie}", SeasonFolder = "Staffel {Staffel}", Episode = "{Staffel}x{Folge:00}"
+    };
+
+    private string Relative(ImportPlanItem plan) => Path.GetRelativePath(_fixture.Temp.Path, plan.TargetPath!).Replace('\\', '/');
+
+    [Fact]
+    public async Task Templates_FollowTheCategory()
+    {
+        await ConfigureAsync(s => s.Categories[1].Naming = ShortNames);
+        FillFolders();
+        var plan = await PlanSingleAsync();
+        Assert.Equal("serien/Dark (2017) [tmdbid-1]/Season 01/Dark S01E02 Titel 2.mkv", Relative(plan));
+
+        var chosen = await PlanAgainAsync(plan.Selection with { CategoryId = "anime" });
+        Assert.Equal("anime/Dark/Staffel 1/1x02.mkv", Relative(chosen));
+    }
+
+    [Fact]
+    public async Task Templates_AlsoNameNewFilesInExistingFolders()
+    {
+        await ConfigureAsync(s => s.Categories[1].Naming = ShortNames);
+        _fixture.Temp.CreateFile("anime/Dark (2017)/Season 01/S01E01.mkv", "alt");
+
+        Assert.Equal("anime/Dark (2017)/Season 01/1x02.mkv", Relative(await PlanSingleAsync()));
+    }
+
+    [Fact]
+    public async Task ChangedTemplates_UncheckWhatWouldGetAnotherName()
+    {
+        await ConfigureAsync(s => s.Categories.RemoveAt(1));
+        _fixture.Add("Dark.S01E01.mkv");
+        var movie = _fixture.Add("Inception (2010).mkv", 148);
+        await Session.ReadAsync(_fixture.Inbox);
+
+        await ConfigureAsync(s =>
+        {
+            s.Categories.RemoveAt(1);
+            s.Categories[0].Naming = ShortNames;
+        });
+        await Session.SetChoiceAsync([movie], ExistingFileChoice.Ask);
+
+        Assert.Equal([movie], Session.Rows.Where(r => r.IsSelected).Select(r => r.Path));
+        Assert.EndsWith("1x01.mkv", Session.Rows.Single(r => r.Path != movie).Plan.TargetPath);
+    }
+
+    [Fact]
+    public void Templates_AreCopiedWithTheSettings()
+    {
+        var settings = new AppSettings { Categories = [new LibraryCategory { Id = "a", Name = "A", Kind = MediaKind.Show, Naming = ShortNames }] };
+
+        var copy = settings.Clone();
+        copy.Categories[0].Naming!.Episode = "anders";
+
+        Assert.Equal(ShortNames.Episode, settings.Categories[0].Naming!.Episode);
+    }
+
+    [Theory]
+    [InlineData(MediaKind.Show, "{Serie}", "{Titel}", "„Anime“: Der Platzhalter {Staffel} fehlt.")]
+    [InlineData(MediaKind.Movie, "{Titel}", "kaputt", null)] // Vorlagen der anderen Art benutzt die Kategorie nicht
+    [InlineData(MediaKind.Movie, "{Serie}", "{Titel}", "„Anime“: Unbekannter Platzhalter {Serie}")]
+    public void TemplateProblems_NameTheCategory(MediaKind kind, string folder, string episode, string? expected)
+    {
+        var naming = kind == MediaKind.Show ? new LibraryNamingSettings { ShowFolder = folder, Episode = episode } : new LibraryNamingSettings { Movie = folder, Episode = episode };
+        var settings = new AppSettings { Categories = [new LibraryCategory { Id = "anime", Name = "Anime", Kind = kind, Naming = naming }] };
+
+        var problem = ImportSettingsValidator.GetProblem(settings);
+
+        if (expected == null) Assert.Null(problem);
+        else Assert.StartsWith(expected, problem);
     }
 
     /// <summary>Name, Symbol und Profil ändern kein Ziel, also bleibt auch jeder Haken.</summary>

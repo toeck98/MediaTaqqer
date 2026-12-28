@@ -39,9 +39,10 @@ public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy po
     private static readonly string[] SubtitleFolders = ["subs", "sub", "subtitles", "untertitel"];
 
     /// <summary>Wo der Titel hinkommt.</summary>
+    /// <param name="Path">Sein vorhandener Ordner, <c>null</c>, wenn einer anzulegen ist.</param>
     /// <param name="Alternatives">Alle vorhandenen Ordner des Titels, wenn es mehrere sind.</param>
     /// <param name="OnOtherDisks">Ordner desselben Titels in anderen Bibliotheken.</param>
-    private sealed record TitleFolder(string Path, LibraryState Library, bool IsNew, IReadOnlyList<string> Alternatives, IReadOnlyList<string> OnOtherDisks);
+    private sealed record TitleFolder(string? Path, LibraryState Library, IReadOnlyList<string> Alternatives, IReadOnlyList<string> OnOtherDisks);
 
     /// <summary>So lange darf ein Zielordner zum Antworten brauchen. Ein weggebrochenes Netzlaufwerk blockiert sonst endlos.</summary>
     public TimeSpan FolderTimeout { get; init; } = TimeSpan.FromSeconds(15);
@@ -73,7 +74,7 @@ public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy po
 
     /// <summary>Name, Symbol und Profil fehlen darin, sie ändern kein Ziel.</summary>
     private static string GetStamp(CategorySet categories) =>
-        string.Join('\n', categories.Categories.Select(c => $"{c.Id}|{c.Kind}|{c.IsDefault}|{string.Join('|', c.Folders.Select(f => f.Path))}"));
+        string.Join('\n', categories.Categories.Select(c => $"{c.Id}|{c.Kind}|{c.IsDefault}|{c.Naming}|{string.Join('|', c.Folders.Select(f => f.Path))}"));
 
     private async Task<ImportPlanItem> PlanAsync(
         ImportSelection selection, TransferMode mode, AppSettings current, CategorySet categories, LibrarySnapshot snapshot, bool isOnlyVideo, CancellationToken ct)
@@ -90,11 +91,13 @@ public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy po
             return new ImportPlanItem { Selection = selection, Issues = issues };
         }
 
-        var naming = new LibraryNaming(current.LibraryNaming, current.ReplaceUmlauts);
-        var titleFolder = await FindTitleFolderAsync(selection, title, naming, categories, snapshot, issues, ct);
+        var titleFolder = await FindTitleFolderAsync(selection, title, categories, snapshot, issues, ct);
         if (titleFolder == null) return new ImportPlanItem { Selection = selection, Issues = issues };
 
-        var folder = titleFolder.Path;
+        // Es gelten die Vorlagen der Kategorie, in deren Ordner der Titel liegt oder kommt
+        var category = categories.FindByPath(titleFolder.Library.Path, title.Kind);
+        var naming = current.CreateNaming(category);
+        var folder = titleFolder.Path ?? Path.Combine(titleFolder.Library.Path, isMovie ? naming.GetMovieFolder(title) : naming.GetShowFolder(title));
         var targetFolder = isMovie
             ? folder
             : LibraryIndex.FindSeasonFolder(folder, item.Candidate.Episodes[0].Season)
@@ -138,9 +141,9 @@ public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy po
             Issues = issues,
             TargetPath = target,
             TitleFolder = folder,
-            IsNewTitleFolder = titleFolder.IsNew,
+            IsNewTitleFolder = titleFolder.Path == null,
             TargetLibrary = titleFolder.Library.Path,
-            CategoryId = categories.FindByPath(titleFolder.Library.Path, title.Kind)?.Id,
+            CategoryId = category?.Id,
             IsTargetLibraryEmpty = titleFolder.Library.Index!.IsEmpty,
             FolderAlternatives = titleFolder.Alternatives,
             Companions = FindSubtitles(item.File, target, isOnlyVideo),
@@ -154,7 +157,7 @@ public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy po
 
     /// <returns><c>null</c>, wenn es gerade kein Ziel gibt. Der Grund steht dann in <paramref name="issues"/>.</returns>
     private async Task<TitleFolder?> FindTitleFolderAsync(
-        ImportSelection selection, TitleInfo title, LibraryNaming naming, CategorySet categories, LibrarySnapshot snapshot, List<ImportIssue> issues, CancellationToken ct)
+        ImportSelection selection, TitleInfo title, CategorySet categories, LibrarySnapshot snapshot, List<ImportIssue> issues, CancellationToken ct)
     {
         var kindName = title.Kind == MediaKind.Movie ? "Filme" : "Serien";
         var paths = categories.GetFolders(title.Kind).Select(f => f.Path).Distinct().ToList();
@@ -223,8 +226,7 @@ public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy po
             return null;
         }
 
-        var name = title.Kind == MediaKind.Movie ? naming.GetMovieFolder(title) : naming.GetShowFolder(title);
-        return new TitleFolder(Path.Combine(target.Path, name), target, true, [], folders);
+        return new TitleFolder(null, target, [], folders);
 
         LibraryCategory GetCategory(LibraryState library) => categories.FindByPath(library.Path, title.Kind)!;
 
@@ -237,7 +239,7 @@ public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy po
             var library = matches.First(m => (m.Match.Alternatives ?? [m.Match.Path!]).Contains(path)).Library;
             // Mehrere passende Ordner in derselben Bibliothek sind eine unklare Benennung, keine verteilte Serie
             var others = matches.Where(m => m.Library != library).SelectMany(m => m.Match.Alternatives ?? [m.Match.Path!]).ToList();
-            return new TitleFolder(path, library, false, alternatives, others);
+            return new TitleFolder(path, library, alternatives, others);
         }
     }
 

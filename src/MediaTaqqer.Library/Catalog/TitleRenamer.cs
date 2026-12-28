@@ -42,7 +42,7 @@ public sealed class TitleRenamer(
         if (!entry.Title.IsMatched) return new TitleRenamePlan { Title = entry.Title, Problems = ["Der Titel ist noch nicht sicher zugeordnet."] };
 
         var current = await settings.GetSettingsAsync();
-        var naming = new LibraryNaming(current.LibraryNaming, current.ReplaceUmlauts);
+        var naming = current.CreateNaming(current.GetCategories().FindByPath(entry.Title.Path, entry.Title.Kind));
         try
         {
             return await Task.Run(() => entry.Title.Kind == MediaKind.Movie ? PlanMovie(entry, naming) : PlanShow(entry, naming), ct);

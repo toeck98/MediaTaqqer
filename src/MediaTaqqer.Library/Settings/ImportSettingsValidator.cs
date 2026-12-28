@@ -31,6 +31,11 @@ public static class ImportSettingsValidator
         if (sameName != null) return $"Eine Kategorie namens „{sameName.Key}“ gibt es schon.";
         if (settings.Categories.Any(c => c.Folders.Any(f => string.IsNullOrWhiteSpace(f.Path)))) return "Ein Zielordner ist noch leer.";
 
+        foreach (var category in settings.Categories)
+        {
+            if (category.Naming is { } naming && LibraryNaming.GetProblem(naming, category.Kind) is { } problem) return $"„{category.Name}“: {problem}";
+        }
+
         var libraries = settings.GetCategories().GetFolders();
         foreach (var inbox in settings.Inboxes.Where(i => !string.IsNullOrWhiteSpace(i.Path)))
         {
