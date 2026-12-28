@@ -42,6 +42,22 @@ public sealed class LibraryIndexTests : IDisposable
     [InlineData(".Haus des Geldes (2017)")]
     public void FoldersOfOtherTitles_AreIgnored(string folder) => Assert.Null(Find(folder).Path);
 
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("lost+found/", true)]
+    [InlineData(".mediataqqer-papierkorb/", true)]
+    [InlineData("liesmich.txt", true)]
+    [InlineData("Dark (2017)/", false)]
+    [InlineData("Dune (2021).mkv", false)]
+    public void LibraryWithoutTitles_IsEmpty(string? entry, bool isEmpty)
+    {
+        if (entry?.EndsWith('/') == true) Directory.CreateDirectory(_temp.Combine(entry.TrimEnd('/')));
+        else if (entry != null) _temp.CreateFile(entry);
+
+        Assert.Equal(isEmpty, LibraryIndex.Read(_temp.Path, TestAccess.Everything).IsEmpty);
+        Assert.Equal(isEmpty, LibraryIndex.IsEmptyLibrary(_temp.Path));
+    }
+
     [Fact]
     public void FolderWithoutYear_NeedsConfirmation()
     {

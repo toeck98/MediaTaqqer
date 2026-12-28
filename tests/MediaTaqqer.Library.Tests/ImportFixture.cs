@@ -50,7 +50,8 @@ internal sealed class ImportFixture : IDisposable
     private readonly SettingsService _settings;
     private readonly MkvToolService _mkvTool;
 
-    public ImportFixture()
+    /// <param name="folderTimeout">So lange darf ein Zielordner zum Antworten brauchen.</param>
+    public ImportFixture(TimeSpan? folderTimeout = null)
     {
         foreach (var folder in new[] { "eingang", "filme", "serien" }) Directory.CreateDirectory(Temp.Combine(folder));
         Inbox = new InboxSettings { Path = Temp.Combine("eingang") };
@@ -68,13 +69,13 @@ internal sealed class ImportFixture : IDisposable
         Catalog = new LibraryCatalog(_database);
         Scanner = new LibraryScanner(Catalog, _settings, new FileService(TestAccess.Everything), TestAccess.Everything, _details, matcher, EpisodeResolver, tmdb, Clock);
 
-        var access = new TestAccess(Temp.Path);
+        var access = Access = new TestAccess(Temp.Path);
         var bin = new RecycleBin(access, TestAccess.Operations, Disks);
         _mkvTool = new MkvToolService(_settings, Processes, access);
         var transfer = new FileTransfer(access, TestAccess.Operations, Disks);
         History = new OperationHistory(_database, TestAccess.Operations, bin, transfer, Disks, _mkvTool);
         History.Initialize();
-        _planner = new ImportPlanner(_settings, access, _details, Disks, Catalog);
+        _planner = new ImportPlanner(_settings, access, _details, Disks, Catalog) { FolderTimeout = folderTimeout ?? TimeSpan.FromSeconds(15) };
         _executor = new ImportExecutor(TestAccess.Operations, transfer, bin, Disks, History);
         Renamer = new TitleRenamer(_settings, Catalog, Scanner, new RenameService(TestAccess.Operations), TestAccess.Operations, History);
         Compliance = new MkvComplianceService(_mkvTool, new FileService(TestAccess.Everything), presetDirectory: Temp.Combine("daten", "presets"));
@@ -140,6 +141,8 @@ internal sealed class ImportFixture : IDisposable
     public ImportDecisions Decisions { get; }
     public SettingsService Settings => _settings;
     public InboxSettings Inbox { get; }
+
+    public TestAccess Access { get; }
 
     /// <summary>Zu Beginn liegt alles auf einem Laufwerk.</summary>
     public FakeDisks Disks { get; } = new();

@@ -1,5 +1,6 @@
 using MediaTaqqer.Core.FileSystem;
 using MediaTaqqer.Core.Import;
+using MediaTaqqer.Core.Matching;
 using MediaTaqqer.Core.Media;
 using MediaTaqqer.Core.Naming;
 using MediaTaqqer.Core.Parsing;
@@ -16,15 +17,31 @@ namespace MediaTaqqer.Library.Import;
 /// </summary>
 public sealed class LibrarySnapshot
 {
-    internal Dictionary<string, LibraryIndex> Indexes { get; } = [];
-    internal Dictionary<string, string> Problems { get; } = [];
+    internal Dictionary<string, LibraryState> Libraries { get; } = [];
     internal Dictionary<string, MediaDetails?> Details { get; } = [];
+}
+
+/// <summary>Ein Zielordner, wie er beim Einlesen aussah.</summary>
+/// <param name="Index"><c>null</c>, wenn er gerade nicht verlässlich lesbar ist.</param>
+/// <param name="Problem">Warum <paramref name="Index"/> fehlt.</param>
+/// <param name="KnownTitles">Was laut Verzeichnis dort liegt.</param>
+internal sealed record LibraryState(string Path, LibraryIndex? Index, string? Problem, IReadOnlyList<CatalogTitle> KnownTitles)
+{
+    public bool Contains(string path) => PathText.IsEqualOrBelow(PathText.Normalize(path), PathText.Normalize(Path));
 }
 
 /// <summary>Bestimmt für jede Datei den Zielpfad und was dort schon liegt. Ändert nichts.</summary>
 public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy policy, MediaDetailsReader detailsReader, DiskSpace diskSpace, LibraryCatalog catalog)
 {
     private static readonly string[] SubtitleFolders = ["subs", "sub", "subtitles", "untertitel"];
+
+    /// <summary>Wo der Titel hinkommt.</summary>
+    /// <param name="Alternatives">Alle vorhandenen Ordner des Titels, wenn es mehrere sind.</param>
+    /// <param name="OnOtherDisks">Ordner desselben Titels in anderen Bibliotheken.</param>
+    private sealed record TitleFolder(string Path, LibraryState Library, bool IsNew, IReadOnlyList<string> Alternatives, IReadOnlyList<string> OnOtherDisks);
+
+    /// <summary>So lange darf ein Zielordner zum Antworten brauchen. Ein weggebrochenes Netzlaufwerk blockiert sonst endlos.</summary>
+    public TimeSpan FolderTimeout { get; init; } = TimeSpan.FromSeconds(15);
 
     /// <summary>Plant alle Dateien gemeinsam, denn zwei im Eingang können dieselbe Folge enthalten.</summary>
     public async Task<List<ImportPlanItem>> PlanAsync(
@@ -61,9 +78,10 @@ public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy po
         }
 
         var naming = new LibraryNaming(current.LibraryNaming, current.ReplaceUmlauts);
-        var (folder, isNew, alternatives) = FindTitleFolder(selection, title, naming, current, snapshot, issues);
-        if (folder == null) return new ImportPlanItem { Selection = selection, Issues = issues };
+        var titleFolder = await FindTitleFolderAsync(selection, title, naming, current, snapshot, issues, ct);
+        if (titleFolder == null) return new ImportPlanItem { Selection = selection, Issues = issues };
 
+        var folder = titleFolder.Path;
         var targetFolder = isMovie
             ? folder
             : LibraryIndex.FindSeasonFolder(folder, item.Candidate.Episodes[0].Season)
@@ -71,6 +89,15 @@ public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy po
                                       ?? naming.GetSeasonFolder(title, item.Candidate.Episodes[0].Season));
 
         var existing = await FindExistingAsync(targetFolder, item, snapshot, ct);
+        if (!isMovie)
+        {
+            // Bei einer verteilten Serie kann die Folge auf einer anderen Platte liegen
+            foreach (var other in titleFolder.OnOtherDisks)
+            {
+                if (LibraryIndex.FindSeasonFolder(other, item.Candidate.Episodes[0].Season) is { } season) existing.AddRange(await FindExistingAsync(season, item, snapshot, ct));
+            }
+        }
+
         var isAlreadyImported = existing.Any(e => e.SizeBytes == item.File.FileSizeBytes);
         var baseName = isMovie
             ? GetMovieBaseName(folder, item, selection.Choice, existing)
@@ -89,7 +116,7 @@ public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy po
         };
         if (isUndecided)
         {
-            issues.Add(new ImportIssue(ImportLevel.Check, DescribeExisting(existing, item, canReplace)));
+            issues.Add(new ImportIssue(ImportLevel.Check, DescribeExisting(existing, targetFolder, item, canReplace)));
         }
 
         return new ImportPlanItem
@@ -98,8 +125,10 @@ public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy po
             Issues = issues,
             TargetPath = target,
             TitleFolder = folder,
-            IsNewTitleFolder = isNew,
-            FolderAlternatives = alternatives,
+            IsNewTitleFolder = titleFolder.IsNew,
+            TargetLibrary = titleFolder.Library.Path,
+            IsTargetLibraryEmpty = titleFolder.Library.Index!.IsEmpty,
+            FolderAlternatives = titleFolder.Alternatives,
             Companions = FindSubtitles(item.File, target, isOnlyVideo),
             Existing = existing,
             IsAlreadyImported = isAlreadyImported,
@@ -109,72 +138,146 @@ public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy po
         };
     }
 
-    private (string? Folder, bool IsNew, IReadOnlyList<string> Alternatives) FindTitleFolder(
-        ImportSelection selection, TitleInfo title, LibraryNaming naming, AppSettings current, LibrarySnapshot snapshot, List<ImportIssue> issues)
+    /// <returns><c>null</c>, wenn es gerade kein Ziel gibt. Der Grund steht dann in <paramref name="issues"/>.</returns>
+    private async Task<TitleFolder?> FindTitleFolderAsync(
+        ImportSelection selection, TitleInfo title, LibraryNaming naming, AppSettings current, LibrarySnapshot snapshot, List<ImportIssue> issues, CancellationToken ct)
     {
         var kindName = title.Kind == MediaKind.Movie ? "Filme" : "Serien";
-        var libraries = current.Libraries.Where(l => l.Kind == title.Kind && !string.IsNullOrWhiteSpace(l.Path)).Select(l => l.Path).ToList();
-        if (libraries.Count == 0)
+        var paths = current.Libraries.Where(l => l.Kind == title.Kind && !string.IsNullOrWhiteSpace(l.Path)).Select(l => l.Path).Distinct().ToList();
+        if (paths.Count == 0)
         {
             issues.Add(new ImportIssue(ImportLevel.Blocked, $"Für {kindName} ist noch kein Zielordner eingestellt."));
-            return (null, false, []);
+            return null;
         }
 
-        var matches = new List<FolderMatch>();
-        foreach (var library in libraries)
+        var libraries = await GetLibrariesAsync(paths, title.Kind, snapshot, ct);
+        var available = libraries.Where(l => l.Index != null).ToList();
+
+        // Was von Hand gewählt wurde, wird nicht stillschweigend durch etwas anderes ersetzt
+        if ((selection.FolderPath ?? selection.LibraryPath) is { } wish && libraries.Find(l => l.Index == null && l.Contains(wish)) is { } missing)
         {
-            if (GetIndex(library, snapshot) is { } index)
-            {
-                if (index.Find(title) is { Path: not null } match) matches.Add(match);
-            }
-            else
-            {
-                // Ohne diesen Ordner ist unklar, ob es den Titel schon gibt
-                issues.Add(new ImportIssue(ImportLevel.Blocked, snapshot.Problems[library]));
-            }
+            issues.Add(new ImportIssue(ImportLevel.Blocked, missing.Problem!));
+            return null;
+        }
+
+        var matches = new List<(LibraryState Library, FolderMatch Match)>();
+        foreach (var library in available)
+        {
+            if (library.Index!.Find(title) is { Path: not null } match) matches.Add((library, match));
         }
 
         // Das Verzeichnis kennt auch Ordner, die nach nichts klingen und von Hand zugeordnet wurden
-        if (matches.Count == 0)
+        var known = catalog.FindTitles(title.Kind, title.TmdbId)
+            .Select(t => (Title: t, Library: available.Where(l => l.Contains(t.Path)).MaxBy(l => l.Path.Length)))
+            .Where(t => t.Library != null && matches.All(m => m.Library != t.Library) && Path.Exists(t.Title.Path))
+            .ToList();
+        var isFound = matches.Count > 0 || known.Count > 0;
+        matches.AddRange(known.Where(t => !t.Title.IsLooseFile).Select(t => (t.Library!, new FolderMatch(t.Title.Path))));
+        if (matches.Count == 0 && known.Count > 0)
         {
-            var known = catalog.FindTitles(title.Kind, title.TmdbId).Where(t => libraries.Any(l => PathText.IsEqualOrBelow(t.Path, PathText.Normalize(l))) && Path.Exists(t.Path)).ToList();
-            matches.AddRange(known.Where(t => !t.IsLooseFile).Select(t => new FolderMatch(t.Path)));
-            if (matches.Count == 0 && known.Count > 0)
-            {
-                issues.Add(new ImportIssue(ImportLevel.Check, $"Den Film gibt es schon als „{Path.GetFileName(known[0].Path)}“ ohne eigenen Ordner."));
-            }
+            issues.Add(new ImportIssue(ImportLevel.Check, $"Den Film gibt es schon als „{Path.GetFileName(known[0].Title.Path)}“ ohne eigenen Ordner."));
         }
 
-        var folders = matches.SelectMany(m => m.Alternatives ?? [m.Path!]).ToList();
-        if (selection.FolderPath is { } chosen && folders.Contains(chosen)) return (chosen, false, folders);
+        CheckLibraries(title, libraries, isFound, issues);
+        if (available.Count == 0) return null;
+
+        var folders = matches.SelectMany(m => m.Match.Alternatives ?? [m.Match.Path!]).ToList();
+        if (selection.FolderPath is { } chosen && folders.Contains(chosen)) return CreateExisting(chosen, folders);
 
         if (matches.Count > 0)
         {
-            if (matches[0].Issue is { } issue) issues.Add(issue);
+            if (matches[0].Match.Issue is { } issue) issues.Add(issue);
             else if (matches.Count > 1) issues.Add(new ImportIssue(ImportLevel.Check, $"„{title.DisplayName}“ gibt es in mehreren Bibliotheken. Vorgeschlagen ist die erste."));
-            return (matches[0].Path, false, folders.Count > 1 ? folders : []);
+            return CreateExisting(matches[0].Match.Path!, folders.Count > 1 ? folders : []);
         }
 
-        var target = selection.LibraryPath is { } wanted && libraries.Contains(wanted) ? wanted : libraries[0];
-        return (Path.Combine(target, title.Kind == MediaKind.Movie ? naming.GetMovieFolder(title) : naming.GetShowFolder(title)), true, []);
+        var target = available.Find(l => l.Path == selection.LibraryPath) ?? available[0];
+        return new TitleFolder(Path.Combine(target.Path, title.Kind == MediaKind.Movie ? naming.GetMovieFolder(title) : naming.GetShowFolder(title)), target, true, [], []);
+
+        TitleFolder CreateExisting(string path, IReadOnlyList<string> alternatives)
+        {
+            var library = matches.First(m => (m.Match.Alternatives ?? [m.Match.Path!]).Contains(path)).Library;
+            // Mehrere passende Ordner in derselben Bibliothek sind eine unklare Benennung, keine verteilte Serie
+            var others = matches.Where(m => m.Library != library).SelectMany(m => m.Match.Alternatives ?? [m.Match.Path!]).ToList();
+            return new TitleFolder(path, library, false, alternatives, others);
+        }
     }
 
-    private LibraryIndex? GetIndex(string library, LibrarySnapshot snapshot)
+    /// <summary>
+    /// Fehlt ein Zielordner, ist unklar, ob es den Titel dort schon gibt. Was das Verzeichnis noch darüber weiß, entscheidet, ob
+    /// eine Bestätigung genügt.
+    /// </summary>
+    private void CheckLibraries(TitleInfo title, List<LibraryState> libraries, bool isFound, List<ImportIssue> issues)
     {
-        if (snapshot.Indexes.TryGetValue(library, out var index)) return index;
-        if (snapshot.Problems.ContainsKey(library)) return null;
+        var hasAvailable = libraries.Exists(l => l.Index != null);
+        foreach (var library in libraries)
+        {
+            if (library.Index == null)
+            {
+                if (library.KnownTitles.Any(t => IsSameTitle(t, title)))
+                {
+                    issues.Add(new ImportIssue(ImportLevel.Blocked, $"{library.Problem} „{title.DisplayName}“ liegt {(isFound ? "auch " : string.Empty)}dort."));
+                }
+                else if (!isFound && hasAvailable && library.KnownTitles.Count > 0)
+                {
+                    issues.Add(new ImportIssue(ImportLevel.Check, $"{library.Problem} Dort ist kein Titel dieses Namens bekannt."));
+                }
+                else if (!isFound)
+                {
+                    issues.Add(new ImportIssue(ImportLevel.Blocked, library.Problem!));
+                }
+            }
+            else if (!isFound && library.Index.IsEmpty && libraries.Count > 1)
+            {
+                issues.Add(new ImportIssue(ImportLevel.Check, $"Der Zielordner {policy.ToDisplayPath(library.Path)} ist noch leer. Ist das Laufwerk eingehängt?"));
+            }
+        }
+    }
 
+    /// <summary>Im Zweifel ja: Das Verzeichnis kann auf einem Vorschlag beruhen oder den Titel noch gar nicht zugeordnet haben.</summary>
+    private static bool IsSameTitle(CatalogTitle known, TitleInfo title)
+    {
+        if (known.TmdbId == title.TmdbId) return true;
+        if (known.IsMatched) return false;
+        return (known.Year == null || title.Year == null || known.Year == title.Year) && title.AllTitles.Any(t => TitleComparer.AreEqual(t, known.Title));
+    }
+
+    /// <summary>Alle Zielordner werden gleichzeitig gelesen, ein hängendes Netzlaufwerk hält so nur einmal auf.</summary>
+    private async Task<List<LibraryState>> GetLibrariesAsync(List<string> paths, MediaKind kind, LibrarySnapshot snapshot, CancellationToken ct)
+    {
+        var unread = paths.Where(p => !snapshot.Libraries.ContainsKey(p)).ToList();
+        if (unread.Count > 0)
+        {
+            var titles = catalog.GetTitles().Where(t => t.Kind == kind).ToList();
+            foreach (var state in await Task.WhenAll(unread.Select(p => ReadLibraryAsync(p, titles, ct)))) snapshot.Libraries[state.Path] = state;
+        }
+
+        return paths.Select(p => snapshot.Libraries[p]).ToList();
+    }
+
+    private async Task<LibraryState> ReadLibraryAsync(string path, List<CatalogTitle> titles, CancellationToken ct)
+    {
+        var root = PathText.Normalize(path);
+        var known = titles.Where(t => PathText.IsEqualOrBelow(t.Path, root)).ToList();
         try
         {
-            return snapshot.Indexes[library] = LibraryIndex.Read(library, policy);
+            var index = await Task.Run(() => LibraryIndex.Read(path, policy), ct).WaitAsync(FolderTimeout, ct);
+
+            // Ein nicht eingebundenes Laufwerk sieht aus wie ein leerer Ordner, siehe LibraryScanner
+            return index.IsEmpty && known.Count > 0
+                ? Missing("ist plötzlich leer, vermutlich fehlt das Laufwerk. Stimmt das nicht, baue in der Bibliothek das Verzeichnis neu auf.")
+                : new LibraryState(path, index, null, known);
+        }
+        catch (TimeoutException)
+        {
+            return Missing("antwortet nicht. Ist das Netzlaufwerk verbunden?");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            snapshot.Problems[library] = ex is DirectoryNotFoundException
-                ? $"Der Zielordner {policy.ToDisplayPath(library)} ist nicht erreichbar."
-                : $"Der Zielordner {policy.ToDisplayPath(library)} ist nicht lesbar: {ex.Message}";
-            return null;
+            return Missing(ex is DirectoryNotFoundException ? "ist nicht erreichbar." : $"ist nicht lesbar: {ex.Message}");
         }
+
+        LibraryState Missing(string reason) => new(path, null, $"Der Zielordner {policy.ToDisplayPath(path)} {reason}", known);
     }
 
     private async Task<List<ExistingFile>> FindExistingAsync(string folder, ImportItem item, LibrarySnapshot snapshot, CancellationToken ct)
@@ -214,9 +317,14 @@ public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy po
         return name;
     }
 
-    private string DescribeExisting(List<ExistingFile> existing, ImportItem item, bool canReplace)
+    private string DescribeExisting(List<ExistingFile> existing, string targetFolder, ImportItem item, bool canReplace)
     {
-        var known = string.Join(", ", existing.Select(e => $"„{Path.GetFileName(e.Path)}“ ({Describe(e.Details, e.SizeBytes)})"));
+        var known = string.Join(", ", existing.Select(e =>
+        {
+            var folder = Path.GetDirectoryName(e.Path)!;
+            var place = folder == targetFolder ? string.Empty : $" in {policy.ToDisplayPath(folder)}";
+            return $"„{Path.GetFileName(e.Path)}“{place} ({Describe(e.Details, e.SizeBytes)})";
+        }));
         var text = $"Schon vorhanden: {known}. Neu: {Describe(item.Candidate.Details, item.File.FileSizeBytes)}.";
         if (existing.Count == 1 && existing[0].Details is { } old && item.Candidate.Details is { } details)
         {

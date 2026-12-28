@@ -21,7 +21,14 @@ public sealed class TestAccess(string? rootPath = null) : IFileAccessPolicy
     public static FolderPackerService PackerFor(string? rootPath = null) =>
         new(Operations, new RecycleBin(new TestAccess(rootPath), Operations, new FakeDisks()), new FakeDisks(), Everything);
 
-    public string? GetDenialReason(string path, FileAccessKind kind) => null;
+    /// <summary>Läuft bei jeder Prüfung eines Pfads, z. B. um ein hängendes Netzlaufwerk nachzustellen.</summary>
+    public Action<string>? OnCheck { get; set; }
+
+    public string? GetDenialReason(string path, FileAccessKind kind)
+    {
+        OnCheck?.Invoke(path);
+        return null;
+    }
 
     public string ToDisplayPath(string path) => path;
 

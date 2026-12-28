@@ -40,6 +40,12 @@ public sealed record ImportPlanItem
     /// <summary>Ordner des Films oder der Serie.</summary>
     public string? TitleFolder { get; init; }
     public bool IsNewTitleFolder { get; init; }
+
+    /// <summary>Zielordner aus den Einstellungen, in dem der Titel liegt oder entsteht.</summary>
+    public string? TargetLibrary { get; init; }
+
+    /// <summary>Dort lag beim Einlesen noch nichts. War es anders und ist er beim Ausführen leer, fehlt das Laufwerk.</summary>
+    public bool IsTargetLibraryEmpty { get; init; }
     public IReadOnlyList<string> FolderAlternatives { get; init; } = [];
     public IReadOnlyList<CompanionTransfer> Companions { get; init; } = [];
     public IReadOnlyList<ExistingFile> Existing { get; init; } = [];

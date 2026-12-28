@@ -77,6 +77,7 @@ public sealed class ImportExecutor(
         try
         {
             EnsureUnchanged(plan);
+            EnsureTargetIsMounted(plan);
             await Task.Run(() => fileOperations.CreateDirectoryTracked(Path.GetDirectoryName(plan.TargetPath!)!, createdDirectories, recording), CancellationToken.None);
 
             var source = plan.Item.File.FullPath;
@@ -151,6 +152,22 @@ public sealed class ImportExecutor(
         {
             throw new IOException($"„{Path.GetFileName(missing.Path)}“ gibt es in der Bibliothek nicht mehr. Bitte den Eingang neu einlesen.");
         }
+    }
+
+    /// <summary>
+    /// Zwischen Einlesen und Einsortieren können Stunden liegen. Ist das Laufwerk inzwischen ausgehängt, entstünden die
+    /// fehlenden Ordner sonst unter dem leeren Einhängepunkt auf der Systemplatte.
+    /// </summary>
+    private static void EnsureTargetIsMounted(ImportPlanItem plan)
+    {
+        if (!plan.IsNewTitleFolder)
+        {
+            if (!Directory.Exists(plan.TitleFolder)) throw new IOException($"Der Ordner „{Path.GetFileName(plan.TitleFolder)}“ ist nicht mehr da. Ist das Laufwerk eingehängt? Bitte den Eingang neu einlesen.");
+            return;
+        }
+
+        if (!Directory.Exists(plan.TargetLibrary)) throw new IOException("Der Zielordner ist nicht mehr erreichbar. Ist das Laufwerk eingehängt?");
+        if (!plan.IsTargetLibraryEmpty && LibraryIndex.IsEmptyLibrary(plan.TargetLibrary)) throw new IOException("Der Zielordner ist plötzlich leer, vermutlich fehlt das Laufwerk. Bitte den Eingang neu einlesen.");
     }
 
     /// <returns>Hinweis, wenn etwas nicht zurückging. Es steht dann noch im Verlauf.</returns>
