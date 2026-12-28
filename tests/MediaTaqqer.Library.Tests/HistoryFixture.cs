@@ -9,15 +9,19 @@ namespace MediaTaqqer.Library.Tests;
 internal sealed class HistoryFixture : IDisposable
 {
     private readonly TempDirectory _temp = new();
+    private readonly string _root;
     private AppDatabase _database;
 
-    public HistoryFixture()
+    /// <param name="root">Freigabe mit dem Papierkorb, sonst der eigene Ordner.</param>
+    public HistoryFixture(string? root = null)
     {
+        _root = root ?? _temp.Path;
         MkvTool = new MkvToolService(new SettingsService(_temp.Combine("settings.json")), Runner, TestAccess.Everything);
         (_database, History) = Open();
     }
 
     public FakeProcessRunner Runner { get; } = new();
+    public FakeDisks Disks { get; } = new();
     public MkvToolService MkvTool { get; }
     public OperationHistory History { get; private set; }
 
@@ -32,7 +36,7 @@ internal sealed class HistoryFixture : IDisposable
     private (AppDatabase, OperationHistory) Open()
     {
         var database = new AppDatabase(_temp.Combine("daten", AppDatabase.FileName));
-        var history = new OperationHistory(database, TestAccess.Operations, TestAccess.RecycleBinIn(_temp.Path), MkvTool);
+        var history = new OperationHistory(database, TestAccess.Operations, TestAccess.RecycleBinIn(_root, disks: Disks), TestAccess.TransferOn(Disks), Disks, MkvTool);
         history.Initialize();
         return (database, history);
     }

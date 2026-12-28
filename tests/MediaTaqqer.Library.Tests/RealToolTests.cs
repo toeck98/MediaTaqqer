@@ -238,7 +238,7 @@ public sealed class RealToolTests : IDisposable
         await _mkv.ApplyBatchEditsAsync(path, [new TrackEdit { TrackId = audio.Id, TrackUid = audio.Uid, Property = "language", Value = "de-AT" }]);
 
         using var database = new AppDatabase(_temp.Combine("daten", AppDatabase.FileName));
-        var history = new OperationHistory(database, TestAccess.Operations, TestAccess.RecycleBinIn(_temp.Path), _mkv);
+        var history = new OperationHistory(database, TestAccess.Operations, TestAccess.RecycleBinIn(_temp.Path), TestAccess.TransferOn(new FakeDisks()), new FakeDisks(), _mkv);
         history.Initialize();
         using (var recording = history.Begin("Spuren"))
         {

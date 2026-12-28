@@ -63,11 +63,6 @@ public sealed class ImportExecutor(
         return results;
     }
 
-    private sealed class ByteProgress(Action<long> report) : IProgress<long>
-    {
-        public void Report(long value) => report(value);
-    }
-
     private static string Describe(List<ImportPlanItem> items)
     {
         var titles = items.Select(i => i.Item.Candidate.Title!.DisplayName).Distinct().ToList();
@@ -89,8 +84,7 @@ public sealed class ImportExecutor(
             if (plan.Selection.Choice == ExistingFileChoice.Replace)
             {
                 // Die neue Datei liegt vollständig daneben, bevor die alte weicht
-                var parked = target + FileTransfer.PartSuffix;
-                for (var i = 2; File.Exists(parked); i++) parked = $"{target}{FileTransfer.PartSuffix}{i}";
+                var parked = FileTransfer.GetFreePartPath(target);
                 await TransferAsync(source, parked, progress);
                 foreach (var old in plan.Existing) await Task.Run(() => DiscardExisting(old.Path), CancellationToken.None);
                 await Task.Run(() => Move(parked, target), CancellationToken.None);
@@ -167,11 +161,13 @@ public sealed class ImportExecutor(
         {
             try
             {
+                recording.Reopen(step.ChangeId);
                 await step.Revert();
                 recording.Discard(step.ChangeId);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
+                recording.Complete(step.ChangeId);
                 _logger.LogWarning(ex, "Ein Schritt ließ sich nicht zurücknehmen");
                 problem = "Nicht alles ließ sich zurücknehmen, Einzelheiten stehen im Verlauf.";
             }

@@ -130,6 +130,25 @@ public sealed class ImportExecutorTests : IDisposable
     }
 
     [Fact]
+    public async Task ReplacingAcrossDisks_StaysOnTheLibraryDiskAndCanBeUndone()
+    {
+        _fixture.SeparateLibrary();
+        AddToLibrary("serien/Dark (2017)/Season 01/Dark S01E01.mkv");
+        _fixture.Add("Dark.S01E01.2160p.mkv", content: "neue Fassung");
+
+        await ImportAsync(ExistingFileChoice.Replace);
+
+        Assert.Equal(["Dark (2017)/Season 01/Dark S01E01 Titel 1.mkv"], _fixture.FilesIn("serien"));
+        Assert.Single(_fixture.FilesIn("serien/" + RecycleBin.FolderName, withRecycleBins: true), f => f.EndsWith("Dark S01E01.mkv"));
+        Assert.False(Directory.Exists(_fixture.Temp.Combine(RecycleBin.FolderName)));
+
+        var undo = await _fixture.History.UndoAsync(_fixture.History.LatestUndoable!.Id);
+        Assert.True(undo.Success, undo.Message);
+        Assert.Equal(["Dark (2017)/Season 01/Dark S01E01.mkv"], _fixture.FilesIn("serien"));
+        Assert.Equal(["Dark.S01E01.2160p.mkv"], _fixture.FilesIn("eingang"));
+    }
+
+    [Fact]
     public async Task ReplacingAFileWithTheSameName_Works()
     {
         AddToLibrary("serien/Dark (2017)/Season 01/Dark S01E01 Titel 1.mkv");
@@ -209,9 +228,12 @@ public sealed class ImportExecutorTests : IDisposable
         Assert.Equal(1, _fixture.History.LatestUndoable!.FileCount);
     }
 
-    [Fact]
-    public async Task FailedReplacement_BringsTheOldFileBack()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FailedReplacement_BringsTheOldFileBack(bool hasSeparateLibrary)
     {
+        if (hasSeparateLibrary) _fixture.SeparateLibrary();
         AddToLibrary("serien/Dark (2017)/Season 01/Dark S01E01.mkv");
         _fixture.Add("Dark.S01E01.2160p.mkv");
         var plan = await _fixture.PlanAsync(ExistingFileChoice.Replace);

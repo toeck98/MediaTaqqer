@@ -71,10 +71,11 @@ internal sealed class ImportFixture : IDisposable
         var access = new TestAccess(Temp.Path);
         var bin = new RecycleBin(access, TestAccess.Operations, Disks);
         _mkvTool = new MkvToolService(_settings, Processes, access);
-        History = new OperationHistory(_database, TestAccess.Operations, bin, _mkvTool);
+        var transfer = new FileTransfer(access, TestAccess.Operations, Disks);
+        History = new OperationHistory(_database, TestAccess.Operations, bin, transfer, Disks, _mkvTool);
         History.Initialize();
         _planner = new ImportPlanner(_settings, access, _details, Disks, Catalog);
-        _executor = new ImportExecutor(TestAccess.Operations, new FileTransfer(access, TestAccess.Operations, Disks), bin, Disks, History);
+        _executor = new ImportExecutor(TestAccess.Operations, transfer, bin, Disks, History);
         Renamer = new TitleRenamer(_settings, Catalog, Scanner, new RenameService(TestAccess.Operations), TestAccess.Operations, History);
         Compliance = new MkvComplianceService(_mkvTool, new FileService(TestAccess.Everything), presetDirectory: Temp.Combine("daten", "presets"));
         Tracks = new LibraryTracks(Catalog, Scanner, Compliance, _mkvTool, _settings, History);

@@ -15,6 +15,8 @@ public sealed class TestAccess(string? rootPath = null) : IFileAccessPolicy
     public static RecycleBin RecycleBinIn(string rootPath, TimeProvider? timeProvider = null, DiskSpace? disks = null) =>
         new(new TestAccess(rootPath), Operations, disks ?? new FakeDisks(), timeProvider);
 
+    public static FileTransfer TransferOn(DiskSpace disks) => new(Everything, Operations, disks);
+
     /// <summary>Packer, dessen Papierkorb in <paramref name="rootPath"/> liegt.</summary>
     public static FolderPackerService PackerFor(string? rootPath = null) =>
         new(Operations, new RecycleBin(new TestAccess(rootPath), Operations, new FakeDisks()), new FakeDisks(), Everything);
