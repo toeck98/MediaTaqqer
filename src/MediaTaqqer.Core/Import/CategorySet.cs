@@ -22,11 +22,19 @@ public sealed class CategorySet
 
     public CategorySet(IEnumerable<LibraryCategory> categories)
     {
-        _categories = categories.OrderByDescending(c => c.IsDefault).ToList();
+        Categories = categories.ToList();
+        _categories = Categories.OrderByDescending(c => c.IsDefault).ToList();
         _folders = _categories
             .SelectMany(c => c.Folders.Where(f => !string.IsNullOrWhiteSpace(f.Path)).Select(f => new LibraryFolder(c, f.Path)))
             .ToList();
     }
+
+    /// <summary>Alle Kategorien in der eingestellten Reihenfolge, auch die ohne Ordner.</summary>
+    public IReadOnlyList<LibraryCategory> Categories { get; }
+
+    /// <summary>Kategorien mit mindestens einem Ordner in der eingestellten Reihenfolge, auf Wunsch nur die einer Art.</summary>
+    public List<LibraryCategory> GetUsable(MediaKind? kind = null) =>
+        Categories.Where(c => (kind == null || c.Kind == kind) && _folders.Exists(f => f.Category == c)).ToList();
 
     /// <summary>Alle Zielordner. Noch leere Einträge fehlen.</summary>
     public IReadOnlyList<LibraryFolder> GetFolders() => _folders;

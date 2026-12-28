@@ -164,6 +164,19 @@ public sealed class CategoryMigrationTests : IDisposable
     }
 
     [Fact]
+    public async Task IconColorAndASingleDefault_SurviveSaving()
+    {
+        var settings = await LoadAsync(OldFile);
+        settings.Categories.Add(new LibraryCategory { Id = "anime", Name = "Anime", Kind = MediaKind.Show, IsDefault = true, Icon = "anime", Color = "teal" });
+        await new SettingsService(SettingsPath).SaveSettingsAsync(settings);
+
+        var loaded = await LoadAsync();
+
+        Assert.Equal(("anime", "teal"), (loaded.Categories[2].Icon, loaded.Categories[2].Color));
+        Assert.Equal(["serien", "filme"], loaded.Categories.Where(c => c.IsDefault).Select(c => c.Id)); // die erste gewinnt
+    }
+
+    [Fact]
     public async Task AfterSavingWithV250_TheOldFieldsAreTakenOverAgain()
     {
         await new SettingsService(SettingsPath).SaveSettingsAsync(await LoadAsync(OldFile));

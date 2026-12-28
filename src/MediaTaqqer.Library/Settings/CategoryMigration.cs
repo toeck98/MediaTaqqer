@@ -15,6 +15,7 @@ internal static class CategoryMigration
     public static void Apply(AppSettings settings)
     {
         if (settings.Categories is not { Count: > 0 }) settings.Categories = CreateFromOldFields(settings);
+        CategoryEditing.EnsureDefaults(settings.Categories);
 
         var categories = new CategorySet(settings.Categories);
         settings.Libraries = categories.GetFolders().Select(f => new LibrarySettings { Kind = f.Category.Kind, Path = f.Path }).ToList();

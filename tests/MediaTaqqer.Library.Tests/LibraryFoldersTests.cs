@@ -237,6 +237,30 @@ public sealed class LibraryFoldersTests : IDisposable
         else Assert.Contains(expected, Assert.Single(ImportSettingsValidator.GetWarnings(after, after.Clone())));
     }
 
+    [Theory]
+    [InlineData("Anime", "Serien", null)]
+    [InlineData("Serien", " serien ", "„Serien“ gibt es schon")]
+    [InlineData("Serien", " ", "noch keinen Namen")]
+    public void CategoryNames_MustBeGivenAndUnique(string first, string second, string? expected)
+    {
+        var settings = new AppSettings { Categories = [new LibraryCategory { Id = "a", Name = first }, new LibraryCategory { Id = "b", Name = second, Kind = MediaKind.Movie }] };
+
+        if (expected == null) Assert.Null(ImportSettingsValidator.GetProblem(settings));
+        else Assert.Contains(expected, ImportSettingsValidator.GetProblem(settings));
+    }
+
+    [Fact]
+    public void CategoryProblem_IgnoresAnInboxThatIsNotChosenYet()
+    {
+        var settings = new AppSettings { Inboxes = [new InboxSettings()], Libraries = Libraries((MediaKind.Show, "serien")) };
+
+        Assert.Null(ImportSettingsValidator.GetCategoryProblem(settings));
+        Assert.Contains("Eingangsordner ist noch leer", ImportSettingsValidator.GetProblem(settings));
+
+        settings.Inboxes[0].Path = _fixture.Temp.Combine("serien", "neu");
+        Assert.Contains("ineinander", ImportSettingsValidator.GetCategoryProblem(settings));
+    }
+
     [Fact]
     public void SavedOverlap_DoesNotExcuseANewOne()
     {

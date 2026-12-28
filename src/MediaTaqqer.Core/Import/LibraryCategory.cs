@@ -8,6 +8,12 @@ public sealed class LibraryCategory
     public string Name { get; set; } = string.Empty;
     public MediaKind Kind { get; set; }
 
+    /// <summary>Schlüssel eines Symbols, z. B. „anime“. Leer oder unbekannt heißt: das der Art. Die Bilder dazu kennt nur die Oberfläche.</summary>
+    public string? Icon { get; set; }
+
+    /// <summary>Schlüssel einer Farbe, z. B. „teal“. Leer oder unbekannt heißt: keine.</summary>
+    public string? Color { get; set; }
+
     /// <summary>Unter jedem Ordner liegt je Titel ein Unterordner. Neue Titel kommen in den ersten, vorhandene werden in allen gesucht.</summary>
     public List<CategoryFolder> Folders { get; set; } = [];
 

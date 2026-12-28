@@ -63,6 +63,16 @@ public sealed class CategorySetTests
     }
 
     [Fact]
+    public void Categories_KeepTheConfiguredOrder()
+    {
+        Assert.Equal(["anime", "serien", "filme"], _categories.Categories.Select(c => c.Id));
+
+        var categories = new CategorySet([Category("dokus", MediaKind.Show, false), Category("kinder", MediaKind.Movie, false, "/kinder"), .. _categories.Categories]);
+        Assert.Equal(["kinder", "anime", "serien", "filme"], categories.GetUsable().Select(c => c.Id));
+        Assert.Equal(["anime", "serien"], categories.GetUsable(MediaKind.Show).Select(c => c.Id));
+    }
+
+    [Fact]
     public void GetDefault_FallsBackToTheFirstOfTheKind()
     {
         Assert.Equal("serien", _categories.GetDefault(MediaKind.Show)?.Id);

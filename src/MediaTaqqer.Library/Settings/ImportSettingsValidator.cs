@@ -18,10 +18,21 @@ public static class ImportSettingsValidator
     public static string? GetProblem(AppSettings settings, AppSettings? saved = null)
     {
         if (settings.Inboxes.Any(i => string.IsNullOrWhiteSpace(i.Path))) return "Ein Eingangsordner ist noch leer.";
+        if (HasDuplicates(settings.Inboxes.Select(i => i.Path))) return "Ein Eingangsordner ist doppelt eingetragen.";
+        return GetCategoryProblem(settings, saved) ?? LibraryNaming.GetProblem(settings.LibraryNaming);
+    }
+
+    /// <summary>Wie <see cref="GetProblem"/>, aber nur für die Kategorien und ihre Ordner. Noch leere Eingangsordner stören hier nicht.</summary>
+    /// <param name="saved">Siehe <see cref="GetProblem"/>.</param>
+    public static string? GetCategoryProblem(AppSettings settings, AppSettings? saved = null)
+    {
+        if (settings.Categories.Any(c => string.IsNullOrWhiteSpace(c.Name))) return "Eine Kategorie hat noch keinen Namen.";
+        var sameName = settings.Categories.GroupBy(c => c.Name.Trim(), StringComparer.CurrentCultureIgnoreCase).FirstOrDefault(g => g.Count() > 1);
+        if (sameName != null) return $"Eine Kategorie namens „{sameName.Key}“ gibt es schon.";
         if (settings.Categories.Any(c => c.Folders.Any(f => string.IsNullOrWhiteSpace(f.Path)))) return "Ein Zielordner ist noch leer.";
 
         var libraries = settings.GetCategories().GetFolders();
-        foreach (var inbox in settings.Inboxes)
+        foreach (var inbox in settings.Inboxes.Where(i => !string.IsNullOrWhiteSpace(i.Path)))
         {
             // Sonst würde Einsortiertes gleich wieder als neu gelten, oder Bibliothek und Eingang kämen sich beim Aufräumen in die Quere
             if (libraries.FirstOrDefault(l => Overlaps(l.Path, inbox.Path)) is { } library)
@@ -30,8 +41,7 @@ public static class ImportSettingsValidator
             }
         }
 
-        if (HasDuplicates(settings.Inboxes.Select(i => i.Path))) return "Ein Eingangsordner ist doppelt eingetragen.";
-        return FindConflicts(settings, saved, isKnown: false).FirstOrDefault() ?? LibraryNaming.GetProblem(settings.LibraryNaming);
+        return FindConflicts(settings, saved, isKnown: false).FirstOrDefault();
     }
 
     /// <summary>Überschneidungen, die schon gespeichert sind. Sie verhindern das Speichern nicht.</summary>
