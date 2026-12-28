@@ -48,6 +48,7 @@ public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy po
         IReadOnlyList<ImportSelection> selections, TransferMode mode, LibrarySnapshot snapshot, CancellationToken ct = default)
     {
         var current = await settings.GetSettingsAsync();
+        var categories = current.GetCategories();
         return await Task.Run(async () =>
         {
             var videosPerFolder = selections.Where(s => !s.Item.IsClutter).CountBy(s => s.Item.File.DirectoryPath).ToDictionary();
@@ -55,7 +56,7 @@ public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy po
             foreach (var selection in selections)
             {
                 ct.ThrowIfCancellationRequested();
-                plan.Add(await PlanAsync(selection, mode, current, snapshot, videosPerFolder.GetValueOrDefault(selection.Item.File.DirectoryPath) == 1, ct));
+                plan.Add(await PlanAsync(selection, mode, current, categories, snapshot,videosPerFolder.GetValueOrDefault(selection.Item.File.DirectoryPath) == 1, ct));
             }
 
             return MarkDuplicates(plan);
@@ -63,7 +64,7 @@ public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy po
     }
 
     private async Task<ImportPlanItem> PlanAsync(
-        ImportSelection selection, TransferMode mode, AppSettings current, LibrarySnapshot snapshot, bool isOnlyVideo, CancellationToken ct)
+        ImportSelection selection, TransferMode mode, AppSettings current, CategorySet categories, LibrarySnapshot snapshot, bool isOnlyVideo, CancellationToken ct)
     {
         var item = selection.Item;
         var issues = item.Issues.ToList();
@@ -78,7 +79,7 @@ public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy po
         }
 
         var naming = new LibraryNaming(current.LibraryNaming, current.ReplaceUmlauts);
-        var titleFolder = await FindTitleFolderAsync(selection, title, naming, current, snapshot, issues, ct);
+        var titleFolder = await FindTitleFolderAsync(selection, title, naming, categories, snapshot, issues, ct);
         if (titleFolder == null) return new ImportPlanItem { Selection = selection, Issues = issues };
 
         var folder = titleFolder.Path;
@@ -140,10 +141,10 @@ public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy po
 
     /// <returns><c>null</c>, wenn es gerade kein Ziel gibt. Der Grund steht dann in <paramref name="issues"/>.</returns>
     private async Task<TitleFolder?> FindTitleFolderAsync(
-        ImportSelection selection, TitleInfo title, LibraryNaming naming, AppSettings current, LibrarySnapshot snapshot, List<ImportIssue> issues, CancellationToken ct)
+        ImportSelection selection, TitleInfo title, LibraryNaming naming, CategorySet categories, LibrarySnapshot snapshot,List<ImportIssue> issues, CancellationToken ct)
     {
         var kindName = title.Kind == MediaKind.Movie ? "Filme" : "Serien";
-        var paths = current.Libraries.Where(l => l.Kind == title.Kind && !string.IsNullOrWhiteSpace(l.Path)).Select(l => l.Path).Distinct().ToList();
+        var paths = categories.GetFolders(title.Kind).Select(f => f.Path).Distinct().ToList();
         if (paths.Count == 0)
         {
             issues.Add(new ImportIssue(ImportLevel.Blocked, $"Für {kindName} ist noch kein Zielordner eingestellt."));
@@ -191,7 +192,7 @@ public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy po
             return CreateExisting(matches[0].Match.Path!, folders.Count > 1 ? folders : []);
         }
 
-        var target = available.Find(l => l.Path == selection.LibraryPath) ?? available[0];
+        var target = GetFolderForNewTitle(selection, available);
         return new TitleFolder(Path.Combine(target.Path, title.Kind == MediaKind.Movie ? naming.GetMovieFolder(title) : naming.GetShowFolder(title)), target, true, [], []);
 
         TitleFolder CreateExisting(string path, IReadOnlyList<string> alternatives)
@@ -202,6 +203,11 @@ public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy po
             return new TitleFolder(path, library, false, alternatives, others);
         }
     }
+
+    /// <summary>Der von Hand gewählte Zielordner, sonst der erste erreichbare. Hier setzt die Verteilung auf mehrere Platten an (Plan 03).</summary>
+    /// <param name="available">Erreichbare Ordner der Art, mindestens einer.</param>
+    private static LibraryState GetFolderForNewTitle(ImportSelection selection, List<LibraryState> available) =>
+        available.Find(l => l.Path == selection.LibraryPath) ?? available[0];
 
     /// <summary>
     /// Fehlt ein Zielordner, ist unklar, ob es den Titel dort schon gibt. Was das Verzeichnis noch darüber weiß, entscheidet, ob

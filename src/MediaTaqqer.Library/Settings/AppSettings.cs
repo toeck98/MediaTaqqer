@@ -71,7 +71,7 @@ public class AppSettings
         copy.Roots = Roots?.Select(r => r.Clone()).ToList();
         copy.Inboxes = Inboxes.Select(i => i.Clone()).ToList();
         copy.Categories = Categories.Select(c => c.Clone()).ToList();
-        copy.Libraries =Libraries.Select(l => l.Clone()).ToList();
+        copy.Libraries = Libraries.Select(l => l.Clone()).ToList();
         copy.Jellyfin = Jellyfin.Clone();
         copy.LibraryNaming = LibraryNaming with { };
         return copy;

@@ -33,13 +33,13 @@
             @if (Value.IsConfigured)
             {
                 <MudSwitch @bind-Value="Value.ReportChanges" Color="Color.Primary" Label="Jellyfin geänderte Dateien melden" />
-                @if (Libraries.Count > 0)
+                @if (Folders.Count > 0)
                 {
                     <div>
                         <MudText Typo="Typo.subtitle2">Wo sieht Jellyfin diese Ordner?</MudText>
                         <MudText Typo="Typo.body2" Color="Color.Secondary">Leer heißt: unter demselben Pfad. „Verbindung prüfen“ trägt Vorschläge ein.</MudText>
                     </div>
-                    @foreach (var path in Libraries.Select(l => l.Path).Where(p => p.Length > 0).Distinct())
+                    @foreach (var path in Folders.Select(f => f.Path).Distinct())
                     {
                         <MudTextField @key="path" T="string" Value="@(Value.GetRemotePath(path) ?? string.Empty)" ValueChanged="@(v => SetRemotePath(path, v))"
                                       Label="@Policy.ToDisplayPath(path)" Placeholder="@path" Variant="Variant.Outlined" Margin="Margin.Dense" />
@@ -57,7 +57,11 @@
 @code {
     /// <summary>Wird direkt bearbeitet.</summary>
     [Parameter, EditorRequired] public JellyfinSettings Value { get; set; } = null!;
-    [Parameter, EditorRequired] public IReadOnlyList<LibrarySettings> Libraries { get; set; } = [];
+
+    /// <summary>Aus demselben Formular, daher auch mit noch nicht gespeicherten Ordnern.</summary>
+    [Parameter, EditorRequired] public IReadOnlyList<LibraryCategory> Categories { get; set; } = [];
+
+    private IReadOnlyList<LibraryFolder> Folders => new CategorySet(Categories).GetFolders();
 
     private bool _isChecking;
     private List<string> _locations = [];
@@ -78,7 +82,7 @@
             _locations = folders.SelectMany(f => f.Locations).ToList();
 
             var open = 0;
-            foreach (var library in Libraries.Where(l => l.Path.Length > 0 && Value.GetRemotePath(l.Path) == null))
+            foreach (var library in Folders.Where(l => Value.GetRemotePath(l.Path) == null))
             {
                 if (JellyfinPathMapper.Propose(library, folders) is not { } remote) open++;
                 else if (remote != library.Path) SetRemotePath(library.Path, remote);

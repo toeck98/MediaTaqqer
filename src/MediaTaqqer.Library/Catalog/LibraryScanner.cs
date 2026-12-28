@@ -62,22 +62,23 @@ public sealed class LibraryScanner(
         await _lock.WaitAsync(ct);
         try
         {
+            // Einmal je Durchlauf: Wer währenddessen Zielordner ändert, soll nicht den halben Bestand aus dem Verzeichnis werfen
+            var categories = (await settings.GetSettingsAsync()).GetCategories();
             var run = CreateRun();
-            var found = new List<(MediaKind Kind, string Path)>();
+            var found =new List<(MediaKind Kind, string Path)>();
             var gone = new List<long>();
-            foreach (var library in (await settings.GetSettingsAsync()).Libraries.Where(l => !string.IsNullOrWhiteSpace(l.Path)))
+            foreach (var library in categories.GetFolders())
             {
                 var titles = await Task.Run(() => FindTitles(library, run, ct), ct);
                 if (titles == null) continue;
 
-                found.AddRange(titles.Select(t => (library.Kind, t)));
+                found.AddRange(titles.Select(t => (library.Category.Kind, t)));
                 var present = titles.ToHashSet(StringComparer.Ordinal);
-                gone.AddRange(run.Known.Values.Select(e => e.Title).Where(t => PathText.IsEqualOrBelow(t.Path, PathText.Normalize(library.Path)) && !present.Contains(t.Path)).Select(t => t.Id));
+                gone.AddRange(run.Known.Values.Select(e => e.Title).Where(t => PathText.IsEqualOrBelow(t.Path, library.Root) && !present.Contains(t.Path)).Select(t => t.Id));
             }
 
             // Bibliotheken, die nicht mehr eingestellt sind
-            var roots = (await settings.GetSettingsAsync()).Libraries.Where(l => !string.IsNullOrWhiteSpace(l.Path)).Select(l => PathText.Normalize(l.Path)).ToList();
-            gone.AddRange(run.Known.Values.Select(e => e.Title).Where(t => !roots.Any(r => PathText.IsEqualOrBelow(t.Path, r))).Select(t => t.Id));
+            gone.AddRange(run.Known.Values.Select(e => e.Title).Where(t => categories.FindFolder(t.Path) == null).Select(t => t.Id));
 
             var done = 0;
             await Parallel.ForEachAsync(found, new ParallelOptions { MaxDegreeOfParallelism = MaxParallelTitles, CancellationToken = ct }, async (title, token) =>
@@ -147,14 +148,14 @@ public sealed class LibraryScanner(
     }
 
     /// <summary>Titelordner einer Bibliothek, <c>null</c>, wenn sie gerade nicht verlässlich lesbar ist.</summary>
-    private List<string>? FindTitles(LibrarySettings library, Run run, CancellationToken ct)
+    private List<string>? FindTitles(LibraryFolder library, Run run, CancellationToken ct)
     {
-        var root = PathText.Normalize(library.Path);
+        var root = library.Root;
         var titles = new List<string>();
         try
         {
             policy.EnsureAllowed(root, FileAccessKind.Read);
-            if (library.Kind == MediaKind.Show)
+            if (library.Category.Kind == MediaKind.Show)
             {
                 // Eine Serie darf „Extras“ heißen, daher gelten hier nur die Systemordner
                 titles.AddRange(GetFolders(root, MediaFolders.IsHidden));

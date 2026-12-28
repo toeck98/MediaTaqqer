@@ -22,7 +22,7 @@
     return;
 }
 
-@if (_settings.Inboxes.Count == 0 || _settings.Libraries.Count == 0 || string.IsNullOrWhiteSpace(_settings.TmdbApiKey))
+@if (_settings.Inboxes.Count == 0 || _categories.GetFolders().Count == 0 ||string.IsNullOrWhiteSpace(_settings.TmdbApiKey))
 {
     <MudAlert Severity="Severity.Info" Class="mb-4">
         Für den Eingang fehlt noch: @string.Join(", ", MissingSettings()). Das stellst du in den <MudLink Href="/settings">Einstellungen</MudLink> ein.
@@ -219,6 +219,7 @@
     protected override string JobKey => InboxJobs.JobKey;
 
     private AppSettings? _settings;
+    private CategorySet _categories = new([]);
     private string _inboxPath = string.Empty;
     private InboxSession _session = null!;
     private View _view;
@@ -247,6 +248,7 @@
 
         // Am ehesten interessiert der Ordner, in dem etwas wartet
         Open((settings.Inboxes.Find(i => Sessions.Get(i.Path).Rows.Count > 0) ?? settings.Inboxes.FirstOrDefault())?.Path ?? string.Empty);
+        _categories = settings.GetCategories();
         _settings = settings;
     }
 
@@ -269,7 +271,7 @@
     private IEnumerable<string> MissingSettings()
     {
         if (_settings!.Inboxes.Count == 0) yield return "ein Eingangsordner";
-        if (_settings.Libraries.Count == 0) yield return "ein Zielordner";
+        if (_categories.GetFolders().Count == 0) yield return "ein Zielordner";
         if (string.IsNullOrWhiteSpace(_settings.TmdbApiKey)) yield return "der API-Key für TMDb";
     }
 
@@ -316,7 +318,7 @@
         {
             { d => d.Plan, plan },
             { d => d.SimilarCount, similar.Count },
-            { d => d.Libraries, _settings!.Libraries.Where(l => l.Kind == kind).Select(l => l.Path).ToList() }
+            { d => d.Libraries, _categories.GetFolders().Where(f => f.Category.Kind == kind).Select(f => f.Path).ToList() }
         };
         var dialog = await DialogService.ShowAsync<AssignTitleDialog>(null, parameters);
         if (await dialog.Result is not { Canceled: false, Data: AssignTitleDialog.Assignment assignment }) return;

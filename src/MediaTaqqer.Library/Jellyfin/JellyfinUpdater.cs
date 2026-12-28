@@ -113,7 +113,7 @@ public sealed class JellyfinUpdater : IDisposable
     /// <param name="localPaths">Aus Sicht von MediaTaqqer. Was nicht zur Bibliothek gehört, entfällt.</param>
     public async Task<int> ReportAsync(AppSettings settings, IReadOnlyCollection<string> localPaths, CancellationToken ct = default)
     {
-        var mapper = new JellyfinPathMapper(settings.Jellyfin, settings.Libraries);
+        var mapper = new JellyfinPathMapper(settings.Jellyfin, settings.GetCategories());
         var updates = await Task.Run(() => localPaths
             .Select(p => (Path: mapper.ToRemote(p), Exists: Path.Exists(p)))
             .Where(u => u.Path != null)

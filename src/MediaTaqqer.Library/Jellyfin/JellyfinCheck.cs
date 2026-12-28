@@ -50,7 +50,7 @@ public sealed class JellyfinCheck(SettingsService settingsService, JellyfinClien
         var settings = await settingsService.GetSettingsAsync();
         var folders = await client.GetFoldersAsync(settings.Jellyfin, ct);
         var items = await client.GetItemsAsync(settings.Jellyfin, ct);
-        var mapper = new JellyfinPathMapper(settings.Jellyfin, settings.Libraries);
+        var mapper = new JellyfinPathMapper(settings.Jellyfin, settings.GetCategories());
         return Latest = await Task.Run(() =>
         {
             var entries = catalog.GetEntries();

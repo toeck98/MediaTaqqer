@@ -203,7 +203,7 @@
     {
         Catalog.OnChanged += Reload;
         if (Enum.TryParse<LibraryFilter>(RequestedFilter, true, out var requested) && Enum.IsDefined(requested)) _filter = requested;
-        _hasLibraries = (await SettingsService.GetSettingsAsync()).Libraries.Any(l => !string.IsNullOrWhiteSpace(l.Path));
+        _hasLibraries = (await SettingsService.GetSettingsAsync()).GetCategories().GetFolders().Count > 0;
         await LoadAsync();
     }
 

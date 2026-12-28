@@ -71,6 +71,26 @@ public sealed class LibraryTracksTests : IDisposable
     }
 
     [Fact]
+    public async Task ProfileOfTheCategory_FollowsTheFolderOfTheTitle()
+    {
+        await _fixture.ConfigureAsync(s => s.Categories =
+        [
+            new LibraryCategory { Id = "anime", Name = "Anime", Kind = MediaKind.Show, Folders = [new CategoryFolder { Path = _fixture.Temp.Combine("anime") }], Profile = CompliancePreset.Anime },
+            new LibraryCategory { Id = "serien", Name = "Serien", Kind = MediaKind.Show, Folders = [new CategoryFolder { Path = _fixture.Temp.Combine("serien") }], IsDefault = true }
+        ]);
+        var profiles = await _fixture.Tracks.GetProfilesAsync();
+        CatalogTitle Title(string path, MediaKind kind = MediaKind.Show) => new() { Kind = kind, Path = _fixture.Temp.Combine(path.Split('/')), Title = "x" };
+
+        Assert.Equal(CompliancePreset.Anime, profiles.GetDefaultName(Title("anime/Dark")));
+        Assert.Equal(CompliancePreset.Anime, profiles.Get(Title("anime/Dark")).Name);
+        Assert.Equal(CompliancePreset.German, profiles.GetDefaultName(Title("serien/Dark"))); // ohne Angabe das mitgelieferte
+
+        // Seit dem Einlesen geändert: Der Ordner gehört zu keiner Kategorie oder zu einer der anderen Art
+        Assert.Equal(CompliancePreset.German, profiles.GetDefaultName(Title("weg/Dark")));
+        Assert.Equal(CompliancePreset.German, profiles.GetDefaultName(Title("anime/Dune", MediaKind.Movie)));
+    }
+
+    [Fact]
     public async Task Fix_ChangesOnlyMatroska()
     {
         var entry = await AddShowAsync(("S01E01.mkv", ["audio:spa*", "audio:ger"]), ("S01E02.mp4", ["audio:spa*", "audio:ger"]));

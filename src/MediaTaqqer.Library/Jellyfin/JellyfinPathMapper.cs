@@ -9,10 +9,10 @@ public sealed class JellyfinPathMapper
 {
     private readonly List<(string Local, string Remote)> _folders;
 
-    public JellyfinPathMapper(JellyfinSettings settings, IEnumerable<LibrarySettings> libraries)
+    public JellyfinPathMapper(JellyfinSettings settings, CategorySet categories)
     {
-        _folders = libraries
-            .Select(l => l.Path)
+        _folders = categories.GetFolders()
+            .Select(f => f.Path)
             .Distinct()
             .Select(p => (Local: PathText.Normalize(p), Remote: TrimEnd(settings.GetRemotePath(p) ?? p)))
             .OrderByDescending(f => f.Local.Length) // der tiefste passende Ordner gewinnt
@@ -56,12 +56,12 @@ public sealed class JellyfinPathMapper
     }
 
     /// <summary>Welcher Ordner in Jellyfin vermutlich gemeint ist. <c>null</c>, wenn das nicht eindeutig ist.</summary>
-    public static string? Propose(LibrarySettings library, IReadOnlyList<JellyfinFolder> folders)
+    public static string? Propose(LibraryFolder library,IReadOnlyList<JellyfinFolder> folders)
     {
         var locations = folders.SelectMany(f => f.Locations).ToList();
         if (locations.Find(l => GetKey(l) == GetKey(library.Path)) is { } same) return same;
 
-        var type = library.Kind == MediaKind.Movie ? "movies" : "tvshows";
+        var type = library.Category.Kind == MediaKind.Movie ? "movies" : "tvshows";
         var candidates = folders.Where(f => f.CollectionType is null || f.CollectionType.Equals(type, StringComparison.OrdinalIgnoreCase)).SelectMany(f => f.Locations).ToList();
         var name = PathText.Segments(library.Path).LastOrDefault();
         var sameName = candidates.Where(l => TrimEnd(l).Split('/', '\\')[^1].Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();

@@ -18,7 +18,7 @@ public sealed class LibraryTracks(
     OperationHistory history)
 {
     public async Task<ProfileSet> GetProfilesAsync(CancellationToken ct = default) =>
-        new((await compliance.GetProfilesAsync(ct: ct)).Profiles, await settings.GetSettingsAsync(), catalog.GetTitleProfiles());
+        new((await compliance.GetProfilesAsync(ct: ct)).Profiles, (await settings.GetSettingsAsync()).GetCategories(), catalog.GetTitleProfiles());
 
     /// <summary>Verstöße aller lesbaren Dateien eines Titels. Dateien ohne Verstoß sind dabei.</summary>
     public List<FileComplianceResult> Check(CatalogEntry entry, ProfileSet profiles)

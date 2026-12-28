@@ -35,10 +35,12 @@ public sealed class JellyfinTests : IDisposable
         Url = "http://jellyfin:8096/basis/", ApiKey = "geheim", Paths = paths.Select(p => new JellyfinPath { Local = p.Local, Remote = p.Remote }).ToList()
     };
 
-    private static LibrarySettings Library(string path, MediaKind kind = MediaKind.Show) => new() { Kind = kind, Path = path };
+    private static LibraryCategory Category(string path, MediaKind kind = MediaKind.Show) => new() { Kind = kind, Folders = [new CategoryFolder { Path = path }] };
+
+    private static LibraryFolder Library(string path, MediaKind kind = MediaKind.Show) => new(Category(path, kind), path);
 
     private JellyfinPathMapper CreateMapper(string remote = "/data/serien") =>
-        new(Connection((_temp.Combine("serien"), remote)), [Library(_temp.Combine("serien"))]);
+        new(Connection((_temp.Combine("serien"), remote)), new CategorySet([Category(_temp.Combine("serien"))]));
 
     [Theory]
     [InlineData("/data/serien", "/data/serien/Dark/Season 01/x.mkv")]
@@ -181,7 +183,7 @@ public sealed class JellyfinTests : IDisposable
         var settings = new SettingsService(_temp.Combine("settings.json"));
         var library = _temp.Combine("serien");
         var connection = Connection((library, "/data/serien"));
-        await settings.SaveSettingsAsync(new AppSettings { Jellyfin = connection, Libraries = [Library(library)] });
+        await settings.SaveSettingsAsync(new AppSettings { Jellyfin = connection, Libraries = [new LibrarySettings { Path = library }] });
         using var updater = new JellyfinUpdater(history.History, settings, CreateClient());
 
         var source = _temp.CreateFile("eingang/neu.mkv", "x");
