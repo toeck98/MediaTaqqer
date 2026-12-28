@@ -3,6 +3,7 @@ using MediaTaqqer.Components.Settings;
 using MediaTaqqer.Components.Shared;
 using MediaTaqqer.Core.FileSystem;
 using MediaTaqqer.Core.Import;
+using MediaTaqqer.Core.Naming;
 using MediaTaqqer.Library.Compliance;
 using MediaTaqqer.Library.Settings;
 using MediaTaqqer.Library.Tests;
@@ -136,7 +137,7 @@ public sealed class SettingsEditorTests : BunitContext, IAsyncLifetime
         var editor = await OpenAsync();
         await OpenDialogAsync(editor, "Serien bearbeiten");
         Assert.Empty(_dialogs.FindComponents<MudToggleGroup<MediaKind>>());
-        Assert.True(_dialogs.FindComponent<MudSwitch<bool>>().Instance.Disabled); // die einzige Auffangkategorie bleibt es
+        Assert.True(Switch("Auffangkategorie").Instance.Disabled); // die einzige Auffangkategorie bleibt es
 
         SetName("Fernsehen");
         await ClickAsync(_dialogs, "Ordner hinzufügen");
@@ -148,6 +149,63 @@ public sealed class SettingsEditorTests : BunitContext, IAsyncLifetime
         WaitUntilClosed();
 
         Assert.Equal("serien Fernsehen* [platte2, serien]; filme Filme* [filme]", Describe());
+    }
+
+    private IRenderedComponent<MudSwitch<bool>> Switch(string label) => _dialogs.FindComponents<MudSwitch<bool>>().Single(s => s.Instance.Label == label);
+
+    private Task SetOwnTemplatesAsync(bool isOwn) => _dialogs.InvokeAsync(() => Switch("Eigene Vorlagen").Instance.ValueChanged.InvokeAsync(isOwn));
+
+    private IRenderedComponent<MudTextField<string>> Template(string label) =>
+        _dialogs.FindComponent<LibraryNamingEditor>().FindComponents<MudTextField<string>>().Single(f => f.Instance.Label == label);
+
+    [Fact]
+    public async Task OwnTemplates_ShowAPreviewAndAreSavedWithTheCategory()
+    {
+        var editor = await OpenAsync();
+        await OpenDialogAsync(editor, "Serien bearbeiten");
+        Assert.Empty(_dialogs.FindComponents<LibraryNamingEditor>());
+
+        await SetOwnTemplatesAsync(true);
+
+        // Nur die Vorlagen der eigenen Art, zu Beginn wie die globalen
+        var labels = _dialogs.FindComponent<LibraryNamingEditor>().FindComponents<MudTextField<string>>().Select(f => f.Instance.Label);
+        Assert.Equal(["Serienordner", "Staffelordner", "Folge"], labels);
+        Template("Folge").Find("input").Input("{Staffel}x{Folge:00} {Titel}");
+        _dialogs.WaitForAssertion(() => Assert.Contains("Season 01/1x05 Titel der Folge.mkv", _dialogs.Find(".naming-preview").TextContent));
+        Assert.DoesNotContain("Das Boot", _dialogs.Markup);
+
+        await ApplyAsync();
+        WaitUntilClosed();
+
+        Assert.Equal("{Staffel}x{Folge:00} {Titel}", _settings.Categories[0].Naming!.Episode);
+        Assert.Null(_settings.Categories[1].Naming);
+        Assert.Equal(LibraryNamingSettings.DefaultEpisode, _settings.LibraryNaming.Episode);
+        editor.WaitForAssertion(() => Assert.Contains("eigene Vorlagen", editor.Markup));
+
+        await _fixture.Settings.SaveSettingsAsync(_settings);
+        Assert.Equal("{Staffel}x{Folge:00} {Titel}", (await _fixture.Settings.GetSettingsAsync()).Categories[0].Naming!.Episode);
+    }
+
+    [Fact]
+    public async Task OwnTemplates_MustBeValidAndCanBeGivenUp()
+    {
+        await _fixture.ConfigureAsync(s => s.Categories =
+        [
+            new LibraryCategory { Id = "filme", Name = "Filme", Kind = MediaKind.Movie, IsDefault = true, Naming = new LibraryNamingSettings { Movie = "{Titel}" } }
+        ]);
+        var editor = await OpenAsync();
+        await OpenDialogAsync(editor, "Filme bearbeiten");
+        Assert.Equal(["Film (Ordner und Datei)"], _dialogs.FindComponent<LibraryNamingEditor>().FindComponents<MudTextField<string>>().Select(f => f.Instance.Label));
+
+        Template("Film (Ordner und Datei)").Find("input").Input("{Jahr}");
+        await ApplyAsync();
+        _dialogs.WaitForAssertion(() => Assert.Contains("„Filme“: Der Platzhalter {Titel} fehlt.", _dialogs.Find(".mud-alert").TextContent));
+
+        await SetOwnTemplatesAsync(false);
+        await ApplyAsync();
+        WaitUntilClosed();
+
+        Assert.Null(_settings.Categories[0].Naming);
     }
 
     [Fact]
@@ -229,7 +287,7 @@ public sealed class SettingsEditorTests : BunitContext, IAsyncLifetime
         Assert.Contains("Auffangkategorie", Assert.Single(Services.GetRequiredService<ISnackbar>().ShownSnackbars).Message);
 
         await OpenDialogAsync(editor, "Anime bearbeiten");
-        await _dialogs.InvokeAsync(() => _dialogs.FindComponent<MudSwitch<bool>>().Instance.ValueChanged.InvokeAsync(true));
+        await _dialogs.InvokeAsync(() => Switch("Auffangkategorie").Instance.ValueChanged.InvokeAsync(true));
         await ApplyAsync();
         WaitUntilClosed();
 

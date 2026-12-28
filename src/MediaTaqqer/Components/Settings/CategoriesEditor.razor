@@ -78,7 +78,13 @@
 
     private static string Describe(LibraryCategory category)
     {
-        var parts = new[] { CategoryStyles.GetKindName(category.Kind), category.Profile.Length > 0 ? $"Profil „{category.Profile}“" : null, category.IsDefault ? "Auffangkategorie" : null };
+        var parts = new[]
+        {
+            CategoryStyles.GetKindName(category.Kind),
+            category.Profile.Length > 0 ? $"Profil „{category.Profile}“" : null,
+            category.Naming != null ? "eigene Vorlagen" : null,
+            category.IsDefault ? "Auffangkategorie" : null
+        };
         return string.Join(" · ", parts.Where(p => p != null));
     }
 
@@ -101,7 +107,15 @@
         var settings = Settings.Clone();
         settings.Categories[Settings.Categories.IndexOf(source)].Folders.RemoveAt(source.Folders.IndexOf(folder));
         var name = Path.GetFileName(PathText.Normalize(folder.Path));
-        var draft = new LibraryCategory { Name = name.Length == 0 ? name : char.ToUpper(name[0]) + name[1..], Kind = source.Kind, Profile = source.Profile, Folders = [folder.Clone()] };
+        // Eigene Regeln ziehen mit, damit sich durch das Trennen allein nichts ändert
+        var draft = new LibraryCategory
+        {
+            Name = name.Length == 0 ? name : char.ToUpper(name[0]) + name[1..],
+            Kind = source.Kind,
+            Profile = source.Profile,
+            Naming = source.Naming,
+            Folders = [folder.Clone()]
+        };
         if (await CategoryDialog.ShowAsync(DialogService, draft, settings, Saved, canChangeKind: false) is not { } result) return;
 
         source.Folders.Remove(folder);

@@ -76,6 +76,23 @@
 
             <ProfileSettingsEditor Category="Category" />
 
+            <MudExpansionPanels Elevation="0" Outlined="true">
+                <MudExpansionPanel Text="Abweichend von den Vorgaben" @bind-Expanded="_showsOverrides">
+                    <MudStack Spacing="3">
+                        <div>
+                            <MudSwitch T="bool" Value="@(Category.Naming != null)" ValueChanged="SetOwnNaming" Color="Color.Primary" Label="Eigene Vorlagen" />
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                Für Ordner- und Dateinamen im Eingang und beim Umbenennen. Vorhandene Dateien behalten ihren Namen.
+                            </MudText>
+                        </div>
+                        @if (Category.Naming is { } naming)
+                        {
+                            <LibraryNamingEditor Naming="naming" Kind="Category.Kind" ReplaceUmlauts="Settings.ReplaceUmlauts" />
+                        }
+                    </MudStack>
+                </MudExpansionPanel>
+            </MudExpansionPanels>
+
             <div>
                 <MudSwitch T="bool" Value="@(Category.IsDefault || IsOnlyDefault)" ValueChanged="@(value => Category.IsDefault = value)" Color="Color.Primary" Disabled="IsOnlyDefault" Label="Auffangkategorie" />
                 <MudText Typo="Typo.caption" Color="Color.Secondary">
@@ -113,6 +130,7 @@
     [Parameter] public bool CanChangeKind { get; set; }
 
     private string? _problem;
+    private bool _showsOverrides;
 
     private bool IsNew => Category.Id.Length == 0;
     private string? ChosenColor => CategoryStyles.GetColor(Category.Color);
@@ -120,7 +138,15 @@
     /// <summary>Eine Auffangkategorie gibt es immer, sie wechselt nur.</summary>
     private bool IsOnlyDefault => Settings.Categories.Exists(c => c.Id == Category.Id && c.IsDefault) || !Settings.Categories.Exists(c => c.Id != Category.Id && c.Kind == Category.Kind);
 
-    protected override void OnInitialized() => Jobs.OnChanged += Refresh;
+    protected override void OnInitialized()
+    {
+        // Wer schon etwas abweichend eingestellt hat, soll es sehen
+        _showsOverrides = Category.Naming != null;
+        Jobs.OnChanged += Refresh;
+    }
+
+    /// <summary>Eigene Vorlagen beginnen als Kopie der globalen.</summary>
+    private void SetOwnNaming(bool isOwn) => Category.Naming = isOwn ? Settings.LibraryNaming with { } : null;
 
     private void Refresh(Job job) => InvokeAsync(StateHasChanged);
 
