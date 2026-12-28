@@ -19,6 +19,9 @@ public sealed class LibrarySnapshot
 {
     internal Dictionary<string, LibraryState> Libraries { get; } = [];
     internal Dictionary<string, MediaDetails?> Details { get; } = [];
+
+    /// <summary>Kategorien, nach denen zuletzt geplant wurde, soweit sie das Ziel bestimmen.</summary>
+    internal string? CategoryStamp { get; set; }
 }
 
 /// <summary>Ein Zielordner, wie er beim Einlesen aussah.</summary>
@@ -49,6 +52,7 @@ public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy po
     {
         var current = await settings.GetSettingsAsync();
         var categories = current.GetCategories();
+        snapshot.CategoryStamp = GetStamp(categories);
         return await Task.Run(async () =>
         {
             var videosPerFolder = selections.Where(s => !s.Item.IsClutter).CountBy(s => s.Item.File.DirectoryPath).ToDictionary();
@@ -56,12 +60,20 @@ public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy po
             foreach (var selection in selections)
             {
                 ct.ThrowIfCancellationRequested();
-                plan.Add(await PlanAsync(selection, mode, current, categories, snapshot,videosPerFolder.GetValueOrDefault(selection.Item.File.DirectoryPath) == 1, ct));
+                plan.Add(await PlanAsync(selection, mode, current, categories, snapshot, videosPerFolder.GetValueOrDefault(selection.Item.File.DirectoryPath) == 1, ct));
             }
 
             return MarkDuplicates(plan);
         }, ct);
     }
+
+    /// <summary>Haben sich seit dem letzten Plan Kategorien so geändert, dass Dateien woanders hinkämen?</summary>
+    public async Task<bool> IsOutdatedAsync(LibrarySnapshot snapshot) =>
+        snapshot.CategoryStamp != null && snapshot.CategoryStamp != GetStamp((await settings.GetSettingsAsync()).GetCategories());
+
+    /// <summary>Name, Symbol und Profil fehlen darin, sie ändern kein Ziel.</summary>
+    private static string GetStamp(CategorySet categories) =>
+        string.Join('\n', categories.Categories.Select(c => $"{c.Id}|{c.Kind}|{c.IsDefault}|{string.Join('|', c.Folders.Select(f => f.Path))}"));
 
     private async Task<ImportPlanItem> PlanAsync(
         ImportSelection selection, TransferMode mode, AppSettings current, CategorySet categories, LibrarySnapshot snapshot, bool isOnlyVideo, CancellationToken ct)
@@ -128,6 +140,7 @@ public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy po
             TitleFolder = folder,
             IsNewTitleFolder = titleFolder.IsNew,
             TargetLibrary = titleFolder.Library.Path,
+            CategoryId = categories.FindByPath(titleFolder.Library.Path, title.Kind)?.Id,
             IsTargetLibraryEmpty = titleFolder.Library.Index!.IsEmpty,
             FolderAlternatives = titleFolder.Alternatives,
             Companions = FindSubtitles(item.File, target, isOnlyVideo),
@@ -141,7 +154,7 @@ public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy po
 
     /// <returns><c>null</c>, wenn es gerade kein Ziel gibt. Der Grund steht dann in <paramref name="issues"/>.</returns>
     private async Task<TitleFolder?> FindTitleFolderAsync(
-        ImportSelection selection, TitleInfo title, LibraryNaming naming, CategorySet categories, LibrarySnapshot snapshot,List<ImportIssue> issues, CancellationToken ct)
+        ImportSelection selection, TitleInfo title, LibraryNaming naming, CategorySet categories, LibrarySnapshot snapshot, List<ImportIssue> issues, CancellationToken ct)
     {
         var kindName = title.Kind == MediaKind.Movie ? "Filme" : "Serien";
         var paths = categories.GetFolders(title.Kind).Select(f => f.Path).Distinct().ToList();
@@ -179,21 +192,45 @@ public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy po
             issues.Add(new ImportIssue(ImportLevel.Check, $"Den Film gibt es schon als „{Path.GetFileName(known[0].Title.Path)}“ ohne eigenen Ordner."));
         }
 
-        CheckLibraries(title, libraries, isFound, issues);
+        var wanted = GetChosenCategory(selection, title.Kind, categories);
+        CheckLibraries(title, libraries, isFound, l => wanted == null || GetCategory(l) == wanted, issues);
         if (available.Count == 0) return null;
 
         var folders = matches.SelectMany(m => m.Match.Alternatives ?? [m.Match.Path!]).ToList();
         if (selection.FolderPath is { } chosen && folders.Contains(chosen)) return CreateExisting(chosen, folders);
 
-        if (matches.Count > 0)
+        // Vorhandene Titel bleiben, wo sie sind, außer jemand hat ausdrücklich eine andere Kategorie gewählt
+        var candidates = wanted == null ? matches : matches.Where(m => GetCategory(m.Library) == wanted).ToList();
+        if (candidates.Count > 0)
         {
-            if (matches[0].Match.Issue is { } issue) issues.Add(issue);
-            else if (matches.Count > 1) issues.Add(new ImportIssue(ImportLevel.Check, $"„{title.DisplayName}“ gibt es in mehreren Bibliotheken. Vorgeschlagen ist die erste."));
-            return CreateExisting(matches[0].Match.Path!, folders.Count > 1 ? folders : []);
+            if (candidates[0].Match.Issue is { } issue) issues.Add(issue);
+            else if (candidates.Count > 1) issues.Add(new ImportIssue(ImportLevel.Check, DescribeSeveralPlaces(candidates.ConvertAll(m => GetCategory(m.Library).Name))));
+            return CreateExisting(candidates[0].Match.Path!, folders.Count > 1 ? folders : []);
         }
 
-        var target = GetFolderForNewTitle(selection, available);
-        return new TitleFolder(Path.Combine(target.Path, title.Kind == MediaKind.Movie ? naming.GetMovieFolder(title) : naming.GetShowFolder(title)), target, true, [], []);
+        if (matches.Count > 0)
+        {
+            issues.Add(new ImportIssue(
+                ImportLevel.Check, $"„{title.DisplayName}“ liegt schon in „{GetCategory(matches[0].Library).Name}“. In „{wanted!.Name}“ entsteht ein zweiter Ordner."));
+        }
+
+        var choice = CategorySelector.Select(categories, title, wanted, known.Count > 0 ? GetCategory(known[0].Library!) : null)!;
+        if (choice.Issue is { } question) issues.Add(question);
+        var target = GetFolderForNewTitle(selection, available.Where(l => GetCategory(l) == choice.Category).ToList());
+        if (target == null)
+        {
+            issues.Add(new ImportIssue(ImportLevel.Blocked, $"„{title.DisplayName}“ käme nach „{choice.Category.Name}“, dort ist gerade kein Zielordner erreichbar."));
+            return null;
+        }
+
+        var name = title.Kind == MediaKind.Movie ? naming.GetMovieFolder(title) : naming.GetShowFolder(title);
+        return new TitleFolder(Path.Combine(target.Path, name), target, true, [], folders);
+
+        LibraryCategory GetCategory(LibraryState library) => categories.FindByPath(library.Path, title.Kind)!;
+
+        string DescribeSeveralPlaces(List<string> names) => names.Distinct().ToList() is { Count: > 1 } different
+            ? $"„{title.DisplayName}“ gibt es in {string.Join(" und ", different.Select(n => $"„{n}“"))}. Vorgeschlagen ist „{names[0]}“."
+            : $"„{title.DisplayName}“ gibt es in mehreren Ordnern von „{names[0]}“. Vorgeschlagen ist der erste.";
 
         TitleFolder CreateExisting(string path, IReadOnlyList<string> alternatives)
         {
@@ -204,16 +241,28 @@ public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy po
         }
     }
 
+    /// <summary>
+    /// Von Hand gewählte Kategorie, auch mittelbar über einen ihrer Ordner. Gibt es sie nicht mehr oder ist der Titel inzwischen von
+    /// der anderen Art, gilt sie als nicht gewählt.
+    /// </summary>
+    private static LibraryCategory? GetChosenCategory(ImportSelection selection, MediaKind kind, CategorySet categories)
+    {
+        if (selection.CategoryId is { } id && categories.GetUsable(kind).Find(c => c.Id == id) is { } category) return category;
+        return selection.LibraryPath is { } path ? categories.FindByPath(path, kind) : null;
+    }
+
     /// <summary>Der von Hand gewählte Zielordner, sonst der erste erreichbare. Hier setzt die Verteilung auf mehrere Platten an (Plan 03).</summary>
-    /// <param name="available">Erreichbare Ordner der Art, mindestens einer.</param>
-    private static LibraryState GetFolderForNewTitle(ImportSelection selection, List<LibraryState> available) =>
-        available.Find(l => l.Path == selection.LibraryPath) ?? available[0];
+    /// <param name="available">Erreichbare Ordner der Kategorie.</param>
+    /// <returns><c>null</c>, wenn keiner erreichbar ist. In eine andere Kategorie weicht MediaTaqqer nie aus.</returns>
+    private static LibraryState? GetFolderForNewTitle(ImportSelection selection, List<LibraryState> available) =>
+        available.Find(l => l.Path == selection.LibraryPath) ?? available.FirstOrDefault();
 
     /// <summary>
     /// Fehlt ein Zielordner, ist unklar, ob es den Titel dort schon gibt. Was das Verzeichnis noch darüber weiß, entscheidet, ob
     /// eine Bestätigung genügt.
     /// </summary>
-    private void CheckLibraries(TitleInfo title, List<LibraryState> libraries, bool isFound, List<ImportIssue> issues)
+    /// <param name="isPossibleTarget">Ein leerer Ordner gibt nur zu denken, wenn der Titel dorthin kommen könnte.</param>
+    private void CheckLibraries(TitleInfo title, List<LibraryState> libraries, bool isFound, Func<LibraryState, bool> isPossibleTarget, List<ImportIssue> issues)
     {
         var hasAvailable = libraries.Exists(l => l.Index != null);
         foreach (var library in libraries)
@@ -233,7 +282,7 @@ public sealed class ImportPlanner(SettingsService settings, IFileAccessPolicy po
                     issues.Add(new ImportIssue(ImportLevel.Blocked, library.Problem!));
                 }
             }
-            else if (!isFound && library.Index.IsEmpty && libraries.Count > 1)
+            else if (!isFound && library.Index.IsEmpty && libraries.Count > 1 && isPossibleTarget(library))
             {
                 issues.Add(new ImportIssue(ImportLevel.Check, $"Der Zielordner {policy.ToDisplayPath(library.Path)} ist noch leer. Ist das Laufwerk eingehängt?"));
             }

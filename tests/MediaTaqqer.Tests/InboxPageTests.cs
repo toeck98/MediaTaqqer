@@ -1,6 +1,7 @@
 using Bunit;
 using MediaTaqqer.Components.Pages;
 using MediaTaqqer.Components.Settings;
+using MediaTaqqer.Components.Shared;
 using MediaTaqqer.Core.FileSystem;
 using MediaTaqqer.Core.Import;
 using MediaTaqqer.Core.Naming;
@@ -88,6 +89,110 @@ public sealed class InboxPageTests : BunitContext, IAsyncLifetime
         var page = await OpenAsync();
 
         page.WaitForAssertion(() => Assert.Contains("Dark.S01E01.mkv", page.Markup));
+    }
+
+    private LibraryCategory Category(string id, string name, bool isDefault, params string[] folders) => new()
+    {
+        Id = id, Name = name, Kind = MediaKind.Show, IsDefault = isDefault, Folders = folders.Select(f => new CategoryFolder { Path = _fixture.Temp.Combine(f) }).ToList()
+    };
+
+    /// <summary>Öffnet den Eingang mit „Serien“ und „Anime“ und wartet, bis die Dateien zu sehen sind.</summary>
+    private async Task<(IRenderedComponent<Inbox> Page, IRenderedComponent<MudDialogProvider> Dialogs)> OpenWithAnimeAsync(params string[] animeFolders)
+    {
+        // Bei einem leeren Ordner fragte der Eingang zusätzlich nach dem Laufwerk
+        foreach (var folder in animeFolders.Append("serien")) _fixture.Temp.CreateFile($"{folder}/Haus des Geldes (2017)/Season 01/S01E01.mkv", folder);
+        await _fixture.ConfigureAsync(s =>
+        {
+            s.Inboxes.Add(_fixture.Inbox);
+            s.Categories = [Category("serien", "Serien", true, "serien"), Category("anime", "Anime", false, animeFolders)];
+        });
+        await _fixture.Session.ReadAsync(_fixture.Inbox);
+        Render<MudPopoverProvider>();
+        var dialogs = Render<MudDialogProvider>();
+        var page = Render<Inbox>();
+        page.WaitForAssertion(() => Assert.Contains(".mkv", page.Markup));
+        return (page, dialogs);
+    }
+
+    private static async Task<IRenderedComponent<AssignTitleDialog>> EditAsync(IRenderedComponent<Inbox> page, IRenderedComponent<MudDialogProvider> dialogs)
+    {
+        await page.InvokeAsync(() => { _ = page.Find("button[aria-label='Zuordnung ändern']").ClickAsync(new()); });
+        dialogs.WaitForAssertion(() => Assert.False(IsApplyMissing(dialogs)), TimeSpan.FromSeconds(10));
+        return dialogs.FindComponent<AssignTitleDialog>();
+    }
+
+    private static bool IsApplyMissing(IRenderedComponent<MudDialogProvider> dialogs) =>
+        !dialogs.FindAll("button").Any(b => b.TextContent.Trim() == "Übernehmen") || dialogs.FindAll(".mud-progress-linear").Count > 0;
+
+    private static MudSelect<string> Select(IRenderedComponent<AssignTitleDialog> dialog, string label) =>
+        dialog.FindComponents<MudSelect<string>>().Single(s => s.Markup.Contains($">{label}<")).Instance;
+
+    private static Task ApplyAsync(IRenderedComponent<MudDialogProvider> dialogs) =>
+        dialogs.InvokeAsync(() => dialogs.FindAll("button").Single(b => b.TextContent.Trim() == "Übernehmen").Click());
+
+    [Fact]
+    public async Task Category_IsShownAndChangedForAllFilesOfTheTitle()
+    {
+        _fixture.Add("Dark.S01E01.mkv");
+        _fixture.Add("Dark.S01E02.mkv");
+        var (page, dialogs) = await OpenWithAnimeAsync("anime");
+        Assert.Contains("Serien · ", page.Markup);
+        Assert.Contains("Gehört der Titel zu „Serien“ oder „Anime“?", page.Markup);
+        Assert.Contains("0 Dateien einsortieren", page.Markup);
+
+        var dialog = await EditAsync(page, dialogs);
+        await dialogs.InvokeAsync(() => Select(dialog, "Kategorie").ValueChanged.InvokeAsync("anime"));
+        await ApplyAsync(dialogs);
+
+        page.WaitForAssertion(() => Assert.Contains("2 Dateien einsortieren", page.Markup), TimeSpan.FromSeconds(10));
+        Assert.Contains("Anime · ", page.Markup);
+        Assert.DoesNotContain("Serien · ", page.Markup);
+        Assert.All(_fixture.Session.Rows, r => Assert.Equal("anime", r.Plan.CategoryId));
+    }
+
+    /// <summary>Stimmt der Vorschlag, beantwortet „Übernehmen“ die Nachfrage für alle Folgen auf einmal.</summary>
+    [Fact]
+    public async Task ProposedCategory_CanBeConfirmed()
+    {
+        _fixture.Add("Dark.S01E01.mkv");
+        _fixture.Add("Dark.S01E02.mkv");
+        var (page, dialogs) = await OpenWithAnimeAsync("anime");
+
+        await EditAsync(page, dialogs);
+        await ApplyAsync(dialogs);
+
+        page.WaitForAssertion(() => Assert.Contains("2 Dateien einsortieren", page.Markup), TimeSpan.FromSeconds(10));
+        Assert.All(_fixture.Session.Rows, r => Assert.Equal("serien", r.Plan.CategoryId));
+    }
+
+    [Fact]
+    public async Task CategoryWithSeveralFolders_LetsChooseOne_AndWarnsAboutASecondPlace()
+    {
+        _fixture.Temp.CreateFile("serien/Dark (2017)/Season 01/Dark S01E01.mkv", "alt");
+        _fixture.Add("Dark.S01E02.mkv");
+        var (page, dialogs) = await OpenWithAnimeAsync("anime", "anime2");
+
+        var dialog = await EditAsync(page, dialogs);
+        Assert.True(dialogs.FindAll("button").Single(b => b.TextContent.Trim() == "Übernehmen").HasAttribute("disabled")); // noch nichts geändert
+        await dialogs.InvokeAsync(() => Select(dialog, "Kategorie").ValueChanged.InvokeAsync("anime"));
+        Assert.Contains("liegt schon in „Serien“", dialogs.Markup);
+        await dialogs.InvokeAsync(() => Select(dialog, "Zielordner für den neuen Titel").ValueChanged.InvokeAsync(_fixture.Temp.Combine("anime2")));
+        await ApplyAsync(dialogs);
+
+        page.WaitForAssertion(() => Assert.Contains("entsteht ein zweiter Ordner", page.Markup), TimeSpan.FromSeconds(10));
+        Assert.StartsWith(_fixture.Temp.Combine("anime2"), Assert.Single(_fixture.Session.Rows).Plan.TargetPath);
+    }
+
+    [Fact]
+    public async Task OneCategoryPerKind_NeedsNoChoice()
+    {
+        _fixture.Add("Dark.S01E01.mkv");
+        var (page, dialogs) = await OpenWithAnimeAsync();
+        Assert.Contains("1 Datei einsortieren", page.Markup);
+
+        var dialog = await EditAsync(page, dialogs);
+
+        Assert.DoesNotContain(">Kategorie<", dialog.Markup);
     }
 
     [Fact]

@@ -84,13 +84,14 @@ public sealed class InboxSession(
             var added = items.Select(i => i.File.FullPath).Where(p => !known.ContainsKey(p)).ToHashSet();
             foreach (var item in items)
             {
-                var isDecided = known.TryGetValue(item.File.FullPath, out var old) && old.Item.File.FileSizeBytes == item.File.FileSizeBytes
-                    && (old.Item.Candidate.IsManual || old.Choice != ExistingFileChoice.Ask || old.FolderPath != null || old.LibraryPath != null);
+                var isDecided = known.TryGetValue(item.File.FullPath, out var old) && old.Item.File.FileSizeBytes == item.File.FileSizeBytes && old.IsDecided;
                 if (!isDecided) known[item.File.FullPath] = new ImportSelection(item);
             }
 
+            var isOutdated = await planner.IsOutdatedAsync(_snapshot);
             var snapshot = new LibrarySnapshot();
             var plan = await planner.PlanAsync(known.Values.ToList(), settings.Mode, snapshot, ct);
+            if (isOutdated) UncheckChanged(plan);
             (Inbox, ReadAt, Problems) = (settings, DateTimeOffset.Now, problems);
             (_selections, _snapshot, _plan) = ([.. known.Values], snapshot, plan);
             Publish();
@@ -117,14 +118,15 @@ public sealed class InboxSession(
     public Task SetChoiceAsync(IReadOnlyCollection<string> paths, ExistingFileChoice choice, CancellationToken ct = default) =>
         ChangeAsync(paths, s => Task.FromResult(s with { Choice = choice }), ct);
 
-    /// <summary>Legt für einen Titel den Ordner oder für einen neuen Titel die Bibliothek fest.</summary>
-    public Task SetFolderAsync(IReadOnlyCollection<string> paths, string? folderPath, string? libraryPath, CancellationToken ct = default) =>
-        ChangeAsync(paths, s => Task.FromResult(s with { FolderPath = folderPath, LibraryPath = libraryPath }), ct);
+    /// <summary>Legt fest, wohin ein Titel kommt: in einen vorhandenen Ordner oder in eine Kategorie und auf Wunsch in einen ihrer Zielordner.</summary>
+    public Task SetFolderAsync(IReadOnlyCollection<string> paths, string? folderPath, string? libraryPath, string? categoryId = null, CancellationToken ct = default) =>
+        ChangeAsync(paths, s => Task.FromResult(s with { FolderPath = folderPath, LibraryPath = libraryPath, CategoryId = categoryId }), ct);
 
     /// <summary>Ordnet Dateien einem anderen Titel zu.</summary>
+    /// <param name="categoryId">Kategorie für den Titel, ohne Angabe schlägt MediaTaqqer sie vor.</param>
     /// <exception cref="Online.TmdbException">TMDb ist nicht erreichbar.</exception>
-    public Task AssignAsync(IReadOnlyCollection<string> paths, ManualChoice choice, CancellationToken ct = default) =>
-        ChangeAsync(paths, async s => new ImportSelection(await analyzer.ApplyChoiceAsync(s.Item, choice, ct)), ct);
+    public Task AssignAsync(IReadOnlyCollection<string> paths, ManualChoice choice, string? categoryId = null, CancellationToken ct = default) =>
+        ChangeAsync(paths, async s => new ImportSelection(await analyzer.ApplyChoiceAsync(s.Item, choice, ct), CategoryId: categoryId), ct);
 
     private async Task ChangeAsync(IReadOnlyCollection<string> paths, Func<ImportSelection, Task<ImportSelection>> change, CancellationToken ct)
     {
@@ -137,8 +139,7 @@ public sealed class InboxSession(
                 selections.Add(paths.Contains(selection.Item.File.FullPath) ? await change(selection) : selection);
             }
 
-            _plan = await planner.PlanAsync(selections, Inbox!.Mode, _snapshot, ct);
-            _selections = selections;
+            await PlanAgainAsync(selections, ct);
             // Der alte Haken galt einem anderen Vorschlag
             foreach (var path in paths)
             {
@@ -154,6 +155,29 @@ public sealed class InboxSession(
         }
     }
 
+    /// <summary>Plant nach Entscheidungen neu. Der Bestand wird nur dann neu gelesen, wenn sich inzwischen die Kategorien geändert haben.</summary>
+    /// <returns>Dateien, die dadurch ihren Haken verloren haben.</returns>
+    private async Task<List<ImportPlanItem>> PlanAgainAsync(List<ImportSelection> selections, CancellationToken ct)
+    {
+        var isOutdated = await planner.IsOutdatedAsync(_snapshot);
+        var snapshot = isOutdated ? new LibrarySnapshot() : _snapshot;
+        var plan = await planner.PlanAsync(selections, Inbox!.Mode, snapshot, ct);
+        var changed = isOutdated ? UncheckChanged(plan) : [];
+        (_selections, _snapshot, _plan) = (selections, snapshot, plan);
+        return changed;
+    }
+
+    /// <summary>Ein Haken gilt dem Ziel, das dabei zu sehen war. Führt der neue Plan woandershin, muss jemand noch einmal hinsehen.</summary>
+    private List<ImportPlanItem> UncheckChanged(List<ImportPlanItem> plan)
+    {
+        var selected = Rows.Where(r => r.IsSelected).ToDictionary(r => r.Path, r => r.Plan);
+        var changed = plan
+            .Where(p => selected.TryGetValue(p.Item.File.FullPath, out var old) && (p.TargetPath != old.TargetPath || p.Level > old.Level || !p.CanExecute))
+            .ToList();
+        foreach (var item in changed) _checked[item.Item.File.FullPath] = false;
+        return changed;
+    }
+
     /// <summary>Sortiert die angehakten Dateien ein. Was gelungen ist, verschwindet aus der Liste.</summary>
     /// <exception cref="IOException">Der Speicherplatz reicht nicht, es wurde nichts geändert.</exception>
     public Task<List<ImportFileResult>> ExecuteAsync(IProgress<int>? progress = null, CancellationToken ct = default) => ExecuteAsync(r => r.IsSelected, progress, ct);
@@ -162,7 +186,7 @@ public sealed class InboxSession(
     /// <param name="paths">Nur diese Dateien.</param>
     /// <exception cref="IOException">Der Speicherplatz reicht nicht, es wurde nichts geändert.</exception>
     public Task<List<ImportFileResult>> ExecuteSureAsync(IReadOnlySet<string> paths, IProgress<int>? progress = null, CancellationToken ct = default) => ExecuteAsync(
-        r => paths.Contains(r.Path) && r.IsSelected && r.Plan is { IsPreselected: true, Item.Candidate.IsManual: false, Selection.Choice: ExistingFileChoice.Ask }, progress, ct);
+        r => paths.Contains(r.Path) && r.IsSelected && r.Plan is { IsPreselected: true, Selection.IsDecided: false }, progress, ct);
 
     private async Task<List<ImportFileResult>> ExecuteAsync(Func<InboxRow, bool> filter, IProgress<int>? progress, CancellationToken ct)
     {
@@ -171,11 +195,23 @@ public sealed class InboxSession(
         {
             if (Inbox == null) return [];
 
+            // Zwischen Ansehen und Einsortieren können sich die Kategorien geändert haben
+            var requested = Rows.Where(filter).Select(r => r.Path).ToHashSet();
+            var changed = new List<ImportPlanItem>();
+            if (await planner.IsOutdatedAsync(_snapshot))
+            {
+                changed = await PlanAgainAsync(_selections.Where(s => File.Exists(s.Item.File.FullPath)).ToList(), ct);
+                Publish();
+            }
+
             var results = await executor.ExecuteAsync(Rows.Where(filter).Select(r => r.Plan).ToList(), Inbox, progress, ct);
+            foreach (var path in results.Select(r => r.Plan.Item.File.FullPath)) _checked.Remove(path);
+            results.AddRange(changed
+                .Where(p => requested.Contains(p.Item.File.FullPath))
+                .Select(p => new ImportFileResult(p, ImportOutcome.Failed, "Die Kategorien haben sich geändert. Bitte prüfe das Ziel noch einmal.")));
             foreach (var result in results)
             {
                 var path = result.Plan.Item.File.FullPath;
-                _checked.Remove(path);
                 if (result.Error == null) _errors.Remove(path);
                 else _errors[path] = result.Error;
             }

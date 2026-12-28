@@ -22,7 +22,7 @@
     return;
 }
 
-@if (_settings.Inboxes.Count == 0 || _categories.GetFolders().Count == 0 ||string.IsNullOrWhiteSpace(_settings.TmdbApiKey))
+@if (_settings.Inboxes.Count == 0 || _categories.GetFolders().Count == 0 || string.IsNullOrWhiteSpace(_settings.TmdbApiKey))
 {
     <MudAlert Severity="Severity.Info" Class="mb-4">
         Für den Eingang fehlt noch: @string.Join(", ", MissingSettings()). Das stellst du in den <MudLink Href="/settings">Einstellungen</MudLink> ein.
@@ -128,14 +128,15 @@
                     }
                     else if (context.Plan.Item.Candidate.Title is { } title)
                     {
+                        var category = context.Plan.CategoryId is { } id ? _categories.FindById(id) : null;
                         <MudText Typo="Typo.body2" Class="font-weight-bold">
-                            <MudIcon Icon="@(title.Kind == MediaKind.Movie ? Icons.Material.Filled.Movie : Icons.Material.Filled.Tv)" Size="Size.Small" Class="mr-1" />
+                            <CategoryIcon Category="category" Kind="title.Kind" Class="mr-1" />
                             @title.DisplayName @DescribeEpisodes(context.Plan)
                         </MudText>
                         @if (context.Plan.TargetPath is { } target)
                         {
                             <MudText Typo="Typo.caption" Color="Color.Secondary" Style="overflow-wrap: anywhere;">
-                                @Policy.ToDisplayPath(target)@(context.Plan.IsNewTitleFolder ? " (neuer Ordner)" : "")
+                                @(category == null ? "" : $"{category.Name} · ")@Policy.ToDisplayPath(target)@(context.Plan.IsNewTitleFolder ? " (neuer Ordner)" : "")
                             </MudText>
                         }
                     }
@@ -250,7 +251,15 @@
         Open((settings.Inboxes.Find(i => Sessions.Get(i.Path).Rows.Count > 0) ?? settings.Inboxes.FirstOrDefault())?.Path ?? string.Empty);
         _categories = settings.GetCategories();
         _settings = settings;
+        SettingsService.OnSettingsChanged += ReloadCategories;
     }
+
+    /// <summary>In einem anderen Fenster können Kategorien dazukommen oder anders heißen.</summary>
+    private void ReloadCategories() => _ = InvokeAsync(async () =>
+    {
+        _categories = (await SettingsService.GetSettingsAsync()).GetCategories();
+        StateHasChanged();
+    });
 
     private void Open(string inboxPath)
     {
@@ -263,6 +272,7 @@
     public override void Dispose()
     {
         if (_session != null) _session.OnChanged -= Refresh;
+        SettingsService.OnSettingsChanged -= ReloadCategories;
         base.Dispose();
     }
 
@@ -318,24 +328,23 @@
         {
             { d => d.Plan, plan },
             { d => d.SimilarCount, similar.Count },
-            { d => d.Libraries, _categories.GetFolders().Where(f => f.Category.Kind == kind).Select(f => f.Path).ToList() }
+            { d => d.Categories, _categories }
         };
         var dialog = await DialogService.ShowAsync<AssignTitleDialog>(null, parameters);
         if (await dialog.Result is not { Canceled: false, Data: AssignTitleDialog.Assignment assignment }) return;
 
         if (assignment.Choice is { } choice)
         {
-            await ChangeAsync(() => Session.AssignAsync([row.Path, .. assignment.IncludeSimilar ? similar : []], choice));
+            await ChangeAsync(() => Session.AssignAsync([row.Path, .. assignment.IncludeSimilar ? similar : []], choice, assignment.CategoryId));
             return;
         }
 
-        // Ein anderer Ordner gilt für den ganzen Titel, sonst landen Folgen verstreut
+        // Eine andere Kategorie oder ein anderer Ordner gilt für den ganzen Titel, sonst landen Folgen verstreut
         var sameTitle = Session.Rows
             .Where(r => r.Plan.Item.Candidate.Title is { } title && title.Kind == kind && title.TmdbId == plan.Item.Candidate.Title!.TmdbId)
             .Select(r => r.Path)
             .ToHashSet();
-        var isExisting = plan.FolderAlternatives.Contains(assignment.Folder!);
-        await ChangeAsync(() => Session.SetFolderAsync(sameTitle, isExisting ? assignment.Folder : null, isExisting ? null : assignment.Folder));
+        await ChangeAsync(() => Session.SetFolderAsync(sameTitle, assignment.FolderPath, assignment.LibraryPath, assignment.CategoryId));
     }
 
     private async Task ChangeAsync(Func<Task> change)
