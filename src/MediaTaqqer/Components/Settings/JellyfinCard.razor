@@ -39,10 +39,17 @@
                         <MudText Typo="Typo.subtitle2">Wo sieht Jellyfin diese Ordner?</MudText>
                         <MudText Typo="Typo.body2" Color="Color.Secondary">Leer heißt: unter demselben Pfad. „Verbindung prüfen“ trägt Vorschläge ein.</MudText>
                     </div>
-                    @foreach (var path in Folders.Select(f => f.Path).Distinct())
+                    @foreach (var group in FoldersByCategory)
                     {
-                        <MudTextField @key="path" T="string" Value="@(Value.GetRemotePath(path) ?? string.Empty)" ValueChanged="@(v => SetRemotePath(path, v))"
-                                      Label="@Policy.ToDisplayPath(path)" Placeholder="@path" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        <div @key="group.Key.Id" class="d-flex align-center gap-2">
+                            <CategoryIcon Category="group.Key" />
+                            <MudText Typo="Typo.subtitle2">@group.Key.Name</MudText>
+                        </div>
+                        @foreach (var path in group.Select(f => f.Path))
+                        {
+                            <MudTextField @key="path" T="string" Value="@(Value.GetRemotePath(path) ?? string.Empty)" ValueChanged="@(v => SetRemotePath(path, v))"
+                                          Label="@Policy.ToDisplayPath(path)" Placeholder="@path" Variant="Variant.Outlined" Margin="Margin.Dense" />
+                        }
                     }
                 }
                 @if (_locations.Count > 0)
@@ -62,6 +69,10 @@
     [Parameter, EditorRequired] public IReadOnlyList<LibraryCategory> Categories { get; set; } = [];
 
     private IReadOnlyList<LibraryFolder> Folders => new CategorySet(Categories).GetFolders();
+
+    /// <summary>In der eingestellten Reihenfolge. Zugeordnet wird je Ordner, ein doppelt eingetragener erscheint daher nur einmal.</summary>
+    private IEnumerable<IGrouping<LibraryCategory, LibraryFolder>> FoldersByCategory =>
+        Folders.DistinctBy(f => f.Path).GroupBy(f => f.Category).OrderBy(g => Categories.ToList().IndexOf(g.Key));
 
     private bool _isChecking;
     private List<string> _locations = [];
