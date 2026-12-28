@@ -258,6 +258,21 @@ public sealed class CategoryLanguageTests : IDisposable
         Assert.Contains("nicht in der Sprache der Kategorie laden", Reasons(plan));
     }
 
+    /// <summary>Die eigene Sprache von „Anime“ hält keine Folge auf, deren Ordner anderswo schon feststeht.</summary>
+    [Fact]
+    public async Task Inbox_StillImportsIntoAKnownFolderElsewhere_WhenTmdbIsUnreachable()
+    {
+        Add("serien/Dark (2017)/Season 01/Dark S01E01.mkv", "anime/Das Büro (2005)/Season 01/S01E01.mkv");
+        _fixture.Add("Dark.S01E02.mkv");
+        var items = await _fixture.AnalyzeAsync();
+        _fixture.Server.IsUnreachable = true;
+
+        var plan = Assert.Single(await _fixture.PlanAsync(items.Select(i => new ImportSelection(i, ExistingFileChoice.Ask))));
+
+        Assert.True(plan is { IsPreselected: true, CategoryId: "serien" }, Reasons(plan));
+        Assert.StartsWith("serien/Dark (2017)/Season 01/", Relative(plan));
+    }
+
     [Fact]
     public async Task Inbox_UnchecksWhatGetsAnotherLanguage()
     {

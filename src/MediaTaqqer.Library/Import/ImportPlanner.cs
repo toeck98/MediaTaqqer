@@ -109,9 +109,22 @@ public sealed class ImportPlanner(
         var episodes = item.Candidate.Episodes;
         try
         {
-            var searched = await AddLocalTitlesAsync(title, categories, snapshot, ct);
+            var searched = title;
+            TmdbException? searchFailure = null;
+            try
+            {
+                searched = await AddLocalTitlesAsync(title, categories, snapshot, ct);
+            }
+            catch (TmdbException ex)
+            {
+                searchFailure = ex;
+            }
+
             titleFolder = await FindTitleFolderAsync(selection, searched, categories, snapshot, issues, ct);
             if (titleFolder == null) return new ImportPlanItem { Selection = selection, Issues = issues };
+
+            // Ein neuer Ordner könnte einen doppeln, der nur unter dem unbekannten Titel zu finden wäre. Ein vorhandener ist sicher
+            if (searchFailure != null && titleFolder.Path == null) throw searchFailure;
 
             // Es gelten Vorlagen und Sprache der Kategorie, in deren Ordner der Titel liegt oder kommt
             category = categories.FindByPath(titleFolder.Library.Path, title.Kind);
