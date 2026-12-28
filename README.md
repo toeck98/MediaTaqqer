@@ -1,4 +1,9 @@
-# 🎬 MediaTaqqer
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="src/MediaTaqqer/wwwroot/brand/logo-wordmark-light.svg">
+    <img alt="MediaTaqqer" src="src/MediaTaqqer/wwwroot/brand/logo-wordmark-dark.svg" width="320">
+  </picture>
+</h1>
 
 MediaTaqqer ist eine moderne Blazor Server App (.NET 11) zur Vorbereitung, Organisation und Qualitätsprüfung von Film- und Seriendateien für **Jellyfin**.
 

@@ -35,6 +35,7 @@ expect() {
 expect / "MediaTaqqer"
 expect /settings "MediaTaqqer"
 expect /health "Healthy"
+expect /favicon.svg "<svg"
 # Ohne diese Datei lädt die Seite zwar, reagiert aber auf keinen Klick
 expect /_framework/blazor.web.js "Blazor"
 expect /_content/MudBlazor/MudBlazor.min.js "mud"

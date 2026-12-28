@@ -9,6 +9,12 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 
 ## [Unreleased]
 
+### Hinzugefügt
+- **Eigenes Logo**: Prüf-Etikett als Zeichen in Browser-Tab, Kopfzeile, Anmeldung und README. Es ersetzt das Blazor-Standardsymbol.
+
+### Entfernt
+- Der Hinweis „Jellyfin Prep“ in der Kopfzeile.
+
 ## [2.5.0] - 2026-12-24
 
 ### Hinzugefügt

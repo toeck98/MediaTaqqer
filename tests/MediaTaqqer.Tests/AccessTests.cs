@@ -114,6 +114,20 @@ public sealed partial class AccessTests : IDisposable
         Assert.Equal("Healthy", await client.GetStringAsync("/health"));
     }
 
+    [Theory]
+    [InlineData("/favicon.svg")]
+    [InlineData("/brand/logo-mark-light.svg")]
+    public async Task WithPassword_TheLogoLoadsWithoutLogin(string path)
+    {
+        await Password.SetAsync(Secret);
+        using var client = CreateClient();
+
+        var response = await client.GetAsync(path);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("image/svg+xml", response.Content.Headers.ContentType?.MediaType);
+    }
+
     [Fact]
     public async Task Login_OpensTheRequestedPageUntilThePasswordChanges()
     {

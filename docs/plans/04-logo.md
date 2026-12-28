@@ -1,7 +1,14 @@
 # Plan 04 – Ein Logo für MediaTaqqer
 
-> **Status:** Entwurf, noch nichts umgesetzt. Die offenen Punkte stehen in [Abschnitt 7](#7-offene-entscheidungen).
-> Empfehlung: **Konzept A „Prüf-Etikett“**, Bildzeichen plus Wortmarke, Indigo und Weiß aus dem heutigen Theme.
+> **Status:** Konzept A ist als SVG umgesetzt und eingebunden ([Entscheidungen](#7-entscheidungen)).
+>
+> **Noch offen** (auf dem Entwicklungsrechner gab es kein nutzbares Werkzeug zum Rendern): `favicon.ico`,
+> `apple-touch-icon.png`, `brand/icon-192.png`, `brand/icon-512.png`, `brand/icon-maskable-512.png`,
+> `brand/social-preview.png`, darauf aufbauend `site.webmanifest` samt Einbindung, und `scripts/render-logo.sh`.
+> `favicon.png` (Blazor-Symbol) ist nicht mehr eingebunden, liegt aber noch in `wwwroot` und ist zu löschen.
+>
+> **Abweichungen:** Die Buchstaben der Wortmarke sind von Hand als Pfade gezeichnet, nicht aus Roboto gewandelt.
+> Der Haken der 16-px-Fassung liegt bei `(10,16) (14,20) (20,13)`, weil er sonst die Schräge des Etiketts anschneidet.
 
 ## 1. Zielbild
 
@@ -195,7 +202,7 @@ und vorlesbar. Weil die Kopfzeile immer dunkel ist, braucht es keine Umschaltung
 <img src="@Assets["brand/logo-mark-light.svg"]" alt="" width="28" height="28" class="mr-2 ml-1" />
 ```
 
-Der Chip „Jellyfin Prep“ bleibt unverändert.
+Der Chip „Jellyfin Prep“ entfällt (E5). In der Kopfzeile steht „qq“ in `#26c6da` (E4).
 
 ### 5.3 `Components/Pages/Login.razor` und `Login.razor.css`
 
