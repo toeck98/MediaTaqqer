@@ -92,6 +92,7 @@ public class TMDbService(SettingsService settingsService, IHttpClientFactory htt
             Title = ChooseTitle(show.Name, show.OriginalName, show.OriginalLanguage, lang, show.Translations?.Translations),
             OriginalTitle = show.OriginalName ?? string.Empty,
             OriginalLanguage = show.OriginalLanguage,
+            Genres = GetGenres(show.Genres),
             AlternativeTitles = CollectTitles(show.AlternativeTitles?.Results, show.Translations?.Translations, show.Name),
             FirstAirDate = show.FirstAirDate,
             ImdbId = show.ExternalIds?.ImdbId,
@@ -125,6 +126,7 @@ public class TMDbService(SettingsService settingsService, IHttpClientFactory htt
             Title = ChooseTitle(movie.Title, movie.OriginalTitle, movie.OriginalLanguage, lang, movie.Translations?.Translations),
             OriginalTitle = movie.OriginalTitle ?? string.Empty,
             OriginalLanguage = movie.OriginalLanguage,
+            Genres = GetGenres(movie.Genres),
             AlternativeTitles = CollectTitles(movie.AlternativeTitles?.Titles, movie.Translations?.Translations, movie.Title),
             ReleaseDate = movie.ReleaseDate,
             Runtime = movie.Runtime is > 0 and var minutes ? TimeSpan.FromMinutes(minutes) : null,
@@ -235,6 +237,9 @@ public class TMDbService(SettingsService settingsService, IHttpClientFactory htt
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
     }
+
+    /// <summary>Eine leere Liste heißt bei TMDb: noch nicht eingeordnet, nicht „kein Genre“.</summary>
+    private static List<int>? GetGenres(List<TmdbGenre>? genres) => genres is { Count: > 0 } ? genres.Select(g => g.Id).ToList() : null;
 
     private static bool IsLanguage(string language, string isoCode) => language.Split('-')[0].Equals(isoCode, StringComparison.OrdinalIgnoreCase);
 }

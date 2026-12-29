@@ -7,9 +7,9 @@ namespace MediaTaqqer.Library.Tests;
 /// <summary>Kleiner TMDb-Bestand für Tests des Eingangs. Sucht wie TMDb in deutschen, Original- und weiteren Titeln.</summary>
 public sealed partial class TmdbCatalog
 {
-    private sealed record Show(int Id, string Title, string Original, string Language, int Year, double Popularity, string[] Others, Dictionary<int, string[]> Seasons, int Runtime);
+    private sealed record Show(int Id, string Title, string Original, string Language, int Year, double Popularity, string[] Others, Dictionary<int, string[]> Seasons, int Runtime, int[] Genres);
 
-    private sealed record Movie(int Id, string Title, string Original, string Language, int Year, double Popularity, int Runtime);
+    private sealed record Movie(int Id, string Title, string Original, string Language, int Year, double Popularity, int Runtime, int[] Genres);
 
     private readonly List<Show> _shows = [];
     private readonly List<Movie> _movies = [];
@@ -18,15 +18,16 @@ public sealed partial class TmdbCatalog
     /// <summary>Staffel n startet im Jahr <paramref name="year"/> + n, je Tag erscheint eine Folge.</summary>
     /// <param name="seasons">Folgentitel je Staffel. Fehlt ein Titel, steht dort „Folge n“.</param>
     public TmdbCatalog AddShow(
-        int id, string title, int year, Dictionary<int, string[]> seasons, string? original = null, string language = "en", double popularity = 10, string[]? others = null, int runtime = 0)
+        int id, string title, int year, Dictionary<int, string[]> seasons, string? original = null, string language = "en", double popularity = 10, string[]? others = null, int runtime = 0,
+        int[]? genres = null)
     {
-        _shows.Add(new Show(id, title, original ?? title, language, year, popularity, others ?? [], seasons, runtime));
+        _shows.Add(new Show(id, title, original ?? title, language, year, popularity, others ?? [], seasons, runtime, genres ?? []));
         return this;
     }
 
-    public TmdbCatalog AddMovie(int id, string title, int year, string? original = null, string language = "en", double popularity = 10, int runtime = 0)
+    public TmdbCatalog AddMovie(int id, string title, int year, string? original = null, string language = "en", double popularity = 10, int runtime = 0, int[]? genres = null)
     {
-        _movies.Add(new Movie(id, title, original ?? title, language, year, popularity, runtime));
+        _movies.Add(new Movie(id, title, original ?? title, language, year, popularity, runtime, genres ?? []));
         return this;
     }
 
@@ -152,6 +153,7 @@ public sealed partial class TmdbCatalog
     {
         id = s.Id, name = LocalTitle(true, s.Id, language, s.Title), original_name = s.Original, original_language = s.Language, first_air_date = $"{s.Year}-01-01",
         seasons = s.Seasons.Select(x => new { season_number = x.Key, name = $"Staffel {x.Key}", episode_count = x.Value.Length }),
+        genres = s.Genres.Select(g => new { id = g }),
         external_ids = new { tvdb_id = s.Id + 1000 },
         alternative_titles = new { results = s.Others.Select(t => new { title = t }) },
         translations = Translations(true, s.Id, s.Title, "name")
@@ -160,6 +162,7 @@ public sealed partial class TmdbCatalog
     private string Describe(Movie? m, string language) => m == null ? string.Empty : JsonSerializer.Serialize(new
     {
         id = m.Id, title = LocalTitle(false, m.Id, language, m.Title), original_title = m.Original, original_language = m.Language, release_date = $"{m.Year}-01-01", runtime = m.Runtime,
+        genres = m.Genres.Select(g => new { id = g }),
         translations = Translations(false, m.Id, m.Title, "title")
     });
 }

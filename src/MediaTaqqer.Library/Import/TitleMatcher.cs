@@ -55,6 +55,7 @@ public sealed class TitleMatcher(TMDbService tmdb, ImportDecisions decisions)
             OriginalTitle = details.OriginalTitle,
             OtherTitles = details.AlternativeTitles,
             OriginalLanguage = details.OriginalLanguage,
+            Genres = details.Genres,
             Year = details.Year,
             ImdbId = details.ImdbId,
             TvdbId = (details as TmdbShowDetails)?.TvdbId,

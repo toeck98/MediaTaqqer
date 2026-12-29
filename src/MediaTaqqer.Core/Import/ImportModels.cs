@@ -42,6 +42,9 @@ public sealed record TitleInfo
     public string OriginalTitle { get; init; } = string.Empty;
     public IReadOnlyList<string> OtherTitles { get; init; } = [];
     public string? OriginalLanguage { get; init; }
+
+    /// <summary>Genre-IDs von TMDb, <c>null</c>, wenn TMDb keine nennt.</summary>
+    public IReadOnlyList<int>? Genres { get; init; }
     public int? Year { get; init; }
     public string? ImdbId { get; init; }
     public int? TvdbId { get; init; }

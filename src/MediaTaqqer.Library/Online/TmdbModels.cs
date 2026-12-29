@@ -52,6 +52,9 @@ public abstract record TmdbTitleDetails
 
     /// <summary>Zweistelliger Code, z. B. „ja“.</summary>
     public string? OriginalLanguage { get; init; }
+
+    /// <summary>Genre-IDs, <c>null</c>, wenn TMDb keine nennt.</summary>
+    public IReadOnlyList<int>? Genres { get; init; }
     public IReadOnlyList<string> AlternativeTitles { get; init; } = [];
     public string? ImdbId { get; init; }
     public string Overview { get; init; } = string.Empty;
