@@ -1,7 +1,7 @@
 # Plan 03 – Intelligente Speicherverteilung über mehrere Festplatten
 
-> **Status:** Entwurf vom 28.12.2026 auf dem Stand v2.5.0. **V1 ist umgesetzt** (28.12.2026, noch nicht veröffentlicht), V2 und V3
-> stehen aus. Entscheidungen in [Abschnitt 10](#10-entscheidungen) sind teilweise offen.
+> **Status:** Entwurf vom 28.12.2026 auf dem Stand v2.5.0. **V1 ist umgesetzt** (28.12.2026), **V2 ist umgesetzt** (29.12.2026), beides
+> noch nicht veröffentlicht. V3 steht aus. Entscheidungen in [Abschnitt 10](#10-entscheidungen) sind teilweise offen.
 > Baut auf [Plan 01](01-version-2.md) auf und berührt Plan 02 (`02-benutzerdefinierte-kategorien.md`). Der lag beim Schreiben noch
 > nicht vor, die Annahmen dazu stehen in [Abschnitt 5](#5-zusammenspiel-mit-benutzerdefinierten-kategorien).
 
@@ -72,7 +72,7 @@ Neues, die Planung über den Stapel und der Umgang mit verteilten Serien.
 B2, B3 und B5 bis B7 sind Fehler, die es heute schon gibt. Mit mehreren Platten treten sie regelmäßig auf und gehören deshalb **vor**
 die Verteilung (Meilenstein V1).
 
-> **Stand nach V1:** B2 bis B9 sind behoben. Die Abschnitte 2.1 bis 2.3 beschreiben weiterhin den Stand davor. B1 folgt mit V2.
+> **Stand nach V1:** B2 bis B9 sind behoben. Die Abschnitte 2.1 bis 2.3 beschreiben weiterhin den Stand davor. B1 ist seit V2 behoben.
 
 ## 3. Entscheidungslogik
 
@@ -428,17 +428,34 @@ Verlauf stellt den Ausgangszustand wieder her.
 - Der Ordner-Packer (`FolderPackerService`) verschiebt weiter mit `FileOperations.MoveFile`, über Laufwerke also ohne Zwischennamen. Er
   gehört auf `FileTransfer` umgestellt.
 
-### V2 – Verteilen
+### V2 – Verteilen ✅
 
-| Paket | Inhalt | Größe |
-|---|---|---|
-| 2.1 | `PlacementPlanner` und `SpaceBudget` in Core mit Tabellentests | M |
-| 2.2 | `ImportPlanner` plant je Titel und Stapel, verteilte Serien nach 3.2 | L |
-| 2.3 | `ImportExecutor`: Prüfung vor jeder Datei, Ergebnis je Datei statt Abbruch, Schutz vor doppelten Titelordnern | M |
-| 2.4 | `PlacementSettings` mit Prüfung, einfache Auswahl in den Einstellungen, Begründung im Eingang | M |
+| Paket | Inhalt | Größe | Stand |
+|---|---|---|---|
+| 2.1 | `PlacementPlanner` und `SpaceBudget` in Core mit Tabellentests | M | umgesetzt |
+| 2.2 | `ImportPlanner` plant je Titel und Stapel, verteilte Serien nach 3.2 | L | umgesetzt |
+| 2.3 | `ImportExecutor`: Prüfung vor jeder Datei, Ergebnis je Datei statt Abbruch, Schutz vor doppelten Titelordnern | M | umgesetzt |
+| 2.4 | `PlacementSettings` mit Prüfung, einfache Auswahl in den Einstellungen, Begründung im Eingang | M | umgesetzt |
 
 **Abnahme:** Das Beispiel aus 3.3 ergibt für jede Strategie die Tabelle. Neue Folgen landen auch dann bei ihrer Serie, wenn eine andere
 Platte mehr Platz hat. Kein Stapel wird vorausgewählt, der nicht passt. Mit nur einem Zielordner je Art ändert sich nichts.
+
+**Abweichungen vom Entwurf:**
+
+- Die Reserve gilt nur für Kategorien mit mindestens zwei Ordnern, ebenso Begründung und Rückfrage. Mit einem Ordner bleibt es bei der
+  Untergrenze von 200 MB, sonst hätte sich dort doch etwas geändert.
+- Die Strategie steht direkt an der Kategorie (`LibraryCategory.Strategy`), weil Plan 02 schon umgesetzt war. `StorageCategory` und
+  `StorageCategories.For` entfallen. `Placement` enthält nur `ReserveGigabytes` und `ReservePercent`.
+- Das Ergebnis des Planers heißt `PlacementDecision`, `Placement` ist der Namensraum. `PlacementRequest` kennt je Datei Größe und
+  Laufwerk sowie die Wahl von Hand.
+- Wählt jemand den Ordner selbst, darf der Titel die Reserve nutzen, die Untergrenze gilt weiter.
+
+**Offen nach V2:**
+
+- Ist die Platte einer vorhandenen Serie voll, nennt der Eingang den Fehlbetrag und den Papierkorb. Das Ausweichen von Hand (3.5) und der
+  Umzug der ganzen Serie (S2/S9) fehlen noch.
+- Die Abrechnung folgt nicht den Haken (3.5, Paket 3.1). Wer trotz Warnung alles auswählt, bekommt den Fehler je Datei beim Einsortieren.
+- Auf echten Platten und Netzfreigaben ist die Verteilung nicht erprobt, die Tests nutzen nachgestellte Laufwerke (`FakeDisks`).
 
 ### V3 – Bedienung
 

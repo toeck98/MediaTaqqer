@@ -15,6 +15,8 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 - **Bibliothek nach Kategorie**: Navigation und Bibliothek zeigen auf Wunsch nur eine Kategorie, die Titelseite nennt sie samt vorgegebenem Profil.
 - **Benennung je Kategorie**: Eine Kategorie kann eigene Vorlagen für Ordner- und Dateinamen haben, mit Vorschau. Sie gelten im Eingang und beim Umbenennen.
 - **Titelsprache je Kategorie**: Titel und Folgentitel kommen auf Wunsch in einer anderen Sprache als der global eingestellten. Die Bibliothek lädt sie beim nächsten Einlesen neu, Dateien behalten ihre Namen, bis du sie umbenennst. Ohne eigene Sprache fragt MediaTaqqer TMDb nicht öfter als bisher.
+- **Verteilen auf mehrere Platten**: Hat eine Kategorie mehrere Zielordner, verteilt MediaTaqqer neue Titel nach freiem Speicher, nach freiem Anteil, der Reihe nach oder fragt nach. Gerechnet wird mit dem ganzen Stapel, der Eingang nennt je Datei den Grund. Vorhandene Serien bleiben zusammen, bei verteilten entscheidet die Staffel.
+- **Reserve je Laufwerk**: Neue Titel lassen ab Werk 20 GB frei, wahlweise auch einen Anteil. Neue Folgen vorhandener Serien dürfen die Reserve nutzen, mit Hinweis.
 - **Eingang sortiert selbst**: Kategorien können Regeln haben, nach Originalsprache und Genre von TMDb. Passt genau eine, kommt ein neuer Titel ohne Rückfrage dorthin, die Liste nennt den Grund. Passen mehrere oder fehlt TMDb eine Angabe, steht die Datei auf „Prüfen“. Vorhandene Titel bleiben, wo sie sind.
 - **Feste Kategorie je Eingangsordner**: Sie geht den Regeln vor. Passt sie nicht, etwa bei einem Film im Serien-Eingang oder einem Titel, der schon woanders liegt, fragt MediaTaqqer nach.
 - **Vorlagen für neue Kategorien**: „Anime“, „Anime Filme“ und „Dokus“ füllen Symbol, Regel und Spurenprofil aus.
@@ -22,6 +24,8 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 - **Zielordner in der Systemprüfung**: Sie meldet je Kategorie Ordner, die fehlen, schreibgeschützt sind oder außerhalb der Freigaben liegen.
 
 ### Geändert
+- **Ziel für neue Titel**: Wer mehrere Zielordner je Art hat, bekam Neues bisher immer in den ersten. Jetzt kommt es dorthin, wo am meisten frei ist. Mit „Der Reihe nach“ bleibt es fast wie bisher, abgesehen von der Reserve. Mit nur einem Ordner ändert sich nichts.
+- **Volle Platte beim Einsortieren**: Statt den ganzen Stapel abzubrechen, scheitert nur die Datei, die nicht passt. Geprüft wird vor jeder Datei. Ist ein neuer Titel inzwischen auf einer anderen Platte angelegt worden, entsteht kein zweiter Ordner.
 - **Fehlende Laufwerke im Eingang**: Ist ein Zielordner nicht erreichbar oder plötzlich leer, legt MediaTaqqer dort nichts mehr an, auch wenn das Laufwerk erst nach dem Einlesen verschwindet. Gesperrt sind nur noch Titel, die dort liegen könnten. Alles andere geht weiter.
 - **Leerer weiterer Zielordner**: Liegt in einem von mehreren Zielordnern noch gar nichts, fragt der Eingang bei neuen Titeln nach, ob das Laufwerk eingehängt ist. Mit dem ersten Titel dort erledigt sich das.
 - **Papierkorb je Laufwerk**: Umfasst eine Freigabe mehrere Platten, bekommt jede ihren eigenen Papierkorb. Wegwerfen und Ersetzen kopieren nichts mehr auf eine andere Platte. Vorhandene Papierkörbe gelten weiter.
@@ -29,7 +33,7 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 - **Zielordner gehören zu Kategorien**: Vorhandene Ordner und Profile übernimmt MediaTaqqer von selbst als „Serien“ und „Filme“. Die alten Angaben bleiben in der Datei stehen, damit die Rückkehr zu v2.5.0 möglich ist.
 - **Zielordner dürfen sich nicht überschneiden**: Doppelte und ineinander liegende Zielordner lassen sich nicht mehr neu eintragen. Schon gespeicherte bleiben mit einem Warnhinweis möglich.
 - **Einstellungen**: Zielordner und Profile stehen jetzt bei den Kategorien. Die Pfade für Jellyfin sind danach gruppiert. Haben sich Ordner geändert, bietet MediaTaqqer nach dem Speichern das Einlesen an.
-- **Offene Eingangsliste**: Ändern sich die Kategorien, plant der Eingang vor dem Einsortieren neu. Dateien, deren Ziel sich dadurch ändert, verlieren ihren Haken und bleiben liegen.
+- **Offene Eingangsliste**: Ändern sich die Kategorien, plant der Eingang vor dem Einsortieren neu. Dateien, deren Ziel sich dadurch ändert, verlieren ihren Haken und bleiben liegen. Dasselbe gilt, wenn neu dazugekommene Dateien die Verteilung verschieben.
 
 ### Behoben
 - Eine geänderte Titelsprache gilt ab dem nächsten Einlesen, nicht erst nach bis zu sieben Tagen.
