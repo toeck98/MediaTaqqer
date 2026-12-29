@@ -1,6 +1,8 @@
 using System.Text;
 using MediaTaqqer.Core.FileSystem;
+using MediaTaqqer.Core.Import;
 using MediaTaqqer.Core.Media;
+using MediaTaqqer.Library.Catalog;
 using MediaTaqqer.Library.Compliance;
 using MediaTaqqer.Library.Data;
 using MediaTaqqer.Library.History;
@@ -188,6 +190,35 @@ public sealed class RealToolTests : IDisposable
         Assert.Equal(1, after.PassedFiles);
     }
 
+    /// <summary>In „Anime“ bleibt der Originalton Standard, dazu kommen vollständige deutsche Untertitel. „Serien“ verlangte das Gegenteil.</summary>
+    [RealToolFact]
+    public async Task AutoFix_FollowsTheProfileOfTheCategory()
+    {
+        var path = await CreateMkvAsync();
+        await _settings.SaveSettingsAsync(new AppSettings
+        {
+            Categories =
+            [
+                new LibraryCategory { Id = "serien", Name = "Serien", Kind = MediaKind.Show, IsDefault = true, Folders = [new CategoryFolder { Path = _temp.Combine("serien") }] },
+                new LibraryCategory { Id = "anime", Name = "Anime", Kind = MediaKind.Show, Profile = CompliancePreset.Anime, Folders = [new CategoryFolder { Path = _temp.Combine("medien") }] }
+            ]
+        });
+        using var database = new AppDatabase(_temp.Combine("daten", AppDatabase.FileName));
+        var compliance = new MkvComplianceService(_mkv, new FileService(TestAccess.Everything), presetDirectory: _temp.Combine("presets"));
+        var profiles = await new LibraryTracks(new LibraryCatalog(database), null!, compliance, _mkv, _settings, null!).GetProfilesAsync();
+        var rules = profiles.Get(new CatalogTitle { Kind = MediaKind.Show, Path = path, Title = "Dark" }).Rules;
+        async Task<FileComplianceResult> CheckAsync() => compliance.CheckFile(await _mkv.GetFileInfoAsync(path), rules, originalLanguage: "en");
+
+        var before = await CheckAsync();
+        Assert.False(before.Passed);
+        Assert.Equal(string.Empty, (await compliance.AutoFixAsync([before])).FormatErrorSummary());
+
+        Assert.True((await CheckAsync()).Passed);
+        var file = await _mkv.GetFileInfoAsync(path);
+        Assert.Equal([("eng", true), ("ger", false)], file.GetAudioTracks().Select(t => (t.Language, t.IsDefault)));
+        Assert.Equal([(false, true), (true, false)], file.GetSubtitleTracks().Select(t => (t.IsForced, t.IsDefault)));
+    }
+
     [RealToolFact]
     public async Task ApplyDates_Mkv_WritesHeaderAndFileTime()
     {
@@ -238,7 +269,7 @@ public sealed class RealToolTests : IDisposable
         await _mkv.ApplyBatchEditsAsync(path, [new TrackEdit { TrackId = audio.Id, TrackUid = audio.Uid, Property = "language", Value = "de-AT" }]);
 
         using var database = new AppDatabase(_temp.Combine("daten", AppDatabase.FileName));
-        var history = new OperationHistory(database, TestAccess.Operations, TestAccess.RecycleBinIn(_temp.Path), _mkv);
+        var history = new OperationHistory(database, TestAccess.Operations, TestAccess.RecycleBinIn(_temp.Path), TestAccess.TransferOn(new FakeDisks()), new FakeDisks(), _mkv);
         history.Initialize();
         using (var recording = history.Begin("Spuren"))
         {

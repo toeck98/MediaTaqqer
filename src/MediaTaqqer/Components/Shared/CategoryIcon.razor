@@ -1,0 +1,12 @@
+@* Symbol einer Kategorie in ihrer Farbe. Es schmückt nur, der Name gehört als Text daneben. *@
+<MudIcon Icon="@CategoryStyles.GetIcon(Category?.Icon, Category?.Kind ?? Kind)" Size="Size" Class="@Class" Style="@Style" />
+
+@code {
+    /// <summary>Ohne Kategorie erscheint das Symbol der Art.</summary>
+    [Parameter, EditorRequired] public LibraryCategory? Category { get; set; }
+    [Parameter] public MediaKind Kind { get; set; }
+    [Parameter] public Size Size { get; set; } = Size.Small;
+    [Parameter] public string? Class { get; set; }
+
+    private string? Style => CategoryStyles.GetColor(Category?.Color) is { } color ? $"color: {color};" : null;
+}

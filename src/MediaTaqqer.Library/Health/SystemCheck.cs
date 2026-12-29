@@ -52,7 +52,7 @@ public sealed class SystemCheck(
         await _lock.WaitAsync(ct);
         try
         {
-            var groups = await Task.WhenAll(CheckToolsAsync(ct), CheckRootsAsync(ct), CheckDataDirectoryAsync(ct), CheckTmdbAsync(ct), CheckJellyfinAsync(ct));
+            var groups = await Task.WhenAll(CheckToolsAsync(ct), CheckRootsAsync(ct), CheckCategoriesAsync(ct), CheckDataDirectoryAsync(ct), CheckTmdbAsync(ct), CheckJellyfinAsync(ct));
             Latest = items = groups.SelectMany(g => g).ToList();
         }
         finally
@@ -103,6 +103,73 @@ public sealed class SystemCheck(
         }
 
         return [.. await Task.WhenAll(policy.Roots.Select(root => CheckFolderAsync($"Freigabe „{root.Name}“", () => CheckRoot(root), ct)))];
+    }
+
+    /// <summary>Ein Punkt je Kategorie mit Zielordnern. Den freien Platz nennen schon die Freigaben.</summary>
+    private async Task<List<SystemCheckItem>> CheckCategoriesAsync(CancellationToken ct)
+    {
+        var settings = await settingsService.GetSettingsAsync();
+        var categories = settings.GetCategories();
+        var reserve = settings.Placement.ToReserve();
+        var results = new List<SystemCheckItem>();
+
+        foreach (var category in categories.GetUsable())
+        {
+            var paths = categories.GetFolders().Where(f => f.Category == category).Select(f => f.Path).Distinct().ToList();
+            var folders = await Task.WhenAll(paths.Select(path => CheckFolderAsync(policy.ToDisplayPath(path), () => CheckTargetFolder(path), ct)));
+            var problems = folders.Where(f => f.State >= CheckState.Warning).ToList();
+            var state = folders.Max(f => f.State);
+            var notes = problems.Select(p => $"{p.Name}: {p.Message}").ToList();
+
+            if (paths.Count > 1)
+            {
+                var volumes = await Task.Run(() => diskSpace.GetVolumes(paths), ct).WaitAsync(FolderTimeout, ct);
+                var paired = paths.Zip(volumes).ToList();
+                var withSpace = paired.Where(p => p.Second.FreeBytes != null).ToList();
+                if (withSpace.Count > 0)
+                {
+                    var belowReserve = withSpace.Where(p => p.Second.FreeBytes!.Value < reserve.GetBytes(p.Second.TotalBytes)).ToList();
+                    if (belowReserve.Count == withSpace.Count)
+                    {
+                        state = state < CheckState.Warning ? CheckState.Warning : state;
+                        notes.Add($"Für neue {category.Name} ist auf keiner Platte die Reserve frei.");
+                    }
+                    else if (belowReserve.Count > 0)
+                    {
+                        state = state < CheckState.Info ? CheckState.Info : state;
+                        notes.Add($"{belowReserve.Count} {(belowReserve.Count == 1 ? "Platte liegt" : "Platten liegen")} unter der Reserve.");
+                    }
+                }
+
+                var duplicates = paired.Where(p => p.Second.Id != null).GroupBy(p => p.Second.Id).Any(g => g.Count() > 1);
+                if (duplicates)
+                {
+                    state = state < CheckState.Info ? CheckState.Info : state;
+                    notes.Add("Zwei Zielordner liegen auf derselben Platte.");
+                }
+            }
+
+            results.Add(new SystemCheckItem(
+                $"Kategorie „{category.Name}“",
+                state,
+                notes.Count > 0 ? string.Join(" ", notes)
+                : folders.Length == 1 ? "Der Zielordner ist bereit" : $"Alle {folders.Length} Zielordner sind bereit"));
+        }
+
+        return results;
+    }
+
+    private (CheckState, string) CheckTargetFolder(string path)
+    {
+        // Gefragt ist, ob darin etwas entstehen darf: Der Ordner einer Freigabe selbst wäre immer abgelehnt
+        var denial = policy.GetDenialReason(Path.Combine(path, "Titel"), FileAccessKind.Write);
+        if (policy.GetDenialReason(path, FileAccessKind.Read) != null) return (CheckState.Warning, $"{denial}.");
+        if (!Directory.Exists(path)) return (CheckState.Error, "Der Ordner fehlt. Ist das Laufwerk verbunden?");
+        if (denial != null) return (CheckState.Warning, $"{denial}. Neues lässt sich dort nicht einsortieren.");
+
+        return GetWriteProblem(path) is { } problem
+            ? (CheckState.Warning, $"Keine Schreibrechte, Neues lässt sich dort nicht einsortieren: {problem}.")
+            : (CheckState.Ok, string.Empty);
     }
 
     private async Task<List<SystemCheckItem>> CheckDataDirectoryAsync(CancellationToken ct) =>

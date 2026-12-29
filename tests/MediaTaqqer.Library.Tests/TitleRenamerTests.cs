@@ -1,3 +1,5 @@
+using MediaTaqqer.Core.Import;
+using MediaTaqqer.Core.Naming;
 using MediaTaqqer.Library.Catalog;
 
 namespace MediaTaqqer.Library.Tests;
@@ -48,6 +50,49 @@ public sealed class TitleRenamerTests : IDisposable
         Assert.Equal(before, _fixture.FilesIn("serien"));
     }
 
+    /// <summary>Auch wenn beide danach gleich heißen, bleibt jeder Titel unter dem Ordner seiner Kategorie.</summary>
+    [Fact]
+    public async Task Rename_KeepsEachTitleInItsCategory()
+    {
+        await _fixture.ConfigureAsync(s => s.Categories =
+        [
+            new LibraryCategory { Id = "serien", Name = "Serien", Kind = MediaKind.Show, IsDefault = true, Folders = [new CategoryFolder { Path = _fixture.Temp.Combine("serien") }] },
+            new LibraryCategory { Id = "anime", Name = "Anime", Kind = MediaKind.Show, Folders = [new CategoryFolder { Path = _fixture.Temp.Combine("anime") }] }
+        ]);
+        Add("serien/dark.2017/Staffel 1/S01E01.mkv", "anime/dark.2017/Staffel 1/S01E02.mkv");
+        await _fixture.Scanner.ScanAsync();
+        var plans = new List<TitleRenamePlan>();
+        foreach (var entry in _fixture.Catalog.GetEntries()) plans.Add(await _fixture.Renamer.PlanAsync(entry));
+
+        Assert.Empty((await _fixture.Renamer.ExecuteAsync(plans)).Errors);
+
+        Assert.Equal(["Dark (2017) [tmdbid-1]/Season 01/Dark S01E01 Titel 1.mkv"], _fixture.FilesIn("serien"));
+        Assert.Equal(["Dark (2017) [tmdbid-1]/Season 01/Dark S01E02 Titel 2.mkv"], _fixture.FilesIn("anime"));
+    }
+
+    [Fact]
+    public async Task Rename_UsesTheTemplatesOfTheCategory()
+    {
+        await _fixture.ConfigureAsync(s => s.Categories =
+        [
+            new LibraryCategory { Id = "serien", Name = "Serien", Kind = MediaKind.Show, IsDefault = true, Folders = [new CategoryFolder { Path = _fixture.Temp.Combine("serien") }] },
+            new LibraryCategory
+            {
+                Id = "anime", Name = "Anime", Kind = MediaKind.Show, Folders = [new CategoryFolder { Path = _fixture.Temp.Combine("anime") }],
+                Naming = new LibraryNamingSettings { ShowFolder = "{Serie} [{TmdbId}]", SeasonFolder = "Staffel {Staffel}", Episode = "{Staffel}x{Folge:00} {Titel}" }
+            }
+        ]);
+        Add("serien/dark.2017/Staffel 1/S01E01.mkv", "anime/dark.2017/S01E01.mkv");
+        await _fixture.Scanner.ScanAsync();
+        var plans = new List<TitleRenamePlan>();
+        foreach (var entry in _fixture.Catalog.GetEntries()) plans.Add(await _fixture.Renamer.PlanAsync(entry));
+
+        Assert.Empty((await _fixture.Renamer.ExecuteAsync(plans)).Errors);
+
+        Assert.Equal(["Dark (2017) [tmdbid-1]/Season 01/Dark S01E01 Titel 1.mkv"], _fixture.FilesIn("serien"));
+        Assert.Equal(["Dark [1]/Staffel 1/1x01 Titel 1.mkv"], _fixture.FilesIn("anime"));
+    }
+
     [Fact]
     public async Task Rename_ReadsNoFileAndKeepsTheManualMatch()
     {
@@ -62,7 +107,7 @@ public sealed class TitleRenamerTests : IDisposable
         var title = Assert.Single(_fixture.Catalog.GetTitles());
         Assert.Equal((4, TitleMatchState.Manual), (title.TmdbId, title.MatchState));
         Assert.StartsWith("The Office (2001)", Path.GetFileName(title.Path));
-        Assert.Equal(4, _fixture.Catalog.FindManualMatch(title.Path));
+        Assert.Equal(4, _fixture.Catalog.FindManualMatch(title.Path, title.Kind));
     }
 
     [Fact]

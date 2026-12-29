@@ -18,7 +18,7 @@
             }
             @foreach (var (filter, count) in _problems)
             {
-                <MudChip T="string" Href="@($"/library?filter={filter}")" Icon="@Icons.Material.Filled.VideoLibrary" Variant="Variant.Outlined" Color="Color.Warning">
+                <MudChip T="string" Href="@LibraryFilters.GetUrl(filter: filter)" Icon="@Icons.Material.Filled.VideoLibrary" Variant="Variant.Outlined" Color="Color.Warning">
                     @LibraryFilters.GetText(filter) (@count)
                 </MudChip>
             }

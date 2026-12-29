@@ -71,6 +71,53 @@ public sealed class LibraryTracksTests : IDisposable
     }
 
     [Fact]
+    public async Task ProfileOfTheCategory_FollowsTheFolderOfTheTitle()
+    {
+        await _fixture.ConfigureAsync(s => s.Categories =
+        [
+            new LibraryCategory { Id = "anime", Name = "Anime", Kind = MediaKind.Show, Folders = [new CategoryFolder { Path = _fixture.Temp.Combine("anime") }], Profile = CompliancePreset.Anime },
+            new LibraryCategory { Id = "serien", Name = "Serien", Kind = MediaKind.Show, Folders = [new CategoryFolder { Path = _fixture.Temp.Combine("serien") }], IsDefault = true }
+        ]);
+        var profiles = await _fixture.Tracks.GetProfilesAsync();
+        CatalogTitle Title(string path, MediaKind kind = MediaKind.Show) => new() { Kind = kind, Path = _fixture.Temp.Combine(path.Split('/')), Title = "x" };
+
+        Assert.Equal(CompliancePreset.Anime, profiles.GetDefaultName(Title("anime/Dark")));
+        Assert.Equal(CompliancePreset.Anime, profiles.Get(Title("anime/Dark")).Name);
+        Assert.Equal(CompliancePreset.German, profiles.GetDefaultName(Title("serien/Dark"))); // ohne Angabe das mitgelieferte
+
+        // Seit dem Einlesen geändert: Der Ordner gehört zu keiner Kategorie oder zu einer der anderen Art
+        Assert.Equal(CompliancePreset.German, profiles.GetDefaultName(Title("weg/Dark")));
+        Assert.Equal(CompliancePreset.German, profiles.GetDefaultName(Title("anime/Dune", MediaKind.Movie)));
+    }
+
+    /// <summary>Dieselbe Datei in zwei Kategorien derselben Art: Was falsch ist und was die Korrektur ändert, sagt das Profil der Kategorie.</summary>
+    [Fact]
+    public async Task Fix_FollowsTheProfileOfEachCategory()
+    {
+        await _fixture.ConfigureAsync(s => s.Categories =
+        [
+            new LibraryCategory { Id = "serien", Name = "Serien", Kind = MediaKind.Show, Folders = [new CategoryFolder { Path = _fixture.Temp.Combine("serien") }], IsDefault = true },
+            new LibraryCategory { Id = "anime", Name = "Anime", Kind = MediaKind.Show, Folders = [new CategoryFolder { Path = _fixture.Temp.Combine("anime") }], Profile = CompliancePreset.Anime }
+        ]);
+        _fixture.SetTracks("S01E01.mkv", "audio:spa*", "audio:ger", "sub:ger");
+        foreach (var folder in new[] { "serien", "anime" }) _fixture.Temp.CreateFile($"{folder}/Haus des Geldes (2017)/Season 01/S01E01.mkv", folder);
+        await _fixture.Scanner.ScanAsync();
+        var entries = _fixture.Catalog.GetEntries();
+        var tracks = entries[0].Files[0].Details!.Tracks;
+        _fixture.Processes.Handler = (_, args) => new ProcessResult(0, args[0] == "-J" ? Describe(tracks) : string.Empty, string.Empty);
+
+        var result = await _fixture.Tracks.FixAsync(entries.Select(e => e.Title.Id).ToList());
+
+        Assert.Equal(2, result.SuccessCount);
+        var edits = _fixture.Processes.Calls.Where(c => c.FileName.Contains("mkvpropedit"))
+            .ToDictionary(c => Path.GetRelativePath(_fixture.Temp.Path, c.Arguments[0]).Split(Path.DirectorySeparatorChar)[0], c => string.Join(' ', c.Arguments.Skip(1)));
+        Assert.Contains("track:=101 --set flag-default=1", edits["serien"]); // deutscher Ton
+        Assert.DoesNotContain("track:=102", edits["serien"]);
+        Assert.Contains("track:=102 --set flag-default=1", edits["anime"]); // deutsche Untertitel, der Ton bleibt
+        Assert.DoesNotContain("track:=101", edits["anime"]);
+    }
+
+    [Fact]
     public async Task Fix_ChangesOnlyMatroska()
     {
         var entry = await AddShowAsync(("S01E01.mkv", ["audio:spa*", "audio:ger"]), ("S01E02.mp4", ["audio:spa*", "audio:ger"]));

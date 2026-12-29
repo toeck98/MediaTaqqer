@@ -111,7 +111,7 @@ public sealed class LibraryRemuxer(
         if (!before.Tracks.Select(Identify).SequenceEqual(plan.Source.Select(Identify))) throw new IOException("Die Spuren haben sich seit dem Einlesen geändert. Bitte neu einlesen.");
         if (before.Duration <= TimeSpan.Zero) throw new IOException("Die Laufzeit ist unbekannt, das Ergebnis ließe sich nicht prüfen.");
 
-        var part = GetFreePartPath(source);
+        var part = FileTransfer.GetFreePartPath(source);
         if (diskSpace.GetProblem([new PlannedTransfer(source, part, expectedBytes)], alwaysCopies: true) is { } problem) throw new IOException(problem);
 
         // Beim Zurücknehmen kommt die neue Datei in den Papierkorb und das Original zurück
@@ -120,7 +120,7 @@ public sealed class LibraryRemuxer(
         {
             await WriteAsync(plan, part, report, ct);
             EnsureMatches(plan, before, await mkvTool.GetFileInfoAsync(part, ct));
-            KeepAttributes(file, part);
+            FileTransfer.KeepAttributes(file, part);
         }
         catch
         {
@@ -197,27 +197,6 @@ public sealed class LibraryRemuxer(
             }
 
             throw;
-        }
-    }
-
-    private static string GetFreePartPath(string source)
-    {
-        var part = source + FileTransfer.PartSuffix;
-        for (var i = 2; File.Exists(part); i++) part = $"{source}{FileTransfer.PartSuffix}{i}";
-        return part;
-    }
-
-    /// <summary>Die Datei ist inhaltlich dieselbe: Medienserver sollen sie weiter lesen dürfen und nicht für neu halten.</summary>
-    private static void KeepAttributes(FileInfo source, string part)
-    {
-        try
-        {
-            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(part, source.UnixFileMode);
-            File.SetLastWriteTimeUtc(part, source.LastWriteTimeUtc);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // Manche Netzlaufwerke erlauben das nicht
         }
     }
 

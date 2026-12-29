@@ -2,15 +2,15 @@ using System.Globalization;
 
 namespace MediaTaqqer.Core.FileSystem;
 
-/// <summary>Inhalt des Papierkorbs einer Freigabe.</summary>
+/// <summary>Inhalt aller Papierkörbe einer Freigabe.</summary>
 public sealed record RecycleBinContent(FileRoot Root, int FileCount, long Bytes);
 
 /// <summary>
-/// Papierkorb je Freigabe: <c>.mediataqqer-papierkorb/2026-12-24/Pfad/in/der/Freigabe.mkv</c>. Er liegt in der Freigabe
-/// selbst, damit Wegwerfen auch bei großen Dateien nur ein Umbenennen ist. Der Tag im Ordnernamen bestimmt die
-/// Aufbewahrung, unabhängig vom Alter der Datei.
+/// Papierkorb je Freigabe: <c>.mediataqqer-papierkorb/2026-12-24/Pfad/in/der/Freigabe.mkv</c>. Umfasst eine Freigabe mehrere
+/// Laufwerke, hat jedes davon einen eigenen. So ist Wegwerfen auch bei großen Dateien nur ein Umbenennen. Der Tag im
+/// Ordnernamen bestimmt die Aufbewahrung, unabhängig vom Alter der Datei.
 /// </summary>
-public sealed class RecycleBin(IFileAccessPolicy policy, FileOperations fileOperations, TimeProvider? timeProvider = null)
+public sealed class RecycleBin(IFileAccessPolicy policy, FileOperations fileOperations, DiskSpace diskSpace, TimeProvider? timeProvider = null)
 {
     public const string FolderName = ".mediataqqer-papierkorb";
     private const string DayFormat = "yyyy-MM-dd";
@@ -26,12 +26,14 @@ public sealed class RecycleBin(IFileAccessPolicy policy, FileOperations fileOper
     {
         policy.EnsureAllowed(filePath, FileAccessKind.Write);
         var fullPath = PathText.Normalize(filePath);
-        var root = policy.Roots.Where(r => PathText.IsEqualOrBelow(fullPath, r.FullPath)).MaxBy(r => r.FullPath.Length)
-                   ?? throw new FileAccessDeniedException("Die Datei liegt in keiner Freigabe.");
+        var root = FindRoot(fullPath) ?? throw new FileAccessDeniedException("Die Datei liegt in keiner Freigabe.");
 
-        var binPath = Path.Combine(root.FullPath, FolderName);
+        // Der oberste Ordner der Freigabe, der noch auf demselben Laufwerk liegt wie die Datei
+        var mount = diskSpace.GetMount(Path.GetDirectoryName(fullPath)!);
+        var home = PathText.IsEqualOrBelow(mount, root.FullPath) ? mount : root.FullPath;
+        var binPath = Path.Combine(home, FolderName);
         var today = _timeProvider.GetLocalNow().ToString(DayFormat, CultureInfo.InvariantCulture);
-        var target = GetFreePath(Path.Combine(binPath, today, Path.GetRelativePath(root.FullPath, fullPath)));
+        var target = GetFreePath(Path.Combine(binPath, today, Path.GetRelativePath(home, fullPath)));
 
         policy.EnsureAllowed(target, FileAccessKind.Write);
 
@@ -54,11 +56,23 @@ public sealed class RecycleBin(IFileAccessPolicy policy, FileOperations fileOper
         var contents = new List<RecycleBinContent>();
         foreach (var root in policy.Roots)
         {
-            var files = GetDayFolders(root).SelectMany(d => EnumerateFiles(d.Path)).ToList();
+            var files = GetHomes(root).SelectMany(GetDayFolders).SelectMany(d => EnumerateFiles(d.Path)).ToList();
             if (files.Count > 0) contents.Add(new RecycleBinContent(root, files.Count, files.Sum(f => f.Length)));
         }
 
         return contents;
+    }
+
+    /// <summary>So viel belegen die Papierkörbe auf demselben Laufwerk wie der Pfad.</summary>
+    public long GetBytesOn(string path)
+    {
+        var mount = diskSpace.GetMount(path);
+        return policy.Roots.SelectMany(GetHomes)
+            .Where(home => string.Equals(diskSpace.GetMount(home), mount, PathText.Comparison))
+            .Distinct()
+            .SelectMany(GetDayFolders)
+            .SelectMany(d => EnumerateFiles(d.Path))
+            .Sum(f => f.Length);
     }
 
     private int DeleteDays(DateOnly before)
@@ -66,7 +80,7 @@ public sealed class RecycleBin(IFileAccessPolicy policy, FileOperations fileOper
         var deleted = 0;
         foreach (var root in policy.Roots.Where(r => !r.ReadOnly))
         {
-            foreach (var (path, day) in GetDayFolders(root).Where(d => d.Day < before))
+            foreach (var (path, day) in GetHomes(root).SelectMany(GetDayFolders).Where(d => d.Day < before))
             {
                 policy.EnsureAllowed(path, FileAccessKind.Write);
                 var count = EnumerateFiles(path).Count();
@@ -78,10 +92,17 @@ public sealed class RecycleBin(IFileAccessPolicy policy, FileOperations fileOper
         return deleted;
     }
 
+    private FileRoot? FindRoot(string fullPath) =>
+        policy.Roots.Where(r => PathText.IsEqualOrBelow(fullPath, r.FullPath)).MaxBy(r => r.FullPath.Length);
+
+    /// <summary>Ordner einer Freigabe, in denen ein Papierkorb liegen kann. Laufwerke in einer inneren Freigabe zählen nur dort.</summary>
+    private IEnumerable<string> GetHomes(FileRoot root) =>
+        diskSpace.GetMountsBelow(root.FullPath).Where(m => FindRoot(m) == root).Prepend(root.FullPath);
+
     /// <summary>Nur Ordner, die wir selbst nach einem Tag benannt haben. Alles andere darin rührt niemand an.</summary>
-    private static List<(string Path, DateOnly Day)> GetDayFolders(FileRoot root)
+    private static List<(string Path, DateOnly Day)> GetDayFolders(string home)
     {
-        var bin = new DirectoryInfo(Path.Combine(root.FullPath, FolderName));
+        var bin = new DirectoryInfo(Path.Combine(home, FolderName));
         if (!bin.Exists || bin.LinkTarget != null) return [];
 
         return bin.EnumerateDirectories()

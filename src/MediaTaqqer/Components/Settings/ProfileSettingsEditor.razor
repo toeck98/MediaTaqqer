@@ -1,38 +1,35 @@
 @inject MkvComplianceService ComplianceService
 
-@* Vorgabe je Titelart. Gespeichert wird zusammen mit den übrigen Einstellungen. *@
-<MudStack Spacing="3">
-    <MudSelect @bind-Value="Settings.MovieProfile" Label="Filme" Variant="Variant.Outlined">
-        @foreach (var name in _names)
-        {
-            <MudSelectItem Value="@name">@name</MudSelectItem>
-        }
-    </MudSelect>
-    <MudSelect @bind-Value="Settings.ShowProfile" Label="Serien" Variant="Variant.Outlined">
-        @foreach (var name in _names)
-        {
-            <MudSelectItem Value="@name">@name</MudSelectItem>
-        }
-    </MudSelect>
-    <MudText Typo="Typo.body2" Color="Color.Secondary">Eigene Profile legst du beim <MudLink Typo="Typo.body2" Href="/mkv-compliance">Compliance-Check</MudLink> an.</MudText>
-</MudStack>
+@* Spurenprofil einer Kategorie *@
+<MudSelect @bind-Value="Category.Profile" Label="Profil für die Spuren" Variant="Variant.Outlined" Margin="Margin.Dense"
+           HelperText="Danach prüft die Bibliothek Ton und Untertitel. Einzelne Titel können abweichen, eigene Profile legst du beim Compliance-Check an.">
+    @foreach (var name in _names)
+    {
+        <MudSelectItem Value="@name">@name</MudSelectItem>
+    }
+</MudSelect>
 
 @code {
     /// <summary>Wird direkt bearbeitet.</summary>
-    [Parameter, EditorRequired] public AppSettings Settings { get; set; } = null!;
+    [Parameter, EditorRequired] public LibraryCategory Category { get; set; } = null!;
 
     private List<string> _names = [];
 
     protected override async Task OnInitializedAsync()
     {
+        List<string> names;
         try
         {
-            _names = (await ComplianceService.GetProfilesAsync()).Profiles.Select(p => p.Name).ToList();
+            names = (await ComplianceService.GetProfilesAsync()).Profiles.Select(p => p.Name).ToList();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // Ohne die gespeicherten bleiben die mitgelieferten Profile
-            _names = CompliancePreset.CreateBuiltIn().Select(p => p.Name).ToList();
+            names = CompliancePreset.CreateBuiltIn().Select(p => p.Name).ToList();
         }
+
+        // Ein inzwischen gelöschtes Profil soll nicht wie eine leere Auswahl aussehen
+        if (Category.Profile.Length > 0 && !names.Contains(Category.Profile, StringComparer.OrdinalIgnoreCase)) names.Add(Category.Profile);
+        _names = names;
     }
 }

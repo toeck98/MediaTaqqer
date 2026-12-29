@@ -12,14 +12,23 @@ public sealed class TestAccess(string? rootPath = null) : IFileAccessPolicy
 
     public IReadOnlyList<FileRoot> Roots { get; } = rootPath == null ? [] : [new FileRoot("Test", rootPath, ReadOnly: false)];
 
-    public static RecycleBin RecycleBinIn(string rootPath, TimeProvider? timeProvider = null) =>
-        new(new TestAccess(rootPath), Operations, timeProvider);
+    public static RecycleBin RecycleBinIn(string rootPath, TimeProvider? timeProvider = null, DiskSpace? disks = null) =>
+        new(new TestAccess(rootPath), Operations, disks ?? new FakeDisks(), timeProvider);
+
+    public static FileTransfer TransferOn(DiskSpace disks) => new(Everything, Operations, disks);
 
     /// <summary>Packer, dessen Papierkorb in <paramref name="rootPath"/> liegt.</summary>
     public static FolderPackerService PackerFor(string? rootPath = null) =>
-        new(Operations, new RecycleBin(new TestAccess(rootPath), Operations), new DiskSpace(), Everything);
+        new(Operations, new RecycleBin(new TestAccess(rootPath), Operations, new FakeDisks()), new FakeDisks(), Everything);
 
-    public string? GetDenialReason(string path, FileAccessKind kind) => null;
+    /// <summary>Läuft bei jeder Prüfung eines Pfads, z. B. um ein hängendes Netzlaufwerk nachzustellen.</summary>
+    public Action<string>? OnCheck { get; set; }
+
+    public string? GetDenialReason(string path, FileAccessKind kind)
+    {
+        OnCheck?.Invoke(path);
+        return null;
+    }
 
     public string ToDisplayPath(string path) => path;
 

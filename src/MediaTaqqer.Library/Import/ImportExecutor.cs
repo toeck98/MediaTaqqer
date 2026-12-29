@@ -16,30 +16,30 @@ public enum ImportOutcome
 
 public sealed record ImportFileResult(ImportPlanItem Plan, ImportOutcome Outcome, string? Error = null);
 
-/// <summary>Führt einen Plan aus. Jede Datei gelingt ganz oder gar nicht, ein Fehler hält die übrigen nicht auf.</summary>
+/// <summary>
+/// Führt einen Plan aus. Jede Datei gelingt ganz oder gar nicht, ein Fehler hält die übrigen nicht auf. Ausgeführt wird, was
+/// angezeigt wurde: Auf eine andere Platte weicht nichts von selbst aus.
+/// </summary>
 public sealed class ImportExecutor(
     FileOperations fileOperations,
     FileTransfer transfer,
     RecycleBin recycleBin,
     DiskSpace diskSpace,
     OperationHistory history,
+    IFileAccessPolicy policy,
     ILogger<ImportExecutor>? logger = null)
 {
     private readonly ILogger _logger = logger ?? NullLogger<ImportExecutor>.Instance;
 
+    /// <summary>So lange darf ein anderer Zielordner zum Antworten brauchen.</summary>
+    public TimeSpan FolderTimeout { get; init; } = TimeSpan.FromSeconds(15);
+
     /// <param name="progress">Prozent, nach Bytes gerechnet.</param>
-    /// <exception cref="IOException">Der Speicherplatz reicht nicht, es wurde nichts geändert.</exception>
     public async Task<List<ImportFileResult>> ExecuteAsync(
         IReadOnlyList<ImportPlanItem> plan, InboxSettings inbox, IProgress<int>? progress = null, CancellationToken ct = default)
     {
         var items = plan.Where(p => p.CanExecute).ToList();
         if (items.Count == 0) return [];
-
-        if (inbox.Mode != TransferMode.Hardlink)
-        {
-            var transfers = items.Select(p => new PlannedTransfer(p.Item.File.FullPath, p.TargetPath!, p.Item.File.FileSizeBytes));
-            if (diskSpace.GetProblem(transfers, alwaysCopies: inbox.Mode == TransferMode.Copy) is { } problem) throw new IOException(problem);
-        }
 
         var results = new List<ImportFileResult>();
         var totalBytes = Math.Max(1, items.Sum(p => p.Item.File.FileSizeBytes));
@@ -63,11 +63,6 @@ public sealed class ImportExecutor(
         return results;
     }
 
-    private sealed class ByteProgress(Action<long> report) : IProgress<long>
-    {
-        public void Report(long value) => report(value);
-    }
-
     private static string Describe(List<ImportPlanItem> items)
     {
         var titles = items.Select(i => i.Item.Candidate.Title!.DisplayName).Distinct().ToList();
@@ -82,6 +77,10 @@ public sealed class ImportExecutor(
         try
         {
             EnsureUnchanged(plan);
+            EnsureTargetIsMounted(plan);
+            await EnsureNoSecondTitleFolderAsync(plan, ct);
+            // Vor jeder Datei neu, denn in der anderen Spur kann gerade ein Remux dieselbe Platte füllen
+            await Task.Run(() => EnsureSpace(plan, mode), CancellationToken.None);
             await Task.Run(() => fileOperations.CreateDirectoryTracked(Path.GetDirectoryName(plan.TargetPath!)!, createdDirectories, recording), CancellationToken.None);
 
             var source = plan.Item.File.FullPath;
@@ -89,8 +88,7 @@ public sealed class ImportExecutor(
             if (plan.Selection.Choice == ExistingFileChoice.Replace)
             {
                 // Die neue Datei liegt vollständig daneben, bevor die alte weicht
-                var parked = target + FileTransfer.PartSuffix;
-                for (var i = 2; File.Exists(parked); i++) parked = $"{target}{FileTransfer.PartSuffix}{i}";
+                var parked = FileTransfer.GetFreePartPath(target);
                 await TransferAsync(source, parked, progress);
                 foreach (var old in plan.Existing) await Task.Run(() => DiscardExisting(old.Path), CancellationToken.None);
                 await Task.Run(() => Move(parked, target), CancellationToken.None);
@@ -159,6 +157,59 @@ public sealed class ImportExecutor(
         }
     }
 
+    /// <summary>
+    /// Zwischen Einlesen und Einsortieren können Stunden liegen. Ist das Laufwerk inzwischen ausgehängt, entstünden die
+    /// fehlenden Ordner sonst unter dem leeren Einhängepunkt auf der Systemplatte.
+    /// </summary>
+    private static void EnsureTargetIsMounted(ImportPlanItem plan)
+    {
+        if (!plan.IsNewTitleFolder)
+        {
+            if (!Directory.Exists(plan.TitleFolder)) throw new IOException($"Der Ordner „{Path.GetFileName(plan.TitleFolder)}“ ist nicht mehr da. Ist das Laufwerk eingehängt? Bitte den Eingang neu einlesen.");
+            return;
+        }
+
+        if (!Directory.Exists(plan.TargetLibrary)) throw new IOException("Der Zielordner ist nicht mehr erreichbar. Ist das Laufwerk eingehängt?");
+        if (!plan.IsTargetLibraryEmpty && LibraryIndex.IsEmptyLibrary(plan.TargetLibrary)) throw new IOException("Der Zielordner ist plötzlich leer, vermutlich fehlt das Laufwerk. Bitte den Eingang neu einlesen.");
+    }
+
+    /// <summary>
+    /// Seit neue Titel verteilt werden, kann ein zweiter Eingang oder ein älterer Plan denselben Titel auf einer anderen Platte
+    /// angelegt haben. Dann darf kein zweiter Ordner entstehen.
+    /// </summary>
+    private async Task EnsureNoSecondTitleFolderAsync(ImportPlanItem plan, CancellationToken ct)
+    {
+        // Steht der Ordner schon, etwa durch die Folge davor, ist er der, der angezeigt wurde
+        if (!plan.IsNewTitleFolder || plan.SearchTitle is not { } title || Directory.Exists(plan.TitleFolder)) return;
+
+        foreach (var library in plan.SiblingLibraries)
+        {
+            FolderMatch match;
+            try
+            {
+                match = await Task.Run(() => LibraryIndex.Read(library, policy).Find(title), ct).WaitAsync(FolderTimeout, ct);
+            }
+            catch (Exception ex) when (ex is DirectoryNotFoundException or UnauthorizedAccessException or TimeoutException)
+            {
+                // Fehlt ein Laufwerk, hat es der Plan schon berücksichtigt
+                _logger.LogInformation(ex, "{Library} ließ sich nicht nach dem Titel durchsuchen", library);
+                continue;
+            }
+
+            if (match.Path != null) throw new IOException($"„{title.DisplayName}“ liegt inzwischen auf {policy.ToDisplayPath(library)}. Bitte neu einlesen.");
+        }
+    }
+
+    private void EnsureSpace(ImportPlanItem plan, TransferMode mode)
+    {
+        if (mode == TransferMode.Hardlink) return;
+
+        var transfers = plan.Companions.Where(c => File.Exists(c.Source))
+            .Select(c => new PlannedTransfer(c.Source, c.Target, new FileInfo(c.Source).Length))
+            .Prepend(new PlannedTransfer(plan.Item.File.FullPath, plan.TargetPath!, plan.Item.File.FileSizeBytes));
+        if (diskSpace.GetProblem(transfers, alwaysCopies: mode == TransferMode.Copy) is { } problem) throw new IOException(problem);
+    }
+
     /// <returns>Hinweis, wenn etwas nicht zurückging. Es steht dann noch im Verlauf.</returns>
     private async Task<string?> RollBackAsync(Stack<(long ChangeId, Func<Task> Revert)> undo, List<string> createdDirectories, OperationRecording recording)
     {
@@ -167,11 +218,13 @@ public sealed class ImportExecutor(
         {
             try
             {
+                recording.Reopen(step.ChangeId);
                 await step.Revert();
                 recording.Discard(step.ChangeId);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
+                recording.Complete(step.ChangeId);
                 _logger.LogWarning(ex, "Ein Schritt ließ sich nicht zurücknehmen");
                 problem = "Nicht alles ließ sich zurücknehmen, Einzelheiten stehen im Verlauf.";
             }

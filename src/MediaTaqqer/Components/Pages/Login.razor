@@ -13,6 +13,7 @@
 <main class="login">
     <form method="post" class="login-card" @formname="login" @onsubmit="LoginAsync">
         <AntiforgeryToken />
+        <img class="login-logo" src="@Assets["brand/logo-mark-light.svg"]" alt="" width="64" height="64" />
         <h1>MediaTaqqer</h1>
         <label for="password">Passwort</label>
         <input id="password" name="CandidatePassword" type="password" autocomplete="current-password" maxlength="@AccessPassword.MaximumLength" required autofocus />

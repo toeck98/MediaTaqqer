@@ -70,13 +70,50 @@ public sealed class RecycleBinTests : IDisposable
     {
         var policy = new FileAccessPolicy();
         policy.SetRoots([new FileRootSettings { Name = "Nur lesen", Path = _temp.Combine("ro"), ReadOnly = true }]);
-        var bin = new RecycleBin(policy, new FileOperations(policy));
+        var bin = new RecycleBin(policy, new FileOperations(policy), new FakeDisks());
         var readOnly = _temp.CreateFile("ro/a.txt");
         var outside = _temp.CreateFile("b.txt");
 
         Assert.Throws<FileAccessDeniedException>(() => bin.Discard(readOnly));
         Assert.Throws<FileAccessDeniedException>(() => bin.Discard(outside));
         Assert.True(File.Exists(readOnly) && File.Exists(outside));
+    }
+
+    /// <summary>Eine Freigabe über allen Platten ist im Container der Normalfall.</summary>
+    [Fact]
+    public void EveryDrive_HasItsOwnRecycleBin()
+    {
+        var bin = TestAccess.RecycleBinIn(_temp.Path, _time, new FakeDisks().Add(_temp.Combine("platte1")).Add(_temp.Combine("platte2", "serien")));
+
+        Assert.Equal(_temp.Combine("platte1", RecycleBin.FolderName, "2026-12-01", "Dark", "a.mkv"), bin.Discard(_temp.CreateFile("platte1/Dark/a.mkv")));
+        Assert.Equal(_temp.Combine("platte2", "serien", RecycleBin.FolderName, "2026-12-01", "b.mkv"), bin.Discard(_temp.CreateFile("platte2/serien/b.mkv")));
+        Assert.Equal(_temp.Combine(RecycleBin.FolderName, "2026-12-01", "platte2", "c.mkv"), bin.Discard(_temp.CreateFile("platte2/c.mkv")));
+
+        Assert.Equal(3, Assert.Single(bin.GetContents()).FileCount);
+        _time.Now = _time.Now.AddDays(31);
+        Assert.Equal(3, bin.Purge(30));
+        Assert.Empty(bin.GetContents());
+    }
+
+    [Fact]
+    public void DriveInAnInnerRoot_BelongsOnlyToThatRoot()
+    {
+        var policy = new FileAccessPolicy();
+        policy.SetRoots(
+        [
+            new FileRootSettings { Name = "Alles", Path = _temp.Path },
+            new FileRootSettings { Name = "Archiv", Path = _temp.Combine("archiv"), ReadOnly = true },
+            new FileRootSettings { Name = "Serien", Path = _temp.Combine("platte1", "serien") }
+        ]);
+        var bin = new RecycleBin(policy, new FileOperations(policy), new FakeDisks().Add(_temp.Combine("platte1")).Add(_temp.Combine("archiv")), _time);
+
+        // Der Einhängepunkt liegt über der Freigabe, höher als sie darf der Papierkorb nicht liegen
+        Assert.StartsWith(_temp.Combine("platte1", "serien", RecycleBin.FolderName), bin.Discard(_temp.CreateFile("platte1/serien/a.mkv")));
+        var kept = _temp.CreateFile($"archiv/{RecycleBin.FolderName}/2026-01-01/alt.mkv");
+
+        Assert.Equal([("Archiv", 1), ("Serien", 1)], bin.GetContents().Select(c => (c.Root.Name, c.FileCount)));
+        Assert.Equal(1, bin.Empty());
+        Assert.True(File.Exists(kept));
     }
 
     [Fact]
@@ -89,56 +126,4 @@ public sealed class RecycleBinTests : IDisposable
         Assert.Equal("da.mkv", Assert.Single((await service.ScanDirectoryAsync(_temp.Path, recursive: true)).Files).FileName);
         Assert.Empty(service.GetSubdirectories(_temp.Path));
     }
-}
-
-public sealed class DiskSpaceTests
-{
-    private sealed class FakeDisks(params (string Mount, long? Free)[] disks) : DiskSpace
-    {
-        protected override IReadOnlyList<string> GetMounts() => disks.Select(d => d.Mount).ToList();
-        public override long? GetFreeBytes(string path) => disks.First(d => d.Mount == path).Free;
-    }
-
-    private static readonly string Root = Path.GetPathRoot(Path.GetTempPath())!;
-    private static readonly string Nas = Path.Combine(Root, "media", "nas");
-    private const long GB = 1024L * 1024 * 1024;
-
-    private static string Local(string name) => Path.Combine(Root, "media", name);
-    private static string OnNas(string name) => Path.Combine(Nas, name);
-
-    [Fact]
-    public void MovingWithinOneDrive_NeedsNoSpace()
-    {
-        var disks = new FakeDisks((Root.TrimEnd('\\'), 0), (Nas, 0));
-
-        Assert.Null(disks.GetProblem([new PlannedTransfer(OnNas("a"), OnNas("b"), 50 * GB)]));
-        Assert.NotNull(disks.GetProblem([new PlannedTransfer(OnNas("a"), OnNas("b"), 50 * GB)], alwaysCopies: true));
-    }
-
-    [Fact]
-    public void AcrossDrives_AddsUpAllFilesAndKeepsAReserve()
-    {
-        var disks = new FakeDisks((Root.TrimEnd('\\'), 100 * GB), (Nas, 10 * GB));
-
-        Assert.Null(disks.GetProblem([new PlannedTransfer(Local("a"), OnNas("a"), 9 * GB)]));
-        var problem = disks.GetProblem([new PlannedTransfer(Local("a"), OnNas("a"), 6 * GB), new PlannedTransfer(Local("b"), OnNas("b"), 4 * GB)]);
-        Assert.Contains("10 GB werden gebraucht", problem);
-    }
-
-    [Fact]
-    public void UnknownFreeSpace_DoesNotBlock()
-    {
-        var disks = new FakeDisks((Root.TrimEnd('\\'), 100 * GB), (Nas, null));
-
-        Assert.Null(disks.GetProblem([new PlannedTransfer(Local("a"), OnNas("a"), 6 * GB)]));
-    }
-
-    [Fact]
-    public void RealDrive_ReportsFreeSpace() => Assert.True(new DiskSpace().GetFreeBytes(Path.GetTempPath()) > 0);
-
-    [Theory]
-    [InlineData(500, "500 B")]
-    [InlineData(1536, "2 KB")]
-    [InlineData(1024L * 1024 * 1500, "1,5 GB")]
-    public void FileSizeText_UsesAFittingUnit(long bytes, string expected) => Assert.Equal(expected, FileSizeText.Format(bytes));
 }

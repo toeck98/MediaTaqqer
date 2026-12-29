@@ -24,18 +24,31 @@ public sealed partial class LibraryIndex
 
     private readonly List<Folder> _folders;
 
-    private LibraryIndex(List<Folder> folders) => _folders = folders;
+    private LibraryIndex(List<Folder> folders, bool isEmpty) => (_folders, IsEmpty) = (folders, isEmpty);
+
+    /// <summary>Es gibt weder Titelordner noch Videos. So sieht auch ein Ordner aus, dessen Laufwerk nicht eingehängt ist.</summary>
+    public bool IsEmpty { get; }
 
     /// <exception cref="FileAccessDeniedException">Der Ordner liegt außerhalb der Freigaben.</exception>
     /// <exception cref="IOException">Der Ordner ist nicht lesbar.</exception>
     public static LibraryIndex Read(string libraryPath, IFileAccessPolicy policy)
     {
         policy.EnsureAllowed(libraryPath, FileAccessKind.Read);
-        return new LibraryIndex(new DirectoryInfo(libraryPath).EnumerateDirectories()
-            .Where(d => !d.Name.StartsWith('.') && policy.GetDenialReason(d.FullName, FileAccessKind.Read) == null)
-            .Select(d => new Folder(d.FullName, ReleaseNameParser.Parse(d.Name)))
-            .ToList());
+        var folders = GetTitleFolders(libraryPath)
+            .Where(d => policy.GetDenialReason(d, FileAccessKind.Read) == null)
+            .Select(d => new Folder(d, ReleaseNameParser.Parse(Path.GetFileName(d))))
+            .ToList();
+        return new LibraryIndex(folders, folders.Count == 0 && IsEmptyLibrary(libraryPath));
     }
+
+    /// <inheritdoc cref="IsEmpty"/>
+    /// <exception cref="IOException">Der Ordner ist nicht lesbar.</exception>
+    public static bool IsEmptyLibrary(string libraryPath) =>
+        !GetTitleFolders(libraryPath).Any() && !Directory.EnumerateFiles(libraryPath).Any(FileService.IsVideo);
+
+    /// <summary>Verwaltungsordner wie „lost+found“ zählen nicht, sonst gälte eine frisch formatierte Platte nie als leer.</summary>
+    private static IEnumerable<string> GetTitleFolders(string libraryPath) =>
+        Directory.EnumerateDirectories(libraryPath).Where(d => !MediaFolders.IsHidden(Path.GetFileName(d)));
 
     public FolderMatch Find(TitleInfo title)
     {
@@ -79,6 +92,35 @@ public sealed partial class LibraryIndex
         if (tmdbId != null) return tmdbId == title.TmdbId;
         if (imdbId != null && title.ImdbId != null) return imdbId.Equals(title.ImdbId, StringComparison.OrdinalIgnoreCase);
         return tvdbId != null && title.TvdbId != null ? tvdbId == title.TvdbId : null;
+    }
+
+    /// <summary>
+    /// Welche Folgen je Staffel in einem Serienordner liegen, aus den Staffelordnern und den Dateien direkt darin. Staffeln ohne
+    /// Videos fehlen, denn auf ihnen wurde noch nichts fortgesetzt.
+    /// </summary>
+    /// <exception cref="IOException">Der Ordner ist nicht lesbar.</exception>
+    public static IReadOnlyDictionary<int, IReadOnlySet<int>> ReadSeasons(string showFolder)
+    {
+        var seasons = new Dictionary<int, HashSet<int>>();
+        if (Directory.Exists(showFolder))
+        {
+            foreach (var folder in Directory.EnumerateDirectories(showFolder).Where(d => GetSeason(Path.GetFileName(d)) != null)) Add(folder, GetSeason(Path.GetFileName(folder)));
+            Add(showFolder, null);
+        }
+
+        return seasons.ToDictionary(s => s.Key, s => (IReadOnlySet<int>)s.Value);
+
+        void Add(string folder, int? folderSeason)
+        {
+            foreach (var file in Directory.EnumerateFiles(folder).Where(FileService.IsVideo))
+            {
+                var name = MediaPathParser.Parse(Path.GetFileName(file), [Path.GetFileName(folder)]).Name;
+                if (name.IsSample || name.IsExtra || (name.Season ?? folderSeason) is not { } season) continue;
+
+                if (!seasons.TryGetValue(season, out var episodes)) seasons[season] = episodes = [];
+                episodes.UnionWith(name.Episodes);
+            }
+        }
     }
 
     /// <summary>

@@ -1,6 +1,7 @@
 using MediaTaqqer.Core.FileSystem;
 using MediaTaqqer.Library.Backup;
 using MediaTaqqer.Library.Health;
+using MediaTaqqer.Library.History;
 using MediaTaqqer.Library.Settings;
 using MediaTaqqer.Library.Updates;
 using MediaTaqqer.Library.Webhooks;
@@ -9,7 +10,7 @@ namespace MediaTaqqer.Services;
 
 /// <summary>Prüft das System, sichert die Daten, sieht nach neuen Versionen und räumt auf: beim Start und danach zweimal am Tag.</summary>
 public sealed class MaintenanceService(
-    SettingsService settingsService, RecycleBin recycleBin, SystemCheck systemCheck, BackupService backups, UpdateChecker updates, WebhookSender webhook,
+    SettingsService settingsService, RecycleBin recycleBin, OperationHistory history, SystemCheck systemCheck, BackupService backups, UpdateChecker updates, WebhookSender webhook,
     ILogger<MaintenanceService> logger) : BackgroundService
 {
     private Version? _announced;
@@ -24,6 +25,7 @@ public sealed class MaintenanceService(
                 await CheckSystemAsync(stoppingToken);
                 await CreateBackupAsync();
                 await CheckForUpdatesAsync(stoppingToken);
+                await RemovePartialCopiesAsync();
                 await PurgeRecycleBinAsync();
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -69,6 +71,12 @@ public sealed class MaintenanceService(
         _announced = release.Version;
         logger.LogInformation("Version {Version} ist verfügbar", release.VersionText);
         webhook.Enqueue(new WebhookEvent("update_available", "success", "Neue Version", $"MediaTaqqer {release.VersionText} ist verfügbar."));
+    }
+
+    private async Task RemovePartialCopiesAsync()
+    {
+        var removed = await Task.Run(history.RemovePartialCopies);
+        if (removed > 0) logger.LogInformation("{Count} halbe Kopien nach einem Absturz entfernt", removed);
     }
 
     private async Task PurgeRecycleBinAsync()

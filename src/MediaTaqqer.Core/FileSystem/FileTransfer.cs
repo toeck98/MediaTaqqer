@@ -33,7 +33,8 @@ public sealed class FileTransfer(IFileAccessPolicy policy, FileOperations fileOp
         policy.EnsureAllowed(source, mode == TransferMode.Move ? FileAccessKind.Write : FileAccessKind.Read);
         policy.EnsureAllowed(target, FileAccessKind.Write);
         ct.ThrowIfCancellationRequested();
-        if (Path.Exists(target)) throw new IOException($"Am Ziel liegt schon „{Path.GetFileName(target)}“.");
+        var isCaseChange = mode == TransferMode.Move && FileOperations.IsCaseOnlyChange(source, target);
+        if (Path.Exists(target) && !isCaseChange) throw new IOException($"Am Ziel liegt schon „{Path.GetFileName(target)}“.");
 
         if (mode == TransferMode.Move && diskSpace.IsSameVolume(source, target)) return fileOperations.MoveFile(source, target, journal);
 
@@ -63,55 +64,105 @@ public sealed class FileTransfer(IFileAccessPolicy policy, FileOperations fileOp
         else await TransferAsync(target, source, TransferMode.Move);
     }
 
+    /// <summary>Ein noch freier Zwischenname neben <paramref name="path"/>.</summary>
+    /// <remarks>
+    /// Unter einem belegten kann nach einem Absturz die einzige Kopie einer Datei liegen: Beim Ersetzen heißt auch die fertige
+    /// neue Datei so, bis die alte im Papierkorb ist.
+    /// </remarks>
+    public static string GetFreePartPath(string path)
+    {
+        var part = path + PartSuffix;
+        for (var i = 2; Path.Exists(part); i++) part = $"{path}{PartSuffix}{i}";
+        return part;
+    }
+
+    /// <summary>
+    /// Entfernt, was eine abgebrochene Kopie von <paramref name="source"/> nach <paramref name="target"/> hinterlassen hat, aber
+    /// nur, solange die Quelle noch da ist. Ob der Rest wirklich zu dieser Kopie gehört, muss der Aufrufer wissen.
+    /// </summary>
+    /// <returns><c>false</c>, wenn es nichts zu entfernen gab.</returns>
+    /// <exception cref="IOException">Es wird gerade noch daran geschrieben.</exception>
+    public bool RemovePartialCopy(string source, string target)
+    {
+        var part = target + PartSuffix;
+        if (string.Equals(source, part, PathText.Comparison) || !File.Exists(part) || !File.Exists(source)) return false;
+
+        policy.EnsureAllowed(part, FileAccessKind.Write);
+        using var exclusive = new FileStream(part, FileMode.Open, FileAccess.Read, FileShare.None, 1, FileOptions.DeleteOnClose);
+        return true;
+    }
+
     private static async Task CopyAsync(string source, string target, IProgress<long>? progress, CancellationToken ct)
     {
-        var partPath = target + PartSuffix;
-        try
+        var partPath = GetFreePartPath(target);
+        long copied = 0;
+        await using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan))
         {
-            long copied = 0;
-            await using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, BufferSize, FileOptions.Asynchronous | FileOptions.SequentialScan))
-            await using (var output = new FileStream(partPath, FileMode.Create, FileAccess.Write, FileShare.None, BufferSize, FileOptions.Asynchronous))
+            // Ab hier gehört der Zwischenname uns und wird bei einem Fehler wieder entfernt
+            var output = new FileStream(partPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, BufferSize, FileOptions.Asynchronous);
+            try
             {
-                var buffer = new byte[BufferSize];
-                int read;
-                while ((read = await input.ReadAsync(buffer, ct)) > 0)
+                await using (output)
                 {
-                    await output.WriteAsync(buffer.AsMemory(0, read), ct);
-                    copied += read;
-                    progress?.Report(copied);
+                    var buffer = new byte[BufferSize];
+                    int read;
+                    while ((read = await input.ReadAsync(buffer, ct)) > 0)
+                    {
+                        await output.WriteAsync(buffer.AsMemory(0, read), ct);
+                        copied += read;
+                        progress?.Report(copied);
+                    }
+
+                    // Erst wenn alles auf der Platte steht, darf die Quelle verschwinden
+                    await Task.Run(() => output.Flush(flushToDisk: true), CancellationToken.None);
                 }
 
-                // Erst wenn alles auf der Platte steht, darf die Quelle verschwinden
-                await Task.Run(() => output.Flush(flushToDisk: true), CancellationToken.None);
-            }
+                var expected = GetContent(new FileInfo(source)).Length;
+                if (copied != expected || new FileInfo(partPath).Length != expected)
+                {
+                    throw new IOException($"Die Kopie von „{Path.GetFileName(source)}“ ist unvollständig.");
+                }
 
-            var expected = new FileInfo(source).Length;
-            if (copied != expected || new FileInfo(partPath).Length != expected)
+                KeepAttributes(new FileInfo(source), partPath);
+                File.Move(partPath, target);
+            }
+            catch
             {
-                throw new IOException($"Die Kopie von „{Path.GetFileName(source)}“ ist unvollständig.");
+                File.Delete(partPath);
+                throw;
             }
-
-            KeepTimestamp(source, partPath);
-            File.Move(partPath, target);
-        }
-        catch
-        {
-            File.Delete(partPath);
-            throw;
         }
     }
 
-    private static void KeepTimestamp(string source, string copy)
+    /// <summary>
+    /// Übernimmt Änderungszeit und Unix-Rechte. Die Datei ist inhaltlich dieselbe: Medienserver sollen sie weiter lesen dürfen
+    /// und nicht für neu halten. Besitzer und Gruppe bestimmt das Ziel.
+    /// </summary>
+    public static void KeepAttributes(FileInfo source, string copy)
     {
-        try
+        var content = source;
+        TryKeep(() => content = GetContent(source));
+        TryKeep(() =>
         {
-            File.SetLastWriteTimeUtc(copy, File.GetLastWriteTimeUtc(source));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(copy, content.UnixFileMode);
+        });
+        TryKeep(() => File.SetLastWriteTimeUtc(copy, content.LastWriteTimeUtc));
+
+        static void TryKeep(Action keep)
         {
-            // Manche Netzlaufwerke erlauben das nicht, der Inhalt ist trotzdem vollständig
+            try
+            {
+                keep();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Manche Netzlaufwerke erlauben das nicht, der Inhalt ist trotzdem vollständig
+            }
         }
     }
+
+    /// <summary>Bei einer Verknüpfung zählt die Datei dahinter: Sie selbst hat immer alle Rechte und die Länge ihres Ziels als Text.</summary>
+    private static FileInfo GetContent(FileInfo file) => file.ResolveLinkTarget(returnFinalTarget: true) as FileInfo ?? file;
 
     private static void DeleteSource(string source, string target, long changeId, IChangeJournal? journal)
     {

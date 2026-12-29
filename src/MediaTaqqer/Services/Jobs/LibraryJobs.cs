@@ -9,6 +9,9 @@ public sealed class LibraryJobs(JobService jobs, LibraryScanner scanner, Library
 {
     public const string JobKey = "library";
 
+    /// <summary>Ein Auftrag von Bibliothek oder Eingang wartet oder läuft. So lange bleiben die Zielordner, wie sie sind.</summary>
+    public bool IsLibraryInUse => jobs.FindActive(JobKey) != null || jobs.FindActive(InboxJobs.JobKey) != null;
+
     public Job Scan() => jobs.FindActive(JobKey) ?? jobs.Enqueue(new JobRequest(JobKey, "Bibliothek einlesen", JobLane.Background, async (progress, ct) =>
     {
         var summary = await scanner.ScanAsync(progress, ct);

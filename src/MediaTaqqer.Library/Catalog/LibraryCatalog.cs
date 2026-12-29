@@ -13,7 +13,7 @@ namespace MediaTaqqer.Library.Catalog;
 /// </summary>
 public sealed class LibraryCatalog(AppDatabase database)
 {
-    private static readonly IReadOnlyList<SchemaMigration> Migrations =
+    internal static readonly IReadOnlyList<SchemaMigration> Migrations =
     [
         new("catalog", 1, """
             CREATE TABLE catalog_titles (
@@ -54,7 +54,14 @@ public sealed class LibraryCatalog(AppDatabase database)
             ) WITHOUT ROWID;
             CREATE TABLE catalog_manual_matches (path TEXT PRIMARY KEY, tmdb_id INTEGER NOT NULL);
             """),
-        new("catalog", 2, "CREATE TABLE catalog_title_profiles (kind TEXT NOT NULL, tmdb_id INTEGER NOT NULL, profile TEXT NOT NULL, PRIMARY KEY (kind, tmdb_id));")
+        new("catalog", 2, "CREATE TABLE catalog_title_profiles (kind TEXT NOT NULL, tmdb_id INTEGER NOT NULL, profile TEXT NOT NULL, PRIMARY KEY (kind, tmdb_id));"),
+        // Bleibt leer, wenn der Titel gerade nicht im Verzeichnis steht. Die Spalte darf leer sein, damit auch v2.5.0 noch schreiben kann
+        new("catalog", 3, """
+            ALTER TABLE catalog_manual_matches ADD COLUMN kind TEXT;
+            UPDATE catalog_manual_matches SET kind = (SELECT t.kind FROM catalog_titles t WHERE t.path = catalog_manual_matches.path);
+            """),
+        // Bleibt bei vorhandenen Titeln leer, dann gelten sie als in der globalen Sprache geladen
+        new("catalog", 4, "ALTER TABLE catalog_titles ADD COLUMN language TEXT;")
     ];
 
     private readonly Lazy<AppDatabase> _database = new(() =>
@@ -119,17 +126,19 @@ public sealed class LibraryCatalog(AppDatabase database)
             using var transaction = connection.BeginTransaction();
             var id = connection.Scalar<long>(
                 """
-                INSERT INTO catalog_titles (kind, path, title, original_title, year, original_language, tmdb_id, imdb_id, tvdb_id, poster_url, match_state, note, refreshed_utc)
-                VALUES ($kind, $path, $title, $original, $year, $language, $tmdb, $imdb, $tvdb, $poster, $state, $note, $refreshed)
+                INSERT INTO catalog_titles (kind, path, title, original_title, year, original_language, tmdb_id, imdb_id, tvdb_id, poster_url, match_state, note, refreshed_utc, language)
+                VALUES ($kind, $path, $title, $original, $year, $language, $tmdb, $imdb, $tvdb, $poster, $state, $note, $refreshed, $titleLanguage)
                 ON CONFLICT (path) DO UPDATE SET
                   kind = excluded.kind, title = excluded.title, original_title = excluded.original_title, year = excluded.year,
                   original_language = excluded.original_language, tmdb_id = excluded.tmdb_id, imdb_id = excluded.imdb_id, tvdb_id = excluded.tvdb_id,
-                  poster_url = excluded.poster_url, match_state = excluded.match_state, note = excluded.note, refreshed_utc = excluded.refreshed_utc
+                  poster_url = excluded.poster_url, match_state = excluded.match_state, note = excluded.note, refreshed_utc = excluded.refreshed_utc,
+                  language = excluded.language
                 RETURNING id
                 """,
                 ("$kind", title.Kind.ToString()), ("$path", title.Path), ("$title", title.Title), ("$original", title.OriginalTitle), ("$year", title.Year),
                 ("$language", title.OriginalLanguage), ("$tmdb", title.TmdbId), ("$imdb", title.ImdbId), ("$tvdb", title.TvdbId), ("$poster", title.PosterUrl),
-                ("$state", title.MatchState.ToString()), ("$note", title.Note), ("$refreshed", title.RefreshedAt?.ToString("o", CultureInfo.InvariantCulture)));
+                ("$state", title.MatchState.ToString()), ("$note", title.Note), ("$refreshed", title.RefreshedAt?.ToString("o", CultureInfo.InvariantCulture)),
+                ("$titleLanguage", title.Language));
 
             connection.Execute("DELETE FROM catalog_files WHERE title_id = $id", ("$id", id));
             foreach (var file in files)
@@ -164,10 +173,15 @@ public sealed class LibraryCatalog(AppDatabase database)
     /// <summary>Der Ordner des Titels heißt jetzt anders. Eine Zuordnung von Hand gilt weiter, auch falls das Umbenennen zurückgenommen wird.</summary>
     public void ChangePath(CatalogTitle title, string newPath)
     {
-        if (FindManualMatch(title.Path) is { } manual) RememberManualMatch(newPath, manual);
         lock (_writeLock)
         {
             using var connection = _database.Value.OpenConnection();
+            connection.Execute(
+                """
+                INSERT INTO catalog_manual_matches (path, tmdb_id, kind) SELECT $new, tmdb_id, kind FROM catalog_manual_matches WHERE path = $old
+                ON CONFLICT (path) DO UPDATE SET tmdb_id = excluded.tmdb_id, kind = excluded.kind
+                """,
+                ("$new", newPath), ("$old", title.Path));
             connection.Execute("UPDATE OR REPLACE catalog_titles SET path = $new WHERE path = $old", ("$new", newPath), ("$old", title.Path));
         }
     }
@@ -195,21 +209,28 @@ public sealed class LibraryCatalog(AppDatabase database)
         NotifyChanged();
     }
 
-    /// <summary>Zuordnung, die jemand für diesen Ordner von Hand festgelegt hat.</summary>
-    public int? FindManualMatch(string path)
+    /// <summary>
+    /// Zuordnung, die jemand für diesen Ordner von Hand festgelegt hat. TMDb zählt Serien und Filme getrennt, deshalb gilt sie nur
+    /// für ihre Art. Ältere ohne Art gelten immer.
+    /// </summary>
+    public int? FindManualMatch(string path, MediaKind kind)
     {
         using var connection = _database.Value.OpenConnection();
-        return (int?)connection.Scalar<long?>("SELECT tmdb_id FROM catalog_manual_matches WHERE path = $path", ("$path", path));
+        return (int?)connection.Scalar<long?>(
+            "SELECT tmdb_id FROM catalog_manual_matches WHERE path = $path AND (kind IS NULL OR kind = $kind)", ("$path", path), ("$kind", kind.ToString()));
     }
 
-    public void RememberManualMatch(string path, int tmdbId)
+    public void RememberManualMatch(string path, MediaKind kind, int tmdbId)
     {
         lock (_writeLock)
         {
             using var connection = _database.Value.OpenConnection();
             connection.Execute(
-                "INSERT INTO catalog_manual_matches (path, tmdb_id) VALUES ($path, $tmdb) ON CONFLICT (path) DO UPDATE SET tmdb_id = excluded.tmdb_id",
-                ("$path", path), ("$tmdb", tmdbId));
+                """
+                INSERT INTO catalog_manual_matches (path, tmdb_id, kind) VALUES ($path, $tmdb, $kind)
+                ON CONFLICT (path) DO UPDATE SET tmdb_id = excluded.tmdb_id, kind = excluded.kind
+                """,
+                ("$path", path), ("$tmdb", tmdbId), ("$kind", kind.ToString()));
         }
     }
 
@@ -238,7 +259,7 @@ public sealed class LibraryCatalog(AppDatabase database)
     }
 
     private const string SelectTitles =
-        "SELECT id, kind, path, title, original_title, year, original_language, tmdb_id, imdb_id, tvdb_id, poster_url, match_state, note, refreshed_utc FROM catalog_titles";
+        "SELECT id, kind, path, title, original_title, year, original_language, tmdb_id, imdb_id, tvdb_id, poster_url, match_state, note, refreshed_utc, language FROM catalog_titles";
 
     private const string SelectFiles = "SELECT title_id, path, size, modified_ticks, season, episodes, disc, details, subtitles FROM catalog_files";
     private const string SelectEpisodes = "SELECT title_id, season, number, title, air_date FROM catalog_episodes";
@@ -258,7 +279,8 @@ public sealed class LibraryCatalog(AppDatabase database)
         PosterUrl = GetText(r, 10),
         MatchState = Enum.Parse<TitleMatchState>(r.GetString(11)),
         Note = GetText(r, 12),
-        RefreshedAt = GetText(r, 13) is { } refreshed ? DateTimeOffset.Parse(refreshed, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind) : null
+        RefreshedAt = GetText(r, 13) is { } refreshed ? DateTimeOffset.Parse(refreshed, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind) : null,
+        Language = GetText(r, 14)
     };
 
     private static (long TitleId, CatalogFile File) ReadFile(SqliteDataReader r) => (r.GetInt64(0), new CatalogFile

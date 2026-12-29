@@ -1,4 +1,9 @@
-# 🎬 MediaTaqqer
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="src/MediaTaqqer/wwwroot/brand/logo-wordmark-light.svg">
+    <img alt="MediaTaqqer" src="src/MediaTaqqer/wwwroot/brand/logo-wordmark-dark.svg" width="320">
+  </picture>
+</h1>
 
 MediaTaqqer ist eine moderne Blazor Server App (.NET 11) zur Vorbereitung, Organisation und Qualitätsprüfung von Film- und Seriendateien für **Jellyfin**.
 
@@ -11,6 +16,8 @@ Die Anwendung ersetzt und modernisiert den ursprünglichen WinForms-Dateimanager
 - **Eingang**: Erkennt neue Filme und Folgen, nennt bei Zweifeln den Grund und sortiert sie nach Bestätigung in die Bibliothek ein.
 - **Überwachter Eingang**: Liest Neues auf Wunsch selbst ein, sobald es vollständig ist, und sortiert auf Wunsch zweifelsfrei Erkanntes gleich ein. Beides ist ab Werk aus.
 - **Bibliothek**: Zeigt den Bestand mit Postern und Spuren, findet fehlende Folgen und Dubletten und benennt Titel auf Wunsch einheitlich um.
+- **Eigene Kategorien**: Teilt die Bibliothek neben Serien und Filmen auch in „Anime“, „Dokus“ oder andere auf, jede mit eigenen Ordnern und eigenem Spurenprofil, auf Wunsch auch mit eigenen Namensvorlagen und eigener Titelsprache. Der Eingang sortiert neue Titel nach Originalsprache und Genre oder nach der festen Kategorie eines Eingangsordners und fragt nach, wenn es nicht eindeutig ist.
+- **Mehrere Festplatten**: Jede Kategorie kann Ordner auf verschiedenen Laufwerken haben. Neue Titel verteilt MediaTaqqer nach freiem Speicher, freiem Anteil, der Reihe nach oder nach Rückfrage und hält dabei eine einstellbare Reserve frei. Vorhandene Serien bleiben zusammen.
 - **Spuren nach Profil**: Prüft Sprachen und Standardspuren im ganzen Bestand, korrigiert sie gesammelt und schreibt MKV-Dateien auf Wunsch ohne überflüssige Sprachen neu.
 - **Jellyfin-Anbindung**: Meldet Jellyfin geänderte Dateien und zeigt, was dort falsch oder gar nicht erkannt wurde.
 - **Serien- & Film-Umbenennung**: Direkte Konvertierung in das offizielle Jellyfin-Format (`S01E01`, Multi-Episodes `S01E01-E02`).
@@ -24,7 +31,7 @@ Die Anwendung ersetzt und modernisiert den ursprünglichen WinForms-Dateimanager
   - Konsolidierung von Discs und Staffelordnern.
   - Metadaten- & Zeitstempel-Anpassungen (ExifTool / TagLibSharp).
 - **Quality of Life**: Live-Vorschau aller Änderungen, Drag & Drop Sortierung und Dark Mode (MudBlazor).
-- **Sicherheit**: Zugriff nur auf freigegebene Ordner, dauerhafter Verlauf mit Rückgängig, Papierkorb je Freigabe und optionales Passwort.
+- **Sicherheit**: Zugriff nur auf freigegebene Ordner, dauerhafter Verlauf mit Rückgängig, Papierkorb je Laufwerk und optionales Passwort.
 - **Sicherung und Version**: Sichert Einstellungen und Verlauf täglich und vor jedem Versionswechsel, meldet neue Versionen und kann ohne Docker selbst aktualisieren und zurückkehren.
 - **Hintergrundaufträge**: Lange Vorgänge laufen weiter, auch wenn der Browser geschlossen wird.
 

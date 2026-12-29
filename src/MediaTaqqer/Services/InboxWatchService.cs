@@ -28,7 +28,7 @@ public sealed class InboxWatchService(InboxWatcher watcher, InboxJobs inboxJobs,
     private async Task CheckAsync(CancellationToken ct)
     {
         var settings = await settingsService.GetSettingsAsync();
-        if (settings.Libraries.Count == 0 || string.IsNullOrWhiteSpace(settings.TmdbApiKey)) return;
+        if (settings.GetCategories().GetFolders().Count == 0 || string.IsNullOrWhiteSpace(settings.TmdbApiKey)) return;
 
         foreach (var arrival in await watcher.CheckAsync(ct)) await inboxJobs.Process(arrival).Completion.WaitAsync(ct);
     }

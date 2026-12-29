@@ -1,8 +1,9 @@
+using System.Text.Json.Serialization;
 using MediaTaqqer.Core.FileSystem;
 
 namespace MediaTaqqer.Core.Import;
 
-/// <summary>Ein Ordner der Bibliothek, unter dem je Titel ein Unterordner liegt.</summary>
+/// <summary>Ein Ordner der Bibliothek, wie ihn v2.5.0 speichert. Steht nur noch in der Datei, sonst gilt <see cref="LibraryCategory"/>.</summary>
 public sealed class LibrarySettings
 {
     public MediaKind Kind { get; set; }
@@ -25,6 +26,10 @@ public sealed class InboxSettings
 
     /// <summary>Was bei der Überwachung sicher erkannt wird, ohne Rückfrage einsortieren.</summary>
     public bool ImportsAutomatically { get; set; }
+
+    /// <summary>Kennung der Kategorie, in die alles aus diesem Eingang soll. <c>null</c> heißt: MediaTaqqer entscheidet.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CategoryId { get; set; }
 
     public InboxSettings Clone() => (InboxSettings)MemberwiseClone();
 }

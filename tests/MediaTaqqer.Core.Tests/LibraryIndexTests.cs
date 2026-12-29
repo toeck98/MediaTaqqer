@@ -42,6 +42,22 @@ public sealed class LibraryIndexTests : IDisposable
     [InlineData(".Haus des Geldes (2017)")]
     public void FoldersOfOtherTitles_AreIgnored(string folder) => Assert.Null(Find(folder).Path);
 
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("lost+found/", true)]
+    [InlineData(".mediataqqer-papierkorb/", true)]
+    [InlineData("liesmich.txt", true)]
+    [InlineData("Dark (2017)/", false)]
+    [InlineData("Dune (2021).mkv", false)]
+    public void LibraryWithoutTitles_IsEmpty(string? entry, bool isEmpty)
+    {
+        if (entry?.EndsWith('/') == true) Directory.CreateDirectory(_temp.Combine(entry.TrimEnd('/')));
+        else if (entry != null) _temp.CreateFile(entry);
+
+        Assert.Equal(isEmpty, LibraryIndex.Read(_temp.Path, TestAccess.Everything).IsEmpty);
+        Assert.Equal(isEmpty, LibraryIndex.IsEmptyLibrary(_temp.Path));
+    }
+
     [Fact]
     public void FolderWithoutYear_NeedsConfirmation()
     {
@@ -104,6 +120,25 @@ public sealed class LibraryIndexTests : IDisposable
     {
         Directory.CreateDirectory(_temp.Combine(existing));
         Assert.Equal(expected, LibraryIndex.GetSeasonFolderLike(_temp.Path, season));
+    }
+
+    [Fact]
+    public void Seasons_AreReadWithTheirEpisodes()
+    {
+        _temp.CreateFile("Staffel 1/Dark S01E01.mkv");
+        _temp.CreateFile("Staffel 1/02.mkv");
+        _temp.CreateFile("Staffel 1/Sample/Dark S01E09.mkv");
+        _temp.CreateFile("Specials/Dark S00E01.mkv");
+        _temp.CreateFile("Dark S02E03-E04.mkv");
+        _temp.CreateFile("Season 03/notiz.txt");
+
+        var seasons = LibraryIndex.ReadSeasons(_temp.Path);
+
+        Assert.Equal([0, 1, 2], seasons.Keys.Order());
+        Assert.Contains(1, seasons[1]);
+        Assert.DoesNotContain(9, seasons[1]);
+        Assert.Equal([3, 4], seasons[2].Order());
+        Assert.Empty(LibraryIndex.ReadSeasons(_temp.Combine("fehlt")));
     }
 
     [Fact]

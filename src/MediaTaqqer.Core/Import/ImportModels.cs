@@ -36,9 +36,15 @@ public sealed record TitleInfo
 
     /// <summary>In der eingestellten Sprache, sonst der Originaltitel.</summary>
     public required string Title { get; init; }
+
+    /// <summary>Sprache, in der der Titel geladen wurde, z. B. „de-DE“. <c>null</c>, wenn unbekannt.</summary>
+    public string? Language { get; init; }
     public string OriginalTitle { get; init; } = string.Empty;
     public IReadOnlyList<string> OtherTitles { get; init; } = [];
     public string? OriginalLanguage { get; init; }
+
+    /// <summary>Genre-IDs von TMDb, <c>null</c>, wenn TMDb keine nennt.</summary>
+    public IReadOnlyList<int>? Genres { get; init; }
     public int? Year { get; init; }
     public string? ImdbId { get; init; }
     public int? TvdbId { get; init; }

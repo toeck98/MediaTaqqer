@@ -29,7 +29,7 @@ public sealed class ImportExecutorTests : IDisposable
     [InlineData(true)]
     public async Task MixedFolder_IsImportedWithoutTyping(bool hasSeparateLibrary)
     {
-        _fixture.HasSeparateLibrary = hasSeparateLibrary;
+        if (hasSeparateLibrary) _fixture.SeparateLibrary();
         _fixture.Add($"{DarkRelease}/Dark.S01E01.German.1080p.WEB.x264-GRP.mkv");
         _fixture.Add($"{DarkRelease}/Dark.S01E01.German.1080p.WEB.x264-GRP.de.forced.srt");
         _fixture.Add($"{DarkRelease}/Dark.S01E02.German.1080p.WEB.x264-GRP.mkv");
@@ -130,6 +130,25 @@ public sealed class ImportExecutorTests : IDisposable
     }
 
     [Fact]
+    public async Task ReplacingAcrossDisks_StaysOnTheLibraryDiskAndCanBeUndone()
+    {
+        _fixture.SeparateLibrary();
+        AddToLibrary("serien/Dark (2017)/Season 01/Dark S01E01.mkv");
+        _fixture.Add("Dark.S01E01.2160p.mkv", content: "neue Fassung");
+
+        await ImportAsync(ExistingFileChoice.Replace);
+
+        Assert.Equal(["Dark (2017)/Season 01/Dark S01E01 Titel 1.mkv"], _fixture.FilesIn("serien"));
+        Assert.Single(_fixture.FilesIn("serien/" + RecycleBin.FolderName, withRecycleBins: true), f => f.EndsWith("Dark S01E01.mkv"));
+        Assert.False(Directory.Exists(_fixture.Temp.Combine(RecycleBin.FolderName)));
+
+        var undo = await _fixture.History.UndoAsync(_fixture.History.LatestUndoable!.Id);
+        Assert.True(undo.Success, undo.Message);
+        Assert.Equal(["Dark (2017)/Season 01/Dark S01E01.mkv"], _fixture.FilesIn("serien"));
+        Assert.Equal(["Dark.S01E01.2160p.mkv"], _fixture.FilesIn("eingang"));
+    }
+
+    [Fact]
     public async Task ReplacingAFileWithTheSameName_Works()
     {
         AddToLibrary("serien/Dark (2017)/Season 01/Dark S01E01 Titel 1.mkv");
@@ -209,9 +228,12 @@ public sealed class ImportExecutorTests : IDisposable
         Assert.Equal(1, _fixture.History.LatestUndoable!.FileCount);
     }
 
-    [Fact]
-    public async Task FailedReplacement_BringsTheOldFileBack()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FailedReplacement_BringsTheOldFileBack(bool hasSeparateLibrary)
     {
+        if (hasSeparateLibrary) _fixture.SeparateLibrary();
         AddToLibrary("serien/Dark (2017)/Season 01/Dark S01E01.mkv");
         _fixture.Add("Dark.S01E01.2160p.mkv");
         var plan = await _fixture.PlanAsync(ExistingFileChoice.Replace);
@@ -293,21 +315,26 @@ public sealed class ImportExecutorTests : IDisposable
         Assert.False(plan.CanExecute);
 
         await _fixture.ConfigureAsync(_ => { });
-        _fixture.HasSeparateLibrary = true;
+        _fixture.SeparateLibrary();
         _fixture.Inbox.Mode = TransferMode.Hardlink;
         Assert.Contains("Hardlinks gehen nur", Reasons(Assert.Single(await _fixture.PlanAsync())));
     }
 
+    /// <summary>Zwischen Planen und Einsortieren kann ein Remux in der anderen Spur die Platte füllen.</summary>
     [Fact]
     public async Task FullDisk_ChangesNothing()
     {
-        _fixture.HasSeparateLibrary = true;
-        _fixture.FreeBytes = 1000;
+        _fixture.SeparateLibrary();
         _fixture.Add("Dark.S01E01.mkv");
+        var plan = await _fixture.PlanAsync();
+        _fixture.Disks.SetFree(_fixture.Temp.Combine("serien"), 1000);
 
-        await Assert.ThrowsAsync<IOException>(async () => await _fixture.ExecuteAsync(await _fixture.PlanAsync()));
+        var result = Assert.Single(await _fixture.ExecuteAsync(plan));
 
+        Assert.Equal(ImportOutcome.Failed, result.Outcome);
+        Assert.Contains("Zu wenig Speicherplatz", result.Error);
         Assert.Single(_fixture.FilesIn("eingang"));
+        Assert.Empty(Directory.GetDirectories(_fixture.Temp.Combine("serien")));
         Assert.Empty(_fixture.History.GetOperations());
     }
 
@@ -315,8 +342,8 @@ public sealed class ImportExecutorTests : IDisposable
     public async Task SeveralMatchingFolders_CanBeChosen()
     {
         AddToLibrary("serien/Dark (2017)/x.txt");
-        await _fixture.ConfigureAsync(s => s.Libraries.Add(new LibrarySettings { Kind = MediaKind.Show, Path = _fixture.Temp.Combine("filme") }));
-        AddToLibrary("filme/Dark (2017)/x.txt");
+        await _fixture.ConfigureAsync(s => s.Libraries.Add(new LibrarySettings { Kind = MediaKind.Show, Path = _fixture.Temp.Combine("serien2") }));
+        AddToLibrary("serien2/Dark (2017)/x.txt");
         _fixture.Add("Dark.S01E01.mkv");
 
         var plan = Assert.Single(await _fixture.PlanAsync());

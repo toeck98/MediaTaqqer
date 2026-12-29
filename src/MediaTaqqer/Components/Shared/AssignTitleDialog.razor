@@ -97,14 +97,37 @@
                              Label="@($"Auch für {SimilarCount} weitere {(SimilarCount == 1 ? "Datei" : "Dateien")} mit dem Namen „{Plan.Item.Name.Title}“")" />
             }
 
-            @if (_chosen == null && Folders.Count > 1)
+            @if (Usable.Count > 1 && (_chosen != null || IsPlannedTitle))
             {
-                <MudSelect @bind-Value="_folder" Label="@(Plan.FolderAlternatives.Count > 1 ? "Vorhandener Ordner" : "Zielordner für den neuen Titel")" Variant="Variant.Outlined" Margin="Margin.Dense">
-                    @foreach (var folder in Folders)
+                <MudSelect T="string" Value="_categoryId" ValueChanged="ChangeCategory" Label="Kategorie" Variant="Variant.Outlined" Margin="Margin.Dense"
+                           HelperText="@(_chosen == null ? "Gilt für alle Dateien dieses Titels im Eingang." : null)">
+                    @if (_chosen != null)
                     {
-                        <MudSelectItem Value="@folder">@Policy.ToDisplayPath(folder)</MudSelectItem>
+                        <MudSelectItem T="string" Value="@string.Empty">Vorschlag von MediaTaqqer</MudSelectItem>
+                    }
+                    @foreach (var category in Usable)
+                    {
+                        <MudSelectItem T="string" Value="@category.Id">@category.Name</MudSelectItem>
                     }
                 </MudSelect>
+                @if (IsPlannedTitle && IsOtherCategory && Plan is { IsNewTitleFolder: false, CategoryId: { } existing } && Categories.FindById(existing) is { } current)
+                {
+                    <MudAlert Severity="Severity.Warning" Dense="true">Der Titel liegt schon in „@current.Name“. Dort bleibt alles, wie es ist, die neuen Dateien kommen in einen zweiten Ordner.</MudAlert>
+                }
+            }
+
+            @if (IsPlannedTitle && Folders.Count > 1)
+            {
+                <MudSelect T="string" @bind-Value="_folder" Label="@(HasExistingFolders ? "Vorhandener Ordner" : "Zielordner für den neuen Titel")" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    @foreach (var folder in Folders)
+                    {
+                        <MudSelectItem T="string" Value="@folder">@DescribeFolder(folder)</MudSelectItem>
+                    }
+                </MudSelect>
+                @if (!HasExistingFolders && !Plan.IsNewTitleFolder && !IsOtherCategory && _kind == MediaKind.Show && _folder != null && _folder != Plan.TargetLibrary)
+                {
+                    <MudAlert Severity="Severity.Warning" Dense="true">Die Serie liegt danach auf zwei Platten.</MudAlert>
+                }
             }
         </MudStack>
     </DialogContent>
@@ -115,8 +138,11 @@
 </MudDialog>
 
 @code {
-    /// <summary>Entweder ein neuer Titel oder ein anderer Ordner.</summary>
-    public sealed record Assignment(ManualChoice? Choice, bool IncludeSimilar, string? Folder);
+    /// <summary>Entweder ein neuer Titel oder ein anderer Ort für den erkannten.</summary>
+    /// <param name="FolderPath">Vorhandener Ordner des Titels.</param>
+    /// <param name="LibraryPath">Zielordner, in dem ein neuer Ordner entsteht.</param>
+    /// <param name="CategoryId">Gewählte Kategorie, <c>null</c> überlässt sie MediaTaqqer.</param>
+    public sealed record Assignment(ManualChoice? Choice, bool IncludeSimilar, string? FolderPath, string? LibraryPath, string? CategoryId);
 
     private sealed record Hit(int Id, string Name, string OriginalName);
 
@@ -127,8 +153,10 @@
     /// <summary>So viele andere Dateien tragen denselben Titel im Namen.</summary>
     [Parameter] public int SimilarCount { get; set; }
 
-    /// <summary>Bibliotheken, die für einen neuen Titel in Frage kommen.</summary>
-    [Parameter] public IReadOnlyList<string> Libraries { get; set; } = [];
+    [Parameter] public CategorySet Categories { get; set; } = new([]);
+
+    /// <summary>Gemessener Speicher je Zielordner aus dem letzten Einlesen.</summary>
+    [Parameter] public IReadOnlyDictionary<string, Volume>? Volumes { get; set; }
 
     private MediaKind _kind;
     private string _query = string.Empty;
@@ -146,13 +174,42 @@
     private bool _includeSimilar = true;
     private string? _folder;
 
-    private IReadOnlyList<string> Folders => Plan.FolderAlternatives.Count > 1 ? Plan.FolderAlternatives : Plan.IsNewTitleFolder ? Libraries : [];
-    private bool CanApply => !_isBusy && (_chosen != null ? _season == null || _episodes.Count > 0 : _folder != null);
+    /// <summary>Leer heißt: wie MediaTaqqer vorschlägt.</summary>
+    private string _categoryId = string.Empty;
+
+    private List<LibraryCategory> Usable => Categories.GetUsable(_kind);
+
+    /// <summary>Kategorie, in die der Titel bisher käme. Leer, wenn es gerade kein Ziel gibt.</summary>
+    private string PlannedCategoryId => Plan.CategoryId ?? Plan.Selection.CategoryId ?? string.Empty;
+
+    /// <summary>Es geht um den schon erkannten Titel, nicht um einen neu gewählten.</summary>
+    private bool IsPlannedTitle => _chosen == null && Plan.Item.IsMatched && Plan.Item.Candidate.Title?.Kind == _kind;
+    private bool IsOtherCategory => _categoryId != PlannedCategoryId;
+    private bool HasExistingFolders => !IsOtherCategory && Plan.FolderAlternatives.Count > 1;
+    private bool CanSwitchSeriesDisk => !IsOtherCategory && !Plan.IsNewTitleFolder && _kind == MediaKind.Show
+        && Categories.GetFolders(_kind).Count(f => f.Category.Id == _categoryId) > 1;
+
+    private IReadOnlyList<string> Folders => HasExistingFolders ? Plan.FolderAlternatives
+        : IsOtherCategory || Plan.IsNewTitleFolder || CanSwitchSeriesDisk ? Categories.GetFolders(_kind).Where(f => f.Category.Id == _categoryId).Select(f => f.Path).ToList()
+        : [];
+
+    private string DescribeFolder(string path)
+    {
+        var display = Policy.ToDisplayPath(path);
+        return Volumes != null && Volumes.TryGetValue(path, out var volume) && volume.FreeBytes is { } free
+            ? $"{display} ({FileSizeText.Format(free)} frei)"
+            : display;
+    }
+
+    /// <summary>Auch die vorgeschlagene Kategorie lässt sich übernehmen: Das beantwortet die Nachfrage für alle Dateien des Titels.</summary>
+    private bool CanMove => IsPlannedTitle && (_folder != null || (_categoryId.Length > 0 && (IsOtherCategory || (Plan.IsNewTitleFolder && Usable.Count > 1))));
+    private bool CanApply => !_isBusy && (_chosen != null ? _season == null || _episodes.Count > 0 : CanMove);
 
     protected override async Task OnInitializedAsync()
     {
         var candidate = Plan.Item.Candidate;
         _kind = candidate.Title?.Kind ?? (Plan.Item.Name.IsEpisode ? MediaKind.Show : MediaKind.Movie);
+        _categoryId = PlannedCategoryId;
         _query = Plan.Item.Name.Title;
         if (_query.Length > 0) await SearchAsync();
     }
@@ -168,6 +225,7 @@
         _chosen = null;
         _hits = [];
         _season = null;
+        ChangeCategory(PlannedCategoryId);
         if (string.IsNullOrWhiteSpace(_query)) return;
 
         _hits = _kind == MediaKind.Show
@@ -183,7 +241,10 @@
         _orderId = _kind == MediaKind.Show ? Decisions.FindOrder(hit.Id) ?? string.Empty : string.Empty;
         _chosen = hit;
         _hits = [];
+        ChangeCategory(string.Empty);
     });
+
+    private void ChangeCategory(string id) => (_categoryId, _folder) = (id, null);
 
     private Task ChangeSeasonAsync(int? season) => RunAsync(async () =>
     {
@@ -215,6 +276,9 @@
         var choice = _chosen == null
             ? null
             : new ManualChoice(_kind, _chosen.Id, _season, _season == null ? null : _episodes.Order().ToList(), _orderId.Length == 0 ? null : _orderId);
-        MudDialog.Close(DialogResult.Ok(new Assignment(choice, _includeSimilar && _season == null, _folder)));
+        var category = _categoryId.Length == 0 ? null : _categoryId;
+        MudDialog.Close(DialogResult.Ok(choice == null && HasExistingFolders && _folder != null
+            ? new Assignment(null, false, _folder, null, null)
+            : new Assignment(choice, _includeSimilar && _season == null, null, _folder, category)));
     }
 }

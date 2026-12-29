@@ -16,11 +16,14 @@ internal sealed record TmdbMovieResult(
 
 internal sealed record TmdbShowResponse(
     int Id, string? Name, string? OriginalName, string? OriginalLanguage, DateTime? FirstAirDate, string? Overview, string? PosterPath,
-    List<TmdbSeasonResult>? Seasons, TmdbExternalIds? ExternalIds, TmdbPage<TmdbAlternativeTitle>? AlternativeTitles, TmdbTranslations? Translations);
+    List<TmdbSeasonResult>? Seasons, TmdbExternalIds? ExternalIds, TmdbPage<TmdbAlternativeTitle>? AlternativeTitles, TmdbTranslations? Translations,
+    List<TmdbGenre>? Genres);
 
 internal sealed record TmdbMovieResponse(
     int Id, string? Title, string? OriginalTitle, string? OriginalLanguage, DateTime? ReleaseDate, int? Runtime, string? ImdbId,
-    string? Overview, string? PosterPath, TmdbMovieAlternativeTitles? AlternativeTitles, TmdbTranslations? Translations);
+    string? Overview, string? PosterPath, TmdbMovieAlternativeTitles? AlternativeTitles, TmdbTranslations? Translations, List<TmdbGenre>? Genres);
+
+internal sealed record TmdbGenre(int Id);
 
 internal sealed record TmdbSeasonResult(int SeasonNumber, string? Name, int EpisodeCount, DateTime? AirDate, string? Overview, string? PosterPath);
 

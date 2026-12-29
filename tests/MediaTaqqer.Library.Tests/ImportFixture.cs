@@ -43,26 +43,15 @@ internal sealed class ImportFixture : IDisposable
         }
     }
 
-    private sealed class Volumes(string root) : DiskSpace
-    {
-        public bool HasSeparateLibrary { get; set; }
-        public long FreeBytes { get; set; } = long.MaxValue;
-
-        protected override IReadOnlyList<string> GetMounts() =>
-            HasSeparateLibrary ? [Path.GetPathRoot(root)!, Path.Combine(root, "filme"), Path.Combine(root, "serien")] : [Path.GetPathRoot(root)!];
-
-        public override long? GetFreeBytes(string path) => FreeBytes;
-    }
-
     private readonly AppDatabase _database;
     private readonly FakeDetailsReader _details = new();
-    private readonly Volumes _volumes;
     private readonly ImportPlanner _planner;
     private readonly ImportExecutor _executor;
     private readonly SettingsService _settings;
     private readonly MkvToolService _mkvTool;
 
-    public ImportFixture()
+    /// <param name="folderTimeout">So lange darf ein Zielordner zum Antworten brauchen.</param>
+    public ImportFixture(TimeSpan? folderTimeout = null)
     {
         foreach (var folder in new[] { "eingang", "filme", "serien" }) Directory.CreateDirectory(Temp.Combine(folder));
         Inbox = new InboxSettings { Path = Temp.Combine("eingang") };
@@ -78,26 +67,26 @@ internal sealed class ImportFixture : IDisposable
         var matcher = new TitleMatcher(tmdb, decisions);
         Analyzer = new ImportAnalyzer(new FileService(TestAccess.Everything), _details, matcher, EpisodeResolver, decisions);
         Catalog = new LibraryCatalog(_database);
-        Scanner = new LibraryScanner(Catalog, _settings, new FileService(TestAccess.Everything), TestAccess.Everything, _details, matcher, EpisodeResolver, tmdb, Clock);
+        var access = Access = new TestAccess(Temp.Path);
+        Scanner = new LibraryScanner(Catalog, _settings, new FileService(TestAccess.Everything), access, _details, matcher, EpisodeResolver, tmdb, Clock);
 
-        var access = new TestAccess(Temp.Path);
-        var bin = new RecycleBin(access, TestAccess.Operations);
-        _volumes = new Volumes(Temp.Path);
+        var bin = new RecycleBin(access, TestAccess.Operations, Disks);
         _mkvTool = new MkvToolService(_settings, Processes, access);
-        History = new OperationHistory(_database, TestAccess.Operations, bin, _mkvTool);
+        var transfer = new FileTransfer(access, TestAccess.Operations, Disks);
+        History = new OperationHistory(_database, TestAccess.Operations, bin, transfer, Disks, _mkvTool);
         History.Initialize();
-        _planner = new ImportPlanner(_settings, access, _details, _volumes, Catalog);
-        _executor = new ImportExecutor(TestAccess.Operations, new FileTransfer(access, TestAccess.Operations, _volumes), bin, _volumes, History);
+        _planner = new ImportPlanner(_settings, access, _details, Disks, bin, Catalog, matcher, EpisodeResolver) { FolderTimeout = folderTimeout ?? TimeSpan.FromSeconds(15) };
+        _executor = new ImportExecutor(TestAccess.Operations, transfer, bin, Disks, History, access);
         Renamer = new TitleRenamer(_settings, Catalog, Scanner, new RenameService(TestAccess.Operations), TestAccess.Operations, History);
         Compliance = new MkvComplianceService(_mkvTool, new FileService(TestAccess.Everything), presetDirectory: Temp.Combine("daten", "presets"));
         Tracks = new LibraryTracks(Catalog, Scanner, Compliance, _mkvTool, _settings, History);
         Duplicates = new DuplicateAdvisor(Scanner, bin, History);
-        Remuxer = new LibraryRemuxer(Catalog, Scanner, Tracks, _mkvTool, TestAccess.Operations, bin, _volumes, History);
+        Remuxer = new LibraryRemuxer(Catalog, Scanner, Tracks, _mkvTool, TestAccess.Operations, bin, Disks, History);
         Sessions = new InboxSessions(() => new InboxSession(Analyzer, _planner, _executor, Catalog, Scanner));
         Watcher = new InboxWatcher(_settings, TestAccess.Everything, Clock);
         Tmdb = tmdb;
 
-        Server.BodyFor = new TmdbCatalog()
+        Server.BodyFor = TmdbData
             .AddShow(1, "Dark", 2017, new() { [1] = TmdbCatalog.Episodes(10), [2] = TmdbCatalog.Episodes(8), [3] = TmdbCatalog.Episodes(8) }, runtime: 50)
             .AddShow(2, "Haus des Geldes", 2017, new() { [1] = TmdbCatalog.Episodes(13) }, original: "La casa de papel", language: "es", others: ["Money Heist"])
             .AddShow(3, "Das Büro", 2005, new() { [0] = TmdbCatalog.Episodes(3), [1] = TmdbCatalog.Episodes(6) }, original: "The Office", popularity: 90)
@@ -113,6 +102,8 @@ internal sealed class ImportFixture : IDisposable
             .Answer;
     }
 
+    /// <summary>Der Bestand hinter <see cref="Server"/>. Tests ergänzen ihn, z. B. um Übersetzungen.</summary>
+    public TmdbCatalog TmdbData { get; } = new();
     public TempDirectory Temp { get; } = new();
     public StubTmdbServer Server { get; } = new();
     public ImportAnalyzer Analyzer { get; }
@@ -153,9 +144,26 @@ internal sealed class ImportFixture : IDisposable
     public SettingsService Settings => _settings;
     public InboxSettings Inbox { get; }
 
-    /// <summary>Film- und Serienordner liegen auf einem anderen Laufwerk als der Eingang.</summary>
-    public bool HasSeparateLibrary { set => _volumes.HasSeparateLibrary = value; }
-    public long FreeBytes { set => _volumes.FreeBytes = value; }
+    public TestAccess Access { get; }
+
+    /// <summary>Zu Beginn liegt alles auf einem Laufwerk.</summary>
+    public FakeDisks Disks { get; } = new();
+
+    /// <summary>Legt einen Ordner an, der ein eigenes Laufwerk ist.</summary>
+    public string AddDisk(string folder, long? freeBytes = FakeDisks.Plenty, long? totalBytes = null)
+    {
+        var path = Temp.Combine(folder.Split('/'));
+        Directory.CreateDirectory(path);
+        Disks.Add(path, freeBytes, totalBytes: totalBytes);
+        return path;
+    }
+
+    /// <summary>Film- und Serienordner liegen auf anderen Laufwerken als der Eingang.</summary>
+    public void SeparateLibrary(long? freeBytes = FakeDisks.Plenty)
+    {
+        AddDisk("filme", freeBytes);
+        AddDisk("serien", freeBytes);
+    }
 
     public Task ConfigureAsync(Action<AppSettings> change)
     {
@@ -186,19 +194,25 @@ internal sealed class ImportFixture : IDisposable
     public async Task<List<ImportPlanItem>> PlanAsync(ExistingFileChoice choice = ExistingFileChoice.Ask) =>
         await PlanAsync((await AnalyzeAsync()).Select(i => new ImportSelection(i, choice)));
 
-    public Task<List<ImportPlanItem>> PlanAsync(IEnumerable<ImportSelection> selections) => _planner.PlanAsync(selections.ToList(), Inbox.Mode, new LibrarySnapshot());
+    public Task<List<ImportPlanItem>> PlanAsync(IEnumerable<ImportSelection> selections) => _planner.PlanAsync(selections.ToList(), Inbox, new LibrarySnapshot());
 
     public Task<List<ImportFileResult>> ExecuteAsync(IReadOnlyList<ImportPlanItem> plan, IProgress<int>? progress = null, CancellationToken ct = default) =>
         _executor.ExecuteAsync(plan, Inbox, progress, ct);
 
-    /// <summary>Alle Dateien unter einem Ordner, mit „/“ als Trenner.</summary>
-    public List<string> FilesIn(string folder) => !Directory.Exists(Temp.Combine(folder))
+    /// <summary>Alle Dateien unter einem Ordner, mit „/“ als Trenner. Auf eigenen Laufwerken liegt der Papierkorb mit darin.</summary>
+    public List<string> FilesIn(string folder, bool withRecycleBins = false) => !Directory.Exists(Temp.Combine(folder))
         ? []
         : Directory.GetFiles(Temp.Combine(folder), "*", SearchOption.AllDirectories)
-            .Select(f => Path.GetRelativePath(Temp.Combine(folder), f).Replace('\\', '/')).Order(StringComparer.Ordinal).ToList();
+            .Select(f => Path.GetRelativePath(Temp.Combine(folder), f).Replace('\\', '/'))
+            .Where(f => withRecycleBins || !f.Split('/').Contains(RecycleBin.FolderName))
+            .Order(StringComparer.Ordinal).ToList();
 
-    /// <summary>Namen der Dateien im Papierkorb.</summary>
-    public List<string> Discarded => FilesIn(RecycleBin.FolderName).Select(f => f.Split('/')[^1]).Where(f => f != ".ignore").ToList();
+    /// <summary>Namen der Dateien in den Papierkörben aller Laufwerke.</summary>
+    public List<string> Discarded => FilesIn(".", withRecycleBins: true)
+        .Where(f => f.Split('/').Contains(RecycleBin.FolderName))
+        .Select(f => f.Split('/')[^1])
+        .Where(f => f != ".ignore")
+        .ToList();
 
     public void Dispose()
     {

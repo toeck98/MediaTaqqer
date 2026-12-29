@@ -1,7 +1,9 @@
 @page "/inbox"
 @inherits JobPage
+@using MediaTaqqer.Core.Placement
 @inject InboxSessions Sessions
 @inject SettingsService SettingsService
+@inject TitleMover TitleMover
 @inject IFileAccessPolicy Policy
 @inject IDialogService DialogService
 @inject ISnackbar Snackbar
@@ -22,7 +24,7 @@
     return;
 }
 
-@if (_settings.Inboxes.Count == 0 || _settings.Libraries.Count == 0 || string.IsNullOrWhiteSpace(_settings.TmdbApiKey))
+@if (_settings.Inboxes.Count == 0 || _categories.GetFolders().Count == 0 || string.IsNullOrWhiteSpace(_settings.TmdbApiKey))
 {
     <MudAlert Severity="Severity.Info" Class="mb-4">
         Für den Eingang fehlt noch: @string.Join(", ", MissingSettings()). Das stellst du in den <MudLink Href="/settings">Einstellungen</MudLink> ein.
@@ -85,14 +87,48 @@
                 <MudMenuItem OnClick="@(() => ChooseAsync(Undecided.Where(r => r.Plan.CanReplace).ToList(), ExistingFileChoice.Replace))">Ersetzen</MudMenuItem>
             </MudMenu>
         }
+        @if (BatchTargets.Count > 0)
+        {
+            <MudMenu Label="Neue Titel nach …" Variant="Variant.Outlined" Color="Color.Primary" Disabled="IsBlocked" EndIcon="@Icons.Material.Filled.ArrowDropDown">
+                @foreach (var target in BatchTargets)
+                {
+                    <MudMenuItem @key="@($"{target.CategoryId}|{target.LibraryPath}")" OnClick="@(() => SetNewTitlesTargetAsync(target.CategoryId, target.LibraryPath))">
+                        @target.Label
+                    </MudMenuItem>
+                }
+            </MudMenu>
+        }
         <MudButton Variant="Variant.Filled"
                    Color="Color.Success"
                    StartIcon="@Icons.Material.Filled.DriveFileMove"
-                   Disabled="@(IsBlocked || SelectedCount == 0)"
+                   Disabled="@(IsBlocked || SelectedCount == 0 || HasOverbooking)"
                    OnClick="Import">
             @(SelectedCount == 1 ? "1 Datei einsortieren" : $"{SelectedCount} Dateien einsortieren")
         </MudButton>
     </div>
+
+    @if (StorageBars.Count > 0 && (StorageBars.Count > 1 || HasOverbooking))
+    {
+        <MudPaper Class="pa-3 mb-3 storage-bars" Elevation="0" Outlined="true">
+            <MudStack Spacing="2">
+                @foreach (var bar in StorageBars)
+                {
+                    <div @key="bar.Key">
+                        <div class="d-flex justify-space-between align-center">
+                            <MudText Typo="Typo.caption" Color="@(bar.IsOverbooked ? Color.Error : Color.Default)" Class="font-weight-bold">@bar.Label</MudText>
+                            <MudText Typo="Typo.caption" Color="@(bar.IsOverbooked ? Color.Error : Color.Secondary)">
+                                @DescribeBar(bar)
+                            </MudText>
+                        </div>
+                        @if (bar.UsedPercentAfter is { } percent)
+                        {
+                            <MudProgressLinear Value="percent" Color="@(bar.IsOverbooked ? Color.Error : percent > 90 ? Color.Warning : Color.Primary)" Rounded="true" Size="Size.Small" />
+                        }
+                    </div>
+                }
+            </MudStack>
+        </MudPaper>
+    }
 
     <MudTable Items="VisibleRows" Dense="true" Hover="true" Elevation="1" RowsPerPage="50" Breakpoint="Breakpoint.Md">
         <HeaderContent>
@@ -128,15 +164,24 @@
                     }
                     else if (context.Plan.Item.Candidate.Title is { } title)
                     {
+                        var category = context.Plan.CategoryId is { } id ? _categories.FindById(id) : null;
                         <MudText Typo="Typo.body2" Class="font-weight-bold">
-                            <MudIcon Icon="@(title.Kind == MediaKind.Movie ? Icons.Material.Filled.Movie : Icons.Material.Filled.Tv)" Size="Size.Small" Class="mr-1" />
+                            <CategoryIcon Category="category" Kind="title.Kind" Class="mr-1" />
                             @title.DisplayName @DescribeEpisodes(context.Plan)
                         </MudText>
                         @if (context.Plan.TargetPath is { } target)
                         {
                             <MudText Typo="Typo.caption" Color="Color.Secondary" Style="overflow-wrap: anywhere;">
-                                @Policy.ToDisplayPath(target)@(context.Plan.IsNewTitleFolder ? " (neuer Ordner)" : "")
+                                @(category == null ? "" : $"{category.Name} · ")@Policy.ToDisplayPath(target)@(context.Plan.IsNewTitleFolder ? " (neuer Ordner)" : "")
                             </MudText>
+                        }
+                        @if (context.Plan.CategoryReason is { } reason)
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block category-reason">@reason</MudText>
+                        }
+                        @if (context.Plan.PlacementReason is { } placement)
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block placement-reason" Style="overflow-wrap: anywhere;">@placement</MudText>
                         }
                     }
                     else
@@ -160,6 +205,13 @@
                         @foreach (var issue in context.Plan.Issues)
                         {
                             <MudText Typo="Typo.body2" Color="@LevelColor(issue.Level)" Style="overflow-wrap: anywhere;">@issue.Message</MudText>
+                        }
+                        @if (GetMoveOffer(context.Plan) is { } moveOffer)
+                        {
+                            <MudButton Variant="Variant.Text" Size="Size.Small" Color="Color.Primary" StartIcon="@Icons.Material.Filled.DriveFileMove"
+                                       Disabled="IsBlocked" Class="mt-1 px-1" OnClick="@(() => MoveSeriesAsync(context.Plan, moveOffer))">
+                                Serie komplett nach @Policy.ToDisplayPath(moveOffer) umziehen
+                            </MudButton>
                         }
                         @if (context.Plan.IsDuplicate || context.Plan.Existing.Count > 0)
                         {
@@ -219,6 +271,7 @@
     protected override string JobKey => InboxJobs.JobKey;
 
     private AppSettings? _settings;
+    private CategorySet _categories = new([]);
     private string _inboxPath = string.Empty;
     private InboxSession _session = null!;
     private View _view;
@@ -230,6 +283,10 @@
     private int SelectedCount => Session.Rows.Count(r => r.IsSelected);
     private List<InboxRow> VisibleRows => Session.Rows.Where(r => Matches(r, _view)).ToList();
     private List<InboxRow> Undecided => Session.Rows.Where(r => r.Plan.NeedsChoice).ToList();
+
+    private IReadOnlyList<VolumeBar> StorageBars => BuildStorageBars();
+    private bool HasOverbooking => StorageBars.Any(b => b.IsOverbooked);
+    private List<(string CategoryId, string LibraryPath, string Label)> BatchTargets => BuildBatchTargets();
 
     private bool? AreAllSelected
     {
@@ -247,8 +304,17 @@
 
         // Am ehesten interessiert der Ordner, in dem etwas wartet
         Open((settings.Inboxes.Find(i => Sessions.Get(i.Path).Rows.Count > 0) ?? settings.Inboxes.FirstOrDefault())?.Path ?? string.Empty);
+        _categories = settings.GetCategories();
         _settings = settings;
+        SettingsService.OnSettingsChanged += ReloadCategories;
     }
+
+    /// <summary>In einem anderen Fenster können Kategorien dazukommen oder anders heißen.</summary>
+    private void ReloadCategories() => _ = InvokeAsync(async () =>
+    {
+        _categories = (await SettingsService.GetSettingsAsync()).GetCategories();
+        StateHasChanged();
+    });
 
     private void Open(string inboxPath)
     {
@@ -261,6 +327,7 @@
     public override void Dispose()
     {
         if (_session != null) _session.OnChanged -= Refresh;
+        SettingsService.OnSettingsChanged -= ReloadCategories;
         base.Dispose();
     }
 
@@ -269,7 +336,7 @@
     private IEnumerable<string> MissingSettings()
     {
         if (_settings!.Inboxes.Count == 0) yield return "ein Eingangsordner";
-        if (_settings.Libraries.Count == 0) yield return "ein Zielordner";
+        if (_categories.GetFolders().Count == 0) yield return "ein Zielordner";
         if (string.IsNullOrWhiteSpace(_settings.TmdbApiKey)) yield return "der API-Key für TMDb";
     }
 
@@ -316,24 +383,121 @@
         {
             { d => d.Plan, plan },
             { d => d.SimilarCount, similar.Count },
-            { d => d.Libraries, _settings!.Libraries.Where(l => l.Kind == kind).Select(l => l.Path).ToList() }
+            { d => d.Categories, _categories },
+            { d => d.Volumes, Session.Volumes }
         };
         var dialog = await DialogService.ShowAsync<AssignTitleDialog>(null, parameters);
         if (await dialog.Result is not { Canceled: false, Data: AssignTitleDialog.Assignment assignment }) return;
 
         if (assignment.Choice is { } choice)
         {
-            await ChangeAsync(() => Session.AssignAsync([row.Path, .. assignment.IncludeSimilar ? similar : []], choice));
+            await ChangeAsync(() => Session.AssignAsync([row.Path, .. assignment.IncludeSimilar ? similar : []], choice, assignment.CategoryId));
             return;
         }
 
-        // Ein anderer Ordner gilt für den ganzen Titel, sonst landen Folgen verstreut
+        // Eine andere Kategorie oder ein anderer Ordner gilt für den ganzen Titel, sonst landen Folgen verstreut
         var sameTitle = Session.Rows
             .Where(r => r.Plan.Item.Candidate.Title is { } title && title.Kind == kind && title.TmdbId == plan.Item.Candidate.Title!.TmdbId)
             .Select(r => r.Path)
             .ToHashSet();
-        var isExisting = plan.FolderAlternatives.Contains(assignment.Folder!);
-        await ChangeAsync(() => Session.SetFolderAsync(sameTitle, isExisting ? assignment.Folder : null, isExisting ? null : assignment.Folder));
+        await ChangeAsync(() => Session.SetFolderAsync(sameTitle, assignment.FolderPath, assignment.LibraryPath, assignment.CategoryId));
+    }
+
+    private IReadOnlyList<VolumeBar> BuildStorageBars()
+    {
+        var usages = new List<VolumeUsage>();
+        foreach (var row in Session.Rows.Where(r => r.IsSelected))
+        {
+            var plan = row.Plan;
+            if (plan.TargetLibrary is not { } lib || Session.IsFreeMove(plan)) continue;
+            if (!Session.Volumes.TryGetValue(lib, out var volume)) continue;
+            usages.Add(new VolumeUsage(lib, volume, plan.RequiredBytes, Policy.ToDisplayPath(lib)));
+        }
+
+        return SpaceSummary.Summarize(usages);
+    }
+
+    private static string DescribeBar(VolumeBar bar)
+    {
+        if (bar.FreeBytes is not { } free) return "Speicher unbekannt";
+        if (bar.IsOverbooked) return $"{FileSizeText.Format(free)} frei, es fehlen {FileSizeText.Format(bar.ShortfallBytes)}";
+        return $"{FileSizeText.Format(free)} frei, danach {FileSizeText.Format(bar.AfterBytes!.Value)}";
+    }
+
+    private List<(string CategoryId, string LibraryPath, string Label)> BuildBatchTargets()
+    {
+        var newCategories = Session.Rows
+            .Where(r => r.IsSelected && r.Plan.IsNewTitleFolder && r.Plan.CategoryId != null)
+            .Select(r => r.Plan.CategoryId!)
+            .Distinct()
+            .ToList();
+        var targets = new List<(string, string, string)>();
+        foreach (var categoryId in newCategories)
+        {
+            var category = _categories.FindById(categoryId);
+            if (category == null || category.Folders.Count < 2) continue;
+            foreach (var folder in category.Folders)
+            {
+                var free = Session.Volumes.TryGetValue(folder.Path, out var v) && v.FreeBytes is { } b ? $" ({FileSizeText.Format(b)} frei)" : string.Empty;
+                var prefix = newCategories.Count > 1 ? $"{category.Name}: " : string.Empty;
+                targets.Add((category.Id, folder.Path, $"{prefix}{Policy.ToDisplayPath(folder.Path)}{free}"));
+            }
+        }
+
+        return targets;
+    }
+
+    private Task SetNewTitlesTargetAsync(string categoryId, string libraryPath)
+    {
+        var paths = Session.Rows
+            .Where(r => r.IsSelected && r.Plan.IsNewTitleFolder && r.Plan.CategoryId == categoryId)
+            .Select(r => r.Path)
+            .ToHashSet();
+        return paths.Count == 0 ? Task.CompletedTask : ChangeAsync(() => Session.SetFolderAsync(paths, null, libraryPath, categoryId));
+    }
+
+    private string? GetMoveOffer(ImportPlanItem plan)
+    {
+        if (plan.IsNewTitleFolder || plan.TitleFolder == null || plan.CategoryId == null || plan.Item.Candidate.Title?.Kind != MediaKind.Show) return null;
+        if (!plan.Issues.Any(i => i.Level == ImportLevel.Blocked && i.Message.StartsWith("Auf ", StringComparison.Ordinal))) return null;
+        var category = _categories.FindById(plan.CategoryId);
+        if (category == null || category.Folders.Count < 2) return null;
+
+        return category.Folders
+            .Select(f => f.Path)
+            .Where(p => !string.Equals(PathText.Normalize(p), PathText.Normalize(plan.TargetLibrary ?? p), PathText.Comparison) || plan.TargetLibrary == null)
+            .OrderByDescending(p => Session.Volumes.TryGetValue(p, out var v) ? v.FreeBytes ?? -1 : -1)
+            .FirstOrDefault(p => Session.Volumes.TryGetValue(p, out var v) && v.FreeBytes is > 0);
+    }
+
+    private async Task MoveSeriesAsync(ImportPlanItem plan, string targetLibrary)
+    {
+        var sourceFolder = plan.TitleFolder!;
+        var titleName = plan.Item.Candidate.Title?.DisplayName ?? Path.GetFileName(sourceFolder);
+        var confirm = await DialogService.ShowMessageBoxAsync(
+            "Serie komplett umziehen",
+            $"„{titleName}“ vollständig von {Policy.ToDisplayPath(sourceFolder)} nach {Policy.ToDisplayPath(targetLibrary)} verschieben? Danach wird der Eingang neu eingelesen.",
+            yesText: "Umziehen", cancelText: "Abbrechen");
+        if (confirm != true) return;
+
+        var extraBytes = Session.Rows
+            .Where(r => r.Plan.TitleFolder != null && string.Equals(PathText.Normalize(r.Plan.TitleFolder), PathText.Normalize(sourceFolder), PathText.Comparison))
+            .Sum(r => r.Plan.RequiredBytes);
+        var inbox = _settings!.Inboxes.First(i => i.Path == _inboxPath).Clone();
+        var session = Session;
+        StartJob($"Serie „{titleName}“ umziehen", JobLane.Foreground, async (progress, ct) =>
+        {
+            var result = await TitleMover.MoveAsync(MediaKind.Show, sourceFolder, targetLibrary, extraBytes, progress, ct);
+            if (!result.Succeeded)
+            {
+                return new JobOutcome(
+                    $"{result.MovedFiles} Dateien verschoben, Umzug unvollständig.",
+                    result.Errors.Select(e => (titleName, e)).ToList());
+            }
+
+            await session.ReadAsync(inbox, null, ct);
+            return new JobOutcome($"„{titleName}“ komplett nach {Policy.ToDisplayPath(targetLibrary)} umgezogen ({result.MovedFiles} Dateien).");
+        });
     }
 
     private async Task ChangeAsync(Func<Task> change)

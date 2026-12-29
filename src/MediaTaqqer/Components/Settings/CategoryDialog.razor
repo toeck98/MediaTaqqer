@@ -1,0 +1,324 @@
+@using System.Globalization
+@using MediaTaqqer.Core.FileSystem
+@using MediaTaqqer.Core.Placement
+@implements IDisposable
+@inject LibraryJobs LibraryJobs
+@inject JobService Jobs
+@inject DiskSpace DiskSpace
+@inject IFileAccessPolicy Policy
+
+@* Eine Kategorie anlegen oder ändern, liefert sie bei „Übernehmen“. Gespeichert wird mit den übrigen Einstellungen. *@
+<MudDialog>
+    <TitleContent>
+        <MudText Typo="Typo.h6">@(IsNew ? "Neue Kategorie" : "Kategorie bearbeiten")</MudText>
+    </TitleContent>
+    <DialogContent>
+        <MudStack Spacing="4">
+            @if (IsNew && CanChangeKind)
+            {
+                <div>
+                    <MudText Typo="Typo.subtitle2">Vorlage</MudText>
+                    <MudToggleGroup T="string" Value="_template" ValueChanged="ApplyTemplate" Color="Color.Primary" Size="Size.Small">
+                        @foreach (var template in CategoryTemplates.All)
+                        {
+                            <MudToggleItem @key="template.Key" Value="@template.Key">@template.Label</MudToggleItem>
+                        }
+                    </MudToggleGroup>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Füllt Symbol, Regel und Profil aus. Alles bleibt änderbar.</MudText>
+                </div>
+            }
+            <MudTextField @bind-Value="Category.Name" Label="Name" Immediate="true" AutoFocus="true" MaxLength="60" Variant="Variant.Outlined" Margin="Margin.Dense" />
+
+            @if (CanChangeKind)
+            {
+                <div>
+                    <MudToggleGroup T="MediaKind" Value="Category.Kind" ValueChanged="SetKind" Color="Color.Primary" Size="Size.Small">
+                        <MudToggleItem Value="MediaKind.Show">Serien</MudToggleItem>
+                        <MudToggleItem Value="MediaKind.Movie">Filme</MudToggleItem>
+                    </MudToggleGroup>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Das lässt sich später nicht mehr ändern. Dokus als Serie und als Film brauchen zwei Kategorien.</MudText>
+                </div>
+            }
+
+            <div>
+                <MudText Typo="Typo.subtitle2">Symbol</MudText>
+                <div class="d-flex flex-wrap">
+                    @foreach (var icon in CategoryStyles.Icons)
+                    {
+                        var isChosen = CategoryStyles.GetIconKey(Category.Icon, Category.Kind) == icon.Key;
+                        <MudIconButton @key="icon.Key" Icon="@icon.Value" Color="@(isChosen ? Color.Primary : Color.Default)" Variant="@(isChosen ? Variant.Outlined : Variant.Text)"
+                                       aria-label="@($"Symbol {icon.Label}")" aria-pressed="@(isChosen ? "true" : "false")" title="@icon.Label" OnClick="@(() => Category.Icon = icon.Key)" />
+                    }
+                </div>
+            </div>
+
+            <div>
+                <MudText Typo="Typo.subtitle2">Farbe</MudText>
+                <div class="d-flex flex-wrap">
+                    <MudIconButton Icon="@Icons.Material.Filled.FormatColorReset" Variant="@(ChosenColor == null ? Variant.Outlined : Variant.Text)"
+                                   aria-label="Keine Farbe" aria-pressed="@(ChosenColor == null ? "true" : "false")" title="Keine Farbe" OnClick="@(() => Category.Color = null)" />
+                    @foreach (var color in CategoryStyles.Colors)
+                    {
+                        var isChosen = ChosenColor == color.Value;
+                        <MudIconButton @key="color.Key" Icon="@(isChosen ? Icons.Material.Filled.CheckCircle : Icons.Material.Filled.Circle)" Style="@($"color: {color.Value};")"
+                                       aria-label="@($"Farbe {color.Label}")" aria-pressed="@(isChosen ? "true" : "false")" title="@color.Label" OnClick="@(() => Category.Color = color.Key)" />
+                    }
+                </div>
+            </div>
+
+            <div>
+                <MudText Typo="Typo.subtitle2" Class="mb-2">Ordner</MudText>
+                @if (LibraryJobs.IsLibraryInUse)
+                {
+                    <MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">Bibliothek oder Eingang arbeiten gerade. Die Ordner lassen sich danach wieder ändern.</MudAlert>
+                }
+                <MudStack Spacing="2">
+                    @foreach (var folder in Category.Folders)
+                    {
+                        <div @key="folder">
+                            <div class="d-flex align-center gap-1">
+                                <FolderField @bind-Value="folder.Path" Label="Ordner" DialogTitle="Zielordner auswählen" Disabled="LibraryJobs.IsLibraryInUse" />
+                                @if (Category.Folders.Count > 1)
+                                {
+                                    <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small" aria-label="Ordner nach oben" Disabled="@(LibraryJobs.IsLibraryInUse || folder == Category.Folders[0])"
+                                                   OnClick="@(() => MoveUp(folder))" />
+                                }
+                                <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" aria-label="Ordner entfernen" Disabled="LibraryJobs.IsLibraryInUse"
+                                               OnClick="@(() => Category.Folders.Remove(folder))" />
+                            </div>
+                            @if (DescribeFolderVolume(folder.Path) is { } volumeText)
+                            {
+                                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="ml-1">@volumeText</MudText>
+                            }
+                        </div>
+                    }
+                </MudStack>
+                <MudButton Size="Size.Small" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" Class="mt-1" Disabled="LibraryJobs.IsLibraryInUse"
+                           OnClick="@(() => Category.Folders.Add(new CategoryFolder()))">Ordner hinzufügen</MudButton>
+                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">Vorhandene Titel findet MediaTaqqer in allen Ordnern und lässt sie dort.</MudText>
+                @if (Category.Folders.Count > 1)
+                {
+                    <MudSelect T="PlacementStrategy" @bind-Value="Category.Strategy" Label="Neue Titel kommen" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3"
+                               HelperText="Neue Folgen bleiben bei ihrer Serie.">
+                        <MudSelectItem T="PlacementStrategy" Value="PlacementStrategy.MostFreeSpace">Dorthin, wo am meisten frei ist</MudSelectItem>
+                        <MudSelectItem T="PlacementStrategy" Value="PlacementStrategy.MostFreePercent">Dorthin, wo anteilig am meisten frei ist</MudSelectItem>
+                        <MudSelectItem T="PlacementStrategy" Value="PlacementStrategy.ListOrder">Der Reihe nach, wie oben aufgelistet</MudSelectItem>
+                        <MudSelectItem T="PlacementStrategy" Value="PlacementStrategy.Ask">Erst nach Rückfrage im Eingang</MudSelectItem>
+                    </MudSelect>
+                }
+            </div>
+
+            <ProfileSettingsEditor Category="Category" />
+
+            <MudExpansionPanels Elevation="0" Outlined="true">
+                <MudExpansionPanel Text="Abweichend von den Vorgaben" @bind-Expanded="_showsOverrides">
+                    <MudStack Spacing="3">
+                        <MudSelect T="string" Value="@(Category.TitleLanguage ?? GlobalLanguage)" ValueChanged="SetTitleLanguage" Label="Titelsprache" Variant="Variant.Outlined" Margin="Margin.Dense"
+                                   HelperText="Für Titel und Folgen. Die Bibliothek lädt sie beim nächsten Einlesen neu.">
+                            <MudSelectItem T="string" Value="GlobalLanguage">Wie global: @TitleLanguages.Describe(Settings.GetTitleLanguage())</MudSelectItem>
+                            @foreach (var code in _languages)
+                            {
+                                <MudSelectItem T="string" Value="code">@TitleLanguages.Describe(code)</MudSelectItem>
+                            }
+                        </MudSelect>
+                        <div>
+                            <MudSwitch T="bool" Value="@(Category.Naming != null)" ValueChanged="SetOwnNaming" Color="Color.Primary" Label="Eigene Vorlagen" />
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                Für Ordner- und Dateinamen im Eingang und beim Umbenennen. Vorhandene Dateien behalten ihren Namen.
+                            </MudText>
+                        </div>
+                        @if (Category.Naming is { } naming)
+                        {
+                            <LibraryNamingEditor Naming="naming" Kind="Category.Kind" ReplaceUmlauts="Settings.ReplaceUmlauts" />
+                        }
+                        <div>
+                            <MudText Typo="Typo.subtitle2">Regeln für den Eingang</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                Neue @CategoryStyles.GetKindName(Category.Kind), die dazu passen, sortiert der Eingang von selbst hierher. Ist beides
+                                gesetzt, muss beides zutreffen. Vorhandene Titel bleiben, wo sie sind.
+                            </MudText>
+                        </div>
+                        <MudSelect T="string" MultiSelection="true" SelectedValues="Category.Rules.OriginalLanguages" SelectedValuesChanged="SetOriginalLanguages"
+                                   Label="Originalsprache" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true"
+                                   MultiSelectionTextFunc="@(codes => string.Join(", ", (codes ?? []).Select(code => TmdbLanguages.GetName(code!))))">
+                            @foreach (var code in _originalLanguages)
+                            {
+                                <MudSelectItem T="string" Value="code">@TmdbLanguages.GetName(code)</MudSelectItem>
+                            }
+                        </MudSelect>
+                        <MudSelect T="int" MultiSelection="true" SelectedValues="Category.Rules.Genres" SelectedValuesChanged="SetGenres"
+                                   Label="Genre" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true"
+                                   MultiSelectionTextFunc="DescribeGenres">
+                            @foreach (var genre in TmdbGenres.For(Category.Kind))
+                            {
+                                <MudSelectItem T="int" @key="genre.Id" Value="genre.Id">@genre.Name</MudSelectItem>
+                            }
+                        </MudSelect>
+                    </MudStack>
+                </MudExpansionPanel>
+            </MudExpansionPanels>
+
+            <div>
+                <MudSwitch T="bool" Value="@(Category.IsDefault || IsOnlyDefault)" ValueChanged="@(value => Category.IsDefault = value)" Color="Color.Primary" Disabled="IsOnlyDefault" Label="Auffangkategorie" />
+                <MudText Typo="Typo.caption" Color="Color.Secondary">
+                    Hierhin schlägt der Eingang neue @CategoryStyles.GetKindName(Category.Kind) vor, solange du nichts anderes wählst.
+                    @if (IsOnlyDefault)
+                    {
+                        <text>Um das zu ändern, schalte es bei einer anderen Kategorie ein.</text>
+                    }
+                </MudText>
+            </div>
+
+            @if (_problem != null)
+            {
+                <MudAlert Severity="Severity.Error" Dense="true">@_problem</MudAlert>
+            }
+        </MudStack>
+    </DialogContent>
+    <DialogActions>
+        <MudButton OnClick="@(() => MudDialog.Cancel())">Abbrechen</MudButton>
+        <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="Apply">Übernehmen</MudButton>
+    </DialogActions>
+</MudDialog>
+
+@code {
+    [CascadingParameter] private IMudDialogInstance MudDialog { get; set; } = null!;
+
+    /// <summary>Kopie, die direkt bearbeitet wird. Ohne Kennung ist sie neu.</summary>
+    [Parameter, EditorRequired] public LibraryCategory Category { get; set; } = null!;
+
+    /// <summary>Einstellungen, zu denen sie gehören wird. Sie bleiben hier unverändert.</summary>
+    [Parameter, EditorRequired] public AppSettings Settings { get; set; } = null!;
+
+    /// <summary>Stand der zuletzt gespeicherten Einstellungen.</summary>
+    [Parameter, EditorRequired] public AppSettings Saved { get; set; } = null!;
+    [Parameter] public bool CanChangeKind { get; set; }
+
+    /// <summary>Auswahl ohne eigene Sprache.</summary>
+    private const string GlobalLanguage = "global";
+
+    private string? _problem;
+    private bool _showsOverrides;
+    private string _template = CategoryTemplates.Empty.Key;
+    private List<string> _languages = [];
+    private List<string> _originalLanguages = [];
+    private Dictionary<string, Volume> _volumes = [];
+    private CancellationTokenSource _volumeCts = new();
+
+    private bool IsNew => Category.Id.Length == 0;
+    private string? ChosenColor => CategoryStyles.GetColor(Category.Color);
+
+    /// <summary>Eine Auffangkategorie gibt es immer, sie wechselt nur.</summary>
+    private bool IsOnlyDefault => Settings.Categories.Exists(c => c.Id == Category.Id && c.IsDefault) || !Settings.Categories.Exists(c => c.Id != Category.Id && c.Kind == Category.Kind);
+
+    protected override void OnInitialized()
+    {
+        // Wer schon etwas abweichend eingestellt hat, soll es sehen
+        _showsOverrides = Category.Naming != null || Category.TitleLanguage != null || !Category.Rules.IsEmpty;
+        // Eine von Hand eingetragene Sprache bleibt wählbar
+        _languages = TitleLanguages.Codes.Append(Category.TitleLanguage).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        _originalLanguages = TmdbLanguages.Codes.Concat(Category.Rules.OriginalLanguages).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        Jobs.OnChanged += Refresh;
+        _ = LoadVolumesAsync(_volumeCts.Token);
+    }
+
+    private async Task LoadVolumesAsync(CancellationToken ct)
+    {
+        var paths = Category.Folders.Select(f => f.Path).Where(p => !string.IsNullOrWhiteSpace(p)).Distinct().ToList();
+        if (paths.Count == 0) return;
+
+        try
+        {
+            var measured = await Task.Run(() => DiskSpace.GetVolumes(paths), ct);
+            if (ct.IsCancellationRequested) return;
+            _volumes = paths.Zip(measured).ToDictionary(pair => pair.First, pair => pair.Second, StringComparer.Ordinal);
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private string? DescribeFolderVolume(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !_volumes.TryGetValue(path, out var volume)) return null;
+        var sameAs = _volumes
+            .FirstOrDefault(kvp => kvp.Key != path && volume.Id != null && kvp.Value.Id == volume.Id);
+        if (sameAs.Key != null) return $"dieselbe Platte wie {Policy.ToDisplayPath(sameAs.Key)}";
+        if (volume.FreeBytes is not { } free) return null;
+        return volume.TotalBytes is { } total
+            ? $"{FileSizeText.Format(free)} von {FileSizeText.Format(total)} frei"
+            : $"{FileSizeText.Format(free)} frei";
+    }
+
+    private void ApplyTemplate(string? key)
+    {
+        if (CategoryTemplates.All.FirstOrDefault(t => t.Key == key) is not { } template) return;
+
+        _template = template.Key;
+        template.ApplyTo(Category);
+        // Die vorausgefüllte Regel soll zu sehen sein
+        _showsOverrides |= !Category.Rules.IsEmpty;
+    }
+
+    /// <summary>Serien und Filme haben teils verschiedene Genres, fremde fallen beim Wechsel weg.</summary>
+    private void SetKind(MediaKind kind)
+    {
+        Category.Kind = kind;
+        Category.Rules.Genres.RemoveAll(id => TmdbGenres.For(kind).All(g => g.Id != id));
+    }
+
+    /// <param name="ids">MudBlazor übergibt die gewählten Werte als Text.</param>
+    private string DescribeGenres(IReadOnlyList<string?>? ids) =>
+        string.Join(", ", (ids ?? []).Select(id => TmdbGenres.GetName(Category.Kind, int.Parse(id!, CultureInfo.InvariantCulture))));
+
+    private void SetOriginalLanguages(IReadOnlyCollection<string?>? codes) => Category.Rules.OriginalLanguages = (codes ?? []).OfType<string>().ToList();
+
+    private void SetGenres(IReadOnlyCollection<int>? ids) => Category.Rules.Genres = [.. ids ?? []];
+
+    /// <summary>Eigene Vorlagen beginnen als Kopie der globalen.</summary>
+    private void SetOwnNaming(bool isOwn) => Category.Naming = isOwn ? Settings.LibraryNaming with { } : null;
+
+    private void SetTitleLanguage(string? language) => Category.TitleLanguage = language == GlobalLanguage ? null : language;
+
+    private void Refresh(Job job) => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        _volumeCts.Cancel();
+        _volumeCts.Dispose();
+        Jobs.OnChanged -= Refresh;
+    }
+
+    private void MoveUp(CategoryFolder folder)
+    {
+        var index = Category.Folders.IndexOf(folder);
+        Category.Folders.RemoveAt(index);
+        Category.Folders.Insert(index - 1, folder);
+    }
+
+    private void Apply()
+    {
+        // Eine Zeile, in der nie ein Ordner gewählt wurde, bedeutet nichts
+        Category.Folders.RemoveAll(f => string.IsNullOrWhiteSpace(f.Path));
+
+        var settings = Settings.Clone();
+        CategoryEditing.Save(settings.Categories, Category.Clone());
+        _problem = ImportSettingsValidator.GetCategoryProblem(settings, Saved);
+        if (_problem == null) MudDialog.Close(DialogResult.Ok(Category));
+    }
+
+    /// <returns>Die bearbeitete Kategorie oder <c>null</c> bei Abbruch.</returns>
+    public static async Task<LibraryCategory?> ShowAsync(IDialogService dialogs, LibraryCategory category, AppSettings settings, AppSettings saved, bool canChangeKind)
+    {
+        var parameters = new DialogParameters<CategoryDialog>
+        {
+            { d => d.Category, category.Clone() },
+            { d => d.Settings, settings },
+            { d => d.Saved, saved },
+            { d => d.CanChangeKind, canChangeKind }
+        };
+        var dialog = await dialogs.ShowAsync<CategoryDialog>(null, parameters, new DialogOptions { MaxWidth = MaxWidth.Small, FullWidth = true });
+        return await dialog.Result is { Canceled: false, Data: LibraryCategory result } ? result : null;
+    }
+}

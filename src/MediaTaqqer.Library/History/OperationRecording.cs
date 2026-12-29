@@ -42,6 +42,17 @@ public sealed class OperationRecording : IChangeJournal, IDisposable
             ("$status", nameof(OperationStepStatus.Done)), ("$id", changeId));
     }
 
+    /// <summary>
+    /// Die Änderung wird gerade zurückgenommen. Bricht das ab, ist wieder offen, an welchem der beiden Orte die Datei liegt.
+    /// </summary>
+    internal void Reopen(long changeId)
+    {
+        using var connection = _database.OpenConnection();
+        connection.Execute(
+            "UPDATE operation_steps SET status = $status WHERE id = $id",
+            ("$status", nameof(OperationStepStatus.Pending)), ("$id", changeId));
+    }
+
     public void Discard(long changeId)
     {
         using var connection = _database.OpenConnection();

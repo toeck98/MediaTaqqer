@@ -5,6 +5,7 @@
 @inject IFileAccessPolicy Policy
 @inject SystemCheck SystemCheck
 @inject OnlineCache OnlineCache
+@inject LibraryJobs LibraryJobs
 
 <PageTitle>Einstellungen - MediaTaqqer</PageTitle>
 
@@ -40,7 +41,27 @@ else
             </MudCard>
         </MudItem>
 
-        <!-- Eingang & Bibliothek -->
+        <!-- Kategorien -->
+        <MudItem xs="12">
+            <MudCard Elevation="2">
+                <MudCardHeader>
+                    <CardHeaderAvatar>
+                        <MudAvatar Color="Color.Primary">
+                            <MudIcon Icon="@Icons.Material.Filled.VideoLibrary" />
+                        </MudAvatar>
+                    </CardHeaderAvatar>
+                    <CardHeaderContent>
+                        <MudText Typo="Typo.h6">Kategorien</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">Wie sich deine Bibliothek aufteilt, wo sie liegt und wonach Spuren geprüft werden</MudText>
+                    </CardHeaderContent>
+                </MudCardHeader>
+                <MudCardContent>
+                    <CategoriesEditor Settings="_settings" Saved="_saved" OnChanged="StateHasChanged" />
+                </MudCardContent>
+            </MudCard>
+        </MudItem>
+
+        <!-- Eingang -->
         <MudItem xs="12">
             <MudCard Elevation="2">
                 <MudCardHeader>
@@ -50,8 +71,8 @@ else
                         </MudAvatar>
                     </CardHeaderAvatar>
                     <CardHeaderContent>
-                        <MudText Typo="Typo.h6">Eingang & Bibliothek</MudText>
-                        <MudText Typo="Typo.body2" Color="Color.Secondary">Woher neue Dateien kommen und wohin sie gehören</MudText>
+                        <MudText Typo="Typo.h6">Eingang</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">Woher neue Dateien kommen</MudText>
                     </CardHeaderContent>
                 </MudCardHeader>
                 <MudCardContent>
@@ -150,10 +171,10 @@ else
                         <MudSelect @bind-Value="_settings.TmdbLanguage"
                                    Label="Bevorzugte Sprache"
                                    Variant="Variant.Outlined">
-                            <MudSelectItem Value="@("de-DE")">Deutsch (de-DE)</MudSelectItem>
-                            <MudSelectItem Value="@("en-US")">Englisch (en-US)</MudSelectItem>
-                            <MudSelectItem Value="@("fr-FR")">Französisch (fr-FR)</MudSelectItem>
-                            <MudSelectItem Value="@("es-ES")">Spanisch (es-ES)</MudSelectItem>
+                            @foreach (var code in TitleLanguages.Codes)
+                            {
+                                <MudSelectItem Value="code">@TitleLanguages.Describe(code)</MudSelectItem>
+                            }
                         </MudSelect>
                     </MudStack>
                 </MudCardContent>
@@ -215,7 +236,7 @@ else
                     </CardHeaderAvatar>
                     <CardHeaderContent>
                         <MudText Typo="Typo.h6">Namen in der Bibliothek</MudText>
-                        <MudText Typo="Typo.body2" Color="Color.Secondary">Vorlagen für alles, was über den Eingang einsortiert wird</MudText>
+                        <MudText Typo="Typo.body2" Color="Color.Secondary">Vorlagen für alles, was über den Eingang einsortiert wird. Kategorien können eigene haben.</MudText>
                     </CardHeaderContent>
                 </MudCardHeader>
                 <MudCardContent>
@@ -224,29 +245,9 @@ else
             </MudCard>
         </MudItem>
 
-        <!-- Profile -->
-        <MudItem xs="12" md="6">
-            <MudCard Elevation="2" Style="height: 100%;">
-                <MudCardHeader>
-                    <CardHeaderAvatar>
-                        <MudAvatar Color="Color.Primary" Variant="Variant.Outlined">
-                            <MudIcon Icon="@Icons.Material.Filled.FactCheck" />
-                        </MudAvatar>
-                    </CardHeaderAvatar>
-                    <CardHeaderContent>
-                        <MudText Typo="Typo.h6">Profile für Spuren</MudText>
-                        <MudText Typo="Typo.body2" Color="Color.Secondary">Danach prüft die Bibliothek Ton und Untertitel, je Titel lässt sich abweichen</MudText>
-                    </CardHeaderContent>
-                </MudCardHeader>
-                <MudCardContent>
-                    <ProfileSettingsEditor Settings="_settings" />
-                </MudCardContent>
-            </MudCard>
-        </MudItem>
-
         <!-- Jellyfin -->
         <MudItem xs="12" md="6">
-            <JellyfinCard Value="_settings.Jellyfin" Libraries="_settings.Libraries" />
+            <JellyfinCard Value="_settings.Jellyfin" Categories="_settings.Categories" />
         </MudItem>
 
         <!-- Webhook -->
@@ -329,12 +330,16 @@ else
 
 @code {
     private AppSettings? _settings;
+
+    /// <summary>Zuletzt gespeicherter Stand. Was dort schon ungünstig war, warnt nur.</summary>
+    private AppSettings _saved = new();
     private List<FileRootSettings> _roots = [];
     private List<FileRootSettings> _savedRoots = [];
 
     protected override async Task OnInitializedAsync()
     {
         _settings = await SettingsService.GetSettingsAsync();
+        _saved = _settings.Clone();
         _roots = FileAccessConfigurator.GetEffectiveRoots(_settings, FileAccessConfigurator.IsContainer);
         RememberSavedRoots();
     }
@@ -391,7 +396,7 @@ else
                 return;
             }
 
-            if (ImportSettingsValidator.GetProblem(_settings) is { } importProblem)
+            if (ImportSettingsValidator.GetProblem(_settings, _saved) is { } importProblem)
             {
                 Snackbar.Add(importProblem, Severity.Error);
                 return;
@@ -409,7 +414,12 @@ else
             try
             {
                 await SettingsService.SaveSettingsAsync(_settings);
+                var hasNewFolders = !CategoryEditing.HaveSameFolders(_saved.Categories, _settings.Categories);
+                var hasNewLanguages = !_saved.HasSameTitleLanguages(_settings);
+                _saved = _settings.Clone();
                 Snackbar.Add("Einstellungen erfolgreich gespeichert!", Severity.Success);
+                if (hasNewFolders) OfferScan("Die Zielordner haben sich geändert. Die Bibliothek zeigt das erst nach dem Einlesen.");
+                else if (hasNewLanguages) OfferScan("Die Titelsprache hat sich geändert. Die Bibliothek lädt die Titel beim nächsten Einlesen neu, die Dateien behalten ihre Namen.");
                 await SystemCheck.RunAsync();
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -418,6 +428,19 @@ else
             }
         }
     }
+
+    /// <summary>Bis zum nächsten Einlesen zeigt die Bibliothek noch den alten Stand.</summary>
+    private void OfferScan(string message) => Snackbar.Add(message, Severity.Info, options =>
+    {
+        options.Action = "Jetzt einlesen";
+        options.ActionColor = Color.Primary;
+        options.RequireInteraction = true;
+        options.OnClick = _ =>
+        {
+            LibraryJobs.Scan();
+            return Task.CompletedTask;
+        };
+    });
 
     private async Task ClearOnlineCacheAsync()
     {
