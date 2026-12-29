@@ -52,6 +52,22 @@
             }
         </MudPaper>
     }
+    @if (Settings.Categories.Exists(c => c.Folders.Count > 1))
+    {
+        <div class="placement-reserve">
+            <MudText Typo="Typo.subtitle2">Reserve je Laufwerk</MudText>
+            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block mb-2">
+                Gilt für Kategorien mit mehreren Ordnern: Neue Titel lassen diesen Platz frei, neue Folgen vorhandener Serien dürfen ihn nutzen.
+                Es zählt der größere der beiden Werte.
+            </MudText>
+            <div class="d-flex flex-wrap gap-3">
+                <MudNumericField T="int" @bind-Value="Settings.Placement.ReserveGigabytes" Label="Mindestens frei" Adornment="Adornment.End" AdornmentText="GB"
+                                 Min="0" Max="PlacementSettings.MaxReserveGigabytes" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 200px;" />
+                <MudNumericField T="int" @bind-Value="Settings.Placement.ReservePercent" Label="Oder anteilig" Adornment="Adornment.End" AdornmentText="%"
+                                 Min="0" Max="PlacementSettings.MaxReservePercent" Variant="Variant.Outlined" Margin="Margin.Dense" Style="max-width: 200px;" />
+            </div>
+        </div>
+    }
     <MudText Typo="Typo.caption" Color="Color.Secondary">
         Kategorien ordnen nur, was schon da ist. Anlegen, Ändern und Löschen bewegt keine Datei.
     </MudText>
@@ -117,6 +133,7 @@
             Profile = source.Profile,
             Naming = source.Naming,
             TitleLanguage = source.TitleLanguage,
+            Strategy = source.Strategy,
             Folders = [folder.Clone()]
         };
         if (await CategoryDialog.ShowAsync(DialogService, draft, settings, Saved, canChangeKind: false) is not { } result) return;

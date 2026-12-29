@@ -1,3 +1,4 @@
+using MediaTaqqer.Core.Placement;
 using Bunit;
 using MediaTaqqer.Components.Settings;
 using MediaTaqqer.Components.Shared;
@@ -426,6 +427,33 @@ public sealed class SettingsEditorTests : BunitContext, IAsyncLifetime
         WaitUntilClosed();
 
         Assert.Equal("serien Serien []; anime Anime* []", Describe());
+    }
+
+    [Fact]
+    public async Task StrategyAndReserve_AppearWithTheSecondFolder()
+    {
+        var editor = await OpenAsync();
+        Assert.Empty(editor.FindAll(".placement-reserve"));
+        await OpenDialogAsync(editor, "Serien bearbeiten");
+        Assert.Empty(_dialogs.FindComponents<MudSelect<PlacementStrategy>>());
+
+        await ClickAsync(_dialogs, "Ordner hinzufügen");
+        await SetFolderAsync(1, _fixture.Temp.Combine("serien2"));
+        _dialogs.WaitForAssertion(() => Assert.Single(_dialogs.FindComponents<MudSelect<PlacementStrategy>>()));
+        var strategy = _dialogs.FindComponent<MudSelect<PlacementStrategy>>();
+        await _dialogs.InvokeAsync(() => strategy.Instance.ValueChanged.InvokeAsync(PlacementStrategy.ListOrder));
+        await ApplyAsync();
+        WaitUntilClosed();
+
+        editor.WaitForAssertion(() => Assert.Single(editor.FindAll(".placement-reserve")));
+        var fields = editor.FindComponents<MudNumericField<int>>();
+        await editor.InvokeAsync(() => fields[0].Instance.ValueChanged.InvokeAsync(50));
+        await editor.InvokeAsync(() => fields[1].Instance.ValueChanged.InvokeAsync(5));
+
+        await _fixture.Settings.SaveSettingsAsync(_settings);
+        var saved = await _fixture.Settings.GetSettingsAsync();
+        Assert.Equal(PlacementStrategy.ListOrder, saved.Categories[0].Strategy);
+        Assert.Equal((50, 5), (saved.Placement.ReserveGigabytes, saved.Placement.ReservePercent));
     }
 
     [Theory]

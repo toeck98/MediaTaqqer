@@ -1,3 +1,4 @@
+using MediaTaqqer.Core.Placement;
 using Bunit;
 using MediaTaqqer.Components.Pages;
 using MediaTaqqer.Components.Settings;
@@ -203,7 +204,60 @@ public sealed class InboxPageTests : BunitContext, IAsyncLifetime
 
         var dialog = await EditAsync(page, dialogs);
 
+        Assert.Empty(page.FindAll(".placement-reason")); // ein Zielordner, nichts zu begründen
         Assert.DoesNotContain(">Kategorie<", dialog.Markup);
+    }
+
+    /// <summary>„Serien“ auf zwei Laufwerken, auf dem zweiten ist mehr frei.</summary>
+    private async Task UseTwoDisksAsync(PlacementStrategy strategy)
+    {
+        const long gigabyte = 1024L * 1024 * 1024;
+        _fixture.AddDisk("serien", 100 * gigabyte);
+        _fixture.AddDisk("serien2", 900 * gigabyte);
+        foreach (var folder in new[] { "serien", "serien2" }) _fixture.Temp.CreateFile($"{folder}/Haus des Geldes (2017)/Season 01/S01E01.mkv", folder);
+        await _fixture.ConfigureAsync(s =>
+        {
+            s.Inboxes.Add(_fixture.Inbox);
+            var shows = Category("serien", "Serien", true, "serien", "serien2");
+            shows.Strategy = strategy;
+            s.Categories = [shows];
+        });
+        await _fixture.Session.ReadAsync(_fixture.Inbox);
+    }
+
+    [Fact]
+    public async Task NewShow_IsShownWithTheReasonForItsDisk()
+    {
+        _fixture.Add("Dark.S01E01.mkv");
+        await UseTwoDisksAsync(PlacementStrategy.MostFreeSpace);
+        Render<MudPopoverProvider>();
+
+        var page = Render<Inbox>();
+
+        page.WaitForAssertion(() => Assert.StartsWith($"Neu auf {_fixture.Temp.Combine("serien2")}, dort ist am meisten frei", page.Find(".placement-reason").TextContent));
+        Assert.Contains("1 Datei einsortieren", page.Markup);
+    }
+
+    /// <summary>Die Rückfrage lässt sich im Dialog der Zuordnung beantworten.</summary>
+    [Fact]
+    public async Task AskedDisk_IsChosenInTheDialog()
+    {
+        _fixture.Add("Dark.S01E01.mkv");
+        await UseTwoDisksAsync(PlacementStrategy.Ask);
+        Render<MudPopoverProvider>();
+        var dialogs = Render<MudDialogProvider>();
+        var page = Render<Inbox>();
+        page.WaitForAssertion(() => Assert.Contains("Wohin soll „Dark (2017)“?", page.Markup));
+
+        await page.InvokeAsync(() => { _ = page.Find("button[aria-label='Zuordnung ändern']").ClickAsync(new()); });
+        dialogs.WaitForAssertion(() => Assert.Contains("Zielordner für den neuen Titel", dialogs.Markup), TimeSpan.FromSeconds(10));
+        var dialog = dialogs.FindComponent<AssignTitleDialog>();
+        await dialogs.InvokeAsync(() => Select(dialog, "Zielordner für den neuen Titel").ValueChanged.InvokeAsync(_fixture.Temp.Combine("serien")));
+        dialogs.WaitForAssertion(() => Assert.False(IsApplyMissing(dialogs)), TimeSpan.FromSeconds(10));
+        await ApplyAsync(dialogs);
+
+        page.WaitForAssertion(() => Assert.Equal("Von dir gewählt", page.Find(".placement-reason").TextContent), TimeSpan.FromSeconds(10));
+        Assert.DoesNotContain("Wohin soll", page.Markup);
     }
 
     [Fact]

@@ -143,6 +143,10 @@
                         {
                             <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block category-reason">@reason</MudText>
                         }
+                        @if (context.Plan.PlacementReason is { } placement)
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block placement-reason" Style="overflow-wrap: anywhere;">@placement</MudText>
+                        }
                     }
                     else
                     {

@@ -1,4 +1,5 @@
 @using System.Globalization
+@using MediaTaqqer.Core.Placement
 @implements IDisposable
 @inject LibraryJobs LibraryJobs
 @inject JobService Jobs
@@ -85,7 +86,17 @@
                 </MudStack>
                 <MudButton Size="Size.Small" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" Class="mt-1" Disabled="LibraryJobs.IsLibraryInUse"
                            OnClick="@(() => Category.Folders.Add(new CategoryFolder()))">Ordner hinzufügen</MudButton>
-                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">Neue Titel kommen in den ersten erreichbaren Ordner. Vorhandene findet MediaTaqqer in allen.</MudText>
+                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block">Vorhandene Titel findet MediaTaqqer in allen Ordnern und lässt sie dort.</MudText>
+                @if (Category.Folders.Count > 1)
+                {
+                    <MudSelect T="PlacementStrategy" @bind-Value="Category.Strategy" Label="Neue Titel kommen" Variant="Variant.Outlined" Margin="Margin.Dense" Class="mt-3"
+                               HelperText="Neue Folgen bleiben bei ihrer Serie.">
+                        <MudSelectItem T="PlacementStrategy" Value="PlacementStrategy.MostFreeSpace">Dorthin, wo am meisten frei ist</MudSelectItem>
+                        <MudSelectItem T="PlacementStrategy" Value="PlacementStrategy.MostFreePercent">Dorthin, wo anteilig am meisten frei ist</MudSelectItem>
+                        <MudSelectItem T="PlacementStrategy" Value="PlacementStrategy.ListOrder">Der Reihe nach, wie oben aufgelistet</MudSelectItem>
+                        <MudSelectItem T="PlacementStrategy" Value="PlacementStrategy.Ask">Erst nach Rückfrage im Eingang</MudSelectItem>
+                    </MudSelect>
+                }
             </div>
 
             <ProfileSettingsEditor Category="Category" />
