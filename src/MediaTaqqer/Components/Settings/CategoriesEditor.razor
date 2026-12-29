@@ -84,6 +84,7 @@
             category.Profile.Length > 0 ? $"Profil „{category.Profile}“" : null,
             category.TitleLanguage is { } language ? $"Titel: {TitleLanguages.Describe(language)}" : null,
             category.Naming != null ? "eigene Vorlagen" : null,
+            category.Rules.IsEmpty ? null : $"Regel: {category.Rules.Describe(category.Kind)}",
             category.IsDefault ? "Auffangkategorie" : null
         };
         return string.Join(" · ", parts.Where(p => p != null));
@@ -136,13 +137,19 @@
         var categories = Settings.GetCategories();
         var titles = await Task.Run(() => Catalog.GetTitles().Count(t => categories.FindByPath(t.Path)?.Id == category.Id));
         var folders = category.Folders.Count == 0 ? string.Empty : $" mit {string.Join(", ", category.Folders.Select(f => $"„{Policy.ToDisplayPath(f.Path)}“"))}";
+        var inboxes = Settings.Inboxes.Where(i => i.CategoryId == category.Id).ToList();
+        var reset = inboxes.Count == 0
+            ? string.Empty
+            : $"{(inboxes.Count == 1 ? "Der Eingang" : "Die Eingänge")} {string.Join(", ", inboxes.Select(i => $"„{Policy.ToDisplayPath(i.Path)}“"))} " +
+              $"{(inboxes.Count == 1 ? "steht" : "stehen")} danach auf „Automatisch“. ";
         var confirmed = await DialogService.ShowMessageBoxAsync(
             $"„{category.Name}“ löschen?",
-            $"Die Kategorie{folders} verschwindet aus MediaTaqqer. {(titles == 0 ? string.Empty : $"{titles} Titel {(titles == 1 ? "verlässt" : "verlassen")} mit dem nächsten Einlesen die Bibliothek. ")}Es werden keine Dateien gelöscht.",
+            $"Die Kategorie{folders} verschwindet aus MediaTaqqer. {(titles == 0 ? string.Empty : $"{titles} Titel {(titles == 1 ? "verlässt" : "verlassen")} mit dem nächsten Einlesen die Bibliothek. ")}{reset}Es werden keine Dateien gelöscht.",
             yesText: "Löschen", cancelText: "Abbrechen");
         if (confirmed != true || LibraryJobs.IsLibraryInUse) return;
 
         Settings.Categories.Remove(category);
+        foreach (var inbox in inboxes) inbox.CategoryId = null;
         await OnChanged.InvokeAsync();
     }
 }

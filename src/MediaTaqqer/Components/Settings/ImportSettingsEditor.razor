@@ -23,6 +23,20 @@
             <MudItem xs="2" sm="1">
                 <MudIconButton Icon="@Icons.Material.Filled.Delete" Color="Color.Error" aria-label="Eingangsordner entfernen" OnClick="@(() => Settings.Inboxes.Remove(inbox))" />
             </MudItem>
+            <MudItem xs="12" sm="5">
+                <MudSelect T="string" Value="@(inbox.CategoryId ?? Automatic)" ValueChanged="@(id => inbox.CategoryId = string.IsNullOrEmpty(id) ? null : id)"
+                           Label="Kategorie" Variant="Variant.Outlined" Margin="Margin.Dense">
+                    <MudSelectItem T="string" Value="@Automatic">Automatisch</MudSelectItem>
+                    @foreach (var category in Settings.Categories)
+                    {
+                        <MudSelectItem T="string" @key="category.Id" Value="@category.Id">@category.Name (@CategoryStyles.GetKindName(category.Kind))</MudSelectItem>
+                    }
+                    @if (inbox.CategoryId is { } missing && Settings.Categories.TrueForAll(c => c.Id != missing))
+                    {
+                        <MudSelectItem T="string" Value="@missing">Gelöschte Kategorie</MudSelectItem>
+                    }
+                </MudSelect>
+            </MudItem>
             <MudItem xs="12" Class="d-flex flex-wrap gap-4 pt-0">
                 <MudSwitch @bind-Value="inbox.IsWatched" Color="Color.Primary" Label="Überwachen" />
                 <MudSwitch @bind-Value="inbox.ImportsAutomatically" Color="Color.Primary" Disabled="@(!inbox.IsWatched)" Label="Sicher Erkanntes automatisch einsortieren" />
@@ -34,7 +48,8 @@
         Bilder und Textdateien im Ordner eines Downloads, sobald alle Videos darin einsortiert sind. Die Überwachung wartet, bis sich
         zwei Minuten lang nichts geändert hat und keine angefangenen Downloads mehr da sind. Dein Download-Programm sollte unfertige
         Dateien deshalb kennzeichnen, zum Beispiel mit der Endung .part. Alles, was nicht sicher erkannt ist oder schon vorhanden ist,
-        wartet weiter auf dich.
+        wartet weiter auf dich. „Automatisch“ sortiert nach den Regeln der Kategorien. Mit einer festen Kategorie kommen neue Titel
+        dorthin, vorhandene bleiben, wo sie sind.
     </MudText>
     <div>
         <MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Add" OnClick="@(() => Settings.Inboxes.Add(new InboxSettings()))">
@@ -44,6 +59,9 @@
 </MudStack>
 
 @code {
+    /// <summary>Auswahl ohne feste Kategorie.</summary>
+    private const string Automatic = "";
+
     /// <summary>Wird direkt bearbeitet.</summary>
     [Parameter, EditorRequired] public AppSettings Settings { get; set; } = null!;
 }

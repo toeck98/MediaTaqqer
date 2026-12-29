@@ -19,6 +19,11 @@ public static class ImportSettingsValidator
     {
         if (settings.Inboxes.Any(i => string.IsNullOrWhiteSpace(i.Path))) return "Ein Eingangsordner ist noch leer.";
         if (HasDuplicates(settings.Inboxes.Select(i => i.Path))) return "Ein Eingangsordner ist doppelt eingetragen.";
+        if (settings.Inboxes.Find(i => i.CategoryId != null && settings.Categories.TrueForAll(c => c.Id != i.CategoryId)) is { } orphan)
+        {
+            return $"Der Eingang „{GetName(orphan.Path)}“ verweist auf eine gelöschte Kategorie. Wähle „Automatisch“ oder eine andere.";
+        }
+
         return GetCategoryProblem(settings, saved) ?? LibraryNaming.GetProblem(settings.LibraryNaming);
     }
 

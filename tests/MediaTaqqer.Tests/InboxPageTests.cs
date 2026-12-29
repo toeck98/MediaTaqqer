@@ -184,6 +184,17 @@ public sealed class InboxPageTests : BunitContext, IAsyncLifetime
     }
 
     [Fact]
+    public async Task FixedCategory_IsShownWithItsReason()
+    {
+        _fixture.Add("Dark.S01E01.mkv");
+        _fixture.Inbox.CategoryId = "anime";
+        var (page, _) = await OpenWithAnimeAsync("anime");
+
+        Assert.Equal("Feste Kategorie des Eingangs", page.Find(".category-reason").TextContent);
+        Assert.Contains("1 Datei einsortieren", page.Markup);
+    }
+
+    [Fact]
     public async Task OneCategoryPerKind_NeedsNoChoice()
     {
         _fixture.Add("Dark.S01E01.mkv");
