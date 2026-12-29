@@ -45,6 +45,9 @@ public class AppSettings
     /// <inheritdoc cref="Libraries"/>
     public string ShowProfile { get; set; } = CompliancePreset.German;
 
+    /// <summary>Wie neue Titel auf mehrere Zielordner verteilt werden.</summary>
+    public PlacementSettings Placement { get; set; } = new();
+
     /// <summary>So viele Tage bleiben Dateien im Papierkorb, 0 heißt für immer.</summary>
     public int RecycleBinRetentionDays { get; set; } = 30;
 
@@ -99,6 +102,7 @@ public class AppSettings
         copy.Categories = Categories.Select(c => c.Clone()).ToList();
         copy.Libraries = Libraries.Select(l => l.Clone()).ToList();
         copy.Jellyfin = Jellyfin.Clone();
+        copy.Placement = Placement.Clone();
         copy.LibraryNaming = LibraryNaming with { };
         return copy;
     }

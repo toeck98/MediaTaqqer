@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using MediaTaqqer.Core.Import;
+using MediaTaqqer.Core.Placement;
 using MediaTaqqer.Library.Backup;
 using MediaTaqqer.Library.Compliance;
 using MediaTaqqer.Library.Data;
@@ -73,6 +74,10 @@ public sealed class CategoryMigrationTests : IDisposable
         var saved = JsonNode.Parse(File.ReadAllText(SettingsPath))!.AsObject();
         var before = JsonNode.Parse(OldFile)!.AsObject();
         Assert.True(saved.Remove("Categories"));
+        // Neu dazu kommt nur die Verteilung mit ihren Vorgaben, eine alte Datei nennt sie nicht
+        Assert.True(saved.Remove("Placement"));
+        Assert.Equal((PlacementSettings.DefaultReserveGigabytes, 0), (settings.Placement.ReserveGigabytes, settings.Placement.ReservePercent));
+        Assert.All(settings.Categories, c => Assert.Equal(PlacementStrategy.MostFreeSpace, c.Strategy));
         Assert.True(saved.Remove("Libraries") && before.Remove("Libraries")); // andere Reihenfolge, siehe unten
         Assert.True(JsonNode.DeepEquals(before, saved), saved.ToJsonString());
     }

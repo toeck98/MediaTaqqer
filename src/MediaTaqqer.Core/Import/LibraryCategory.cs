@@ -1,4 +1,5 @@
 using MediaTaqqer.Core.Naming;
+using MediaTaqqer.Core.Placement;
 
 namespace MediaTaqqer.Core.Import;
 
@@ -16,8 +17,14 @@ public sealed class LibraryCategory
     /// <summary>Schlüssel einer Farbe, z. B. „teal“. Leer oder unbekannt heißt: keine.</summary>
     public string? Color { get; set; }
 
-    /// <summary>Unter jedem Ordner liegt je Titel ein Unterordner. Neue Titel kommen in den ersten, vorhandene werden in allen gesucht.</summary>
+    /// <summary>
+    /// Unter jedem Ordner liegt je Titel ein Unterordner. Vorhandene Titel werden in allen gesucht, neue verteilt
+    /// <see cref="Strategy"/>. Die Reihenfolge ist die Priorität.
+    /// </summary>
     public List<CategoryFolder> Folders { get; set; } = [];
+
+    /// <summary>Wohin neue Titel unter mehreren Ordnern kommen.</summary>
+    public PlacementStrategy Strategy { get; set; }
 
     /// <summary>Name des Profils, nach dem Spuren geprüft werden. Einzelne Titel können abweichen.</summary>
     public string Profile { get; set; } = string.Empty;

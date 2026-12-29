@@ -24,7 +24,7 @@ public static class ImportSettingsValidator
             return $"Der Eingang „{GetName(orphan.Path)}“ verweist auf eine gelöschte Kategorie. Wähle „Automatisch“ oder eine andere.";
         }
 
-        return GetCategoryProblem(settings, saved) ?? LibraryNaming.GetProblem(settings.LibraryNaming);
+        return GetCategoryProblem(settings, saved) ?? settings.Placement.GetProblem() ?? LibraryNaming.GetProblem(settings.LibraryNaming);
     }
 
     /// <summary>Wie <see cref="GetProblem"/>, aber nur für die Kategorien und ihre Ordner. Noch leere Eingangsordner stören hier nicht.</summary>
