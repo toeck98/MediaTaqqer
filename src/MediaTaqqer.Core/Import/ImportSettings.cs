@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using MediaTaqqer.Core.FileSystem;
 
 namespace MediaTaqqer.Core.Import;
@@ -25,6 +26,10 @@ public sealed class InboxSettings
 
     /// <summary>Was bei der Überwachung sicher erkannt wird, ohne Rückfrage einsortieren.</summary>
     public bool ImportsAutomatically { get; set; }
+
+    /// <summary>Kennung der Kategorie, in die alles aus diesem Eingang soll. <c>null</c> heißt: MediaTaqqer entscheidet.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CategoryId { get; set; }
 
     public InboxSettings Clone() => (InboxSettings)MemberwiseClone();
 }

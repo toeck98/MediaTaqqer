@@ -28,6 +28,9 @@ public sealed class LibraryCategory
     /// <summary>Sprache der Titel und Folgen, z. B. „en-US“. <c>null</c> heißt: die globale.</summary>
     public string? TitleLanguage { get; set; }
 
+    /// <summary>Was der Eingang von selbst hierher sortiert. Ab Werk leer.</summary>
+    public CategoryRules Rules { get; set; } = new();
+
     /// <summary>Auffangkategorie ihrer Art: Dorthin kommt, was nirgends sonst hingehört.</summary>
     public bool IsDefault { get; set; }
 
@@ -36,6 +39,7 @@ public sealed class LibraryCategory
         var copy = (LibraryCategory)MemberwiseClone();
         copy.Folders = Folders.Select(f => f.Clone()).ToList();
         copy.Naming = Naming == null ? null : Naming with { };
+        copy.Rules = Rules.Clone();
         return copy;
     }
 }

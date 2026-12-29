@@ -52,6 +52,9 @@ public sealed record ImportPlanItem
     /// <summary>Kategorie, zu der <see cref="TargetLibrary"/> gehört.</summary>
     public string? CategoryId { get; init; }
 
+    /// <summary>Warum ein neuer Titel in diese Kategorie kommt, falls das nicht offensichtlich ist.</summary>
+    public string? CategoryReason { get; init; }
+
     /// <summary>Dort lag beim Einlesen noch nichts. War es anders und ist er beim Ausführen leer, fehlt das Laufwerk.</summary>
     public bool IsTargetLibraryEmpty { get; init; }
     public IReadOnlyList<string> FolderAlternatives { get; init; } = [];

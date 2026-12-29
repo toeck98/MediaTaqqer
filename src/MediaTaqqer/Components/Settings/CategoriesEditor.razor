@@ -108,7 +108,7 @@
         var settings = Settings.Clone();
         settings.Categories[Settings.Categories.IndexOf(source)].Folders.RemoveAt(source.Folders.IndexOf(folder));
         var name = Path.GetFileName(PathText.Normalize(folder.Path));
-        // Eigene Regeln ziehen mit, damit sich durch das Trennen allein nichts ändert
+        // Vorlagen und Sprache ziehen mit, damit sich durch das Trennen allein nichts ändert. Regeln nicht, sonst träfen immer beide zu
         var draft = new LibraryCategory
         {
             Name = name.Length == 0 ? name : char.ToUpper(name[0]) + name[1..],

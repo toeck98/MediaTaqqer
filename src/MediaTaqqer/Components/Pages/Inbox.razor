@@ -139,6 +139,10 @@
                                 @(category == null ? "" : $"{category.Name} · ")@Policy.ToDisplayPath(target)@(context.Plan.IsNewTitleFolder ? " (neuer Ordner)" : "")
                             </MudText>
                         }
+                        @if (context.Plan.CategoryReason is { } reason)
+                        {
+                            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="d-block category-reason">@reason</MudText>
+                        }
                     }
                     else
                     {

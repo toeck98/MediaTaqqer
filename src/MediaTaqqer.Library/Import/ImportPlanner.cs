@@ -27,6 +27,9 @@ public sealed class LibrarySnapshot
 
     /// <summary>Kategorien, nach denen zuletzt geplant wurde, soweit sie das Ziel bestimmen.</summary>
     internal string? CategoryStamp { get; set; }
+
+    /// <summary>Der Eingang, für den zuletzt geplant wurde.</summary>
+    internal InboxSettings? Inbox { get; set; }
 }
 
 /// <summary>Ein Zielordner, wie er beim Einlesen aussah.</summary>
@@ -54,18 +57,23 @@ public sealed class ImportPlanner(
     /// <param name="Path">Sein vorhandener Ordner, <c>null</c>, wenn einer anzulegen ist.</param>
     /// <param name="Alternatives">Alle vorhandenen Ordner des Titels, wenn es mehrere sind.</param>
     /// <param name="OnOtherDisks">Ordner desselben Titels in anderen Bibliotheken.</param>
-    private sealed record TitleFolder(string? Path, LibraryState Library, IReadOnlyList<string> Alternatives, IReadOnlyList<string> OnOtherDisks);
+    /// <param name="Reason">Warum die Kategorie, falls das nicht offensichtlich ist.</param>
+    private sealed record TitleFolder(
+        string? Path, LibraryState Library, IReadOnlyList<string> Alternatives, IReadOnlyList<string> OnOtherDisks, string? Reason = null);
 
     /// <summary>So lange darf ein Zielordner zum Antworten brauchen. Ein weggebrochenes Netzlaufwerk blockiert sonst endlos.</summary>
     public TimeSpan FolderTimeout { get; init; } = TimeSpan.FromSeconds(15);
 
     /// <summary>Plant alle Dateien gemeinsam, denn zwei im Eingang können dieselbe Folge enthalten.</summary>
+    /// <param name="inbox">Eingang der Dateien. Wie übertragen wird, gilt wie übergeben, seine feste Kategorie wie zuletzt gespeichert.</param>
     public async Task<List<ImportPlanItem>> PlanAsync(
-        IReadOnlyList<ImportSelection> selections, TransferMode mode, LibrarySnapshot snapshot, CancellationToken ct = default)
+        IReadOnlyList<ImportSelection> selections, InboxSettings inbox, LibrarySnapshot snapshot, CancellationToken ct = default)
     {
         var current = await settings.GetSettingsAsync();
         var categories = current.GetCategories();
-        snapshot.CategoryStamp = GetStamp(categories);
+        var fixedId = GetFixedCategoryId(current, inbox);
+        snapshot.Inbox = inbox;
+        snapshot.CategoryStamp = GetStamp(categories, fixedId);
         return await Task.Run(async () =>
         {
             var videosPerFolder = selections.Where(s => !s.Item.IsClutter).CountBy(s => s.Item.File.DirectoryPath).ToDictionary();
@@ -73,7 +81,8 @@ public sealed class ImportPlanner(
             foreach (var selection in selections)
             {
                 ct.ThrowIfCancellationRequested();
-                plan.Add(await PlanAsync(selection, mode, current, categories, snapshot, videosPerFolder.GetValueOrDefault(selection.Item.File.DirectoryPath) == 1, ct));
+                var isOnlyVideo = videosPerFolder.GetValueOrDefault(selection.Item.File.DirectoryPath) == 1;
+                plan.Add(await PlanAsync(selection, inbox.Mode, fixedId, current, categories, snapshot, isOnlyVideo, ct));
             }
 
             return MarkDuplicates(plan);
@@ -81,15 +90,25 @@ public sealed class ImportPlanner(
     }
 
     /// <summary>Haben sich seit dem letzten Plan Kategorien so geändert, dass Dateien woanders hinkämen?</summary>
-    public async Task<bool> IsOutdatedAsync(LibrarySnapshot snapshot) =>
-        snapshot.CategoryStamp != null && snapshot.CategoryStamp != GetStamp((await settings.GetSettingsAsync()).GetCategories());
+    public async Task<bool> IsOutdatedAsync(LibrarySnapshot snapshot)
+    {
+        if (snapshot.CategoryStamp == null) return false;
+
+        var current = await settings.GetSettingsAsync();
+        return snapshot.CategoryStamp != GetStamp(current.GetCategories(), GetFixedCategoryId(current, snapshot.Inbox!));
+    }
+
+    private static string? GetFixedCategoryId(AppSettings current, InboxSettings inbox) =>
+        (current.Inboxes.Find(i => i.Path == inbox.Path) ?? inbox).CategoryId is { Length: > 0 } id ? id : null;
 
     /// <summary>Name, Symbol und Profil fehlen darin, sie ändern kein Ziel.</summary>
-    private static string GetStamp(CategorySet categories) =>
-        string.Join('\n', categories.Categories.Select(c => $"{c.Id}|{c.Kind}|{c.IsDefault}|{c.Naming}|{c.TitleLanguage}|{string.Join('|', c.Folders.Select(f => f.Path))}"));
+    private static string GetStamp(CategorySet categories, string? fixedId) => string.Join('\n', categories.Categories
+        .Select(c => $"{c.Id}|{c.Kind}|{c.IsDefault}|{c.Naming}|{c.TitleLanguage}|{c.Rules}|{string.Join('|', c.Folders.Select(f => f.Path))}")
+        .Prepend(fixedId));
 
     private async Task<ImportPlanItem> PlanAsync(
-        ImportSelection selection, TransferMode mode, AppSettings current, CategorySet categories, LibrarySnapshot snapshot, bool isOnlyVideo, CancellationToken ct)
+        ImportSelection selection, TransferMode mode, string? fixedId, AppSettings current, CategorySet categories, LibrarySnapshot snapshot, bool isOnlyVideo,
+        CancellationToken ct)
     {
         var item = selection.Item;
         var issues = item.Issues.ToList();
@@ -101,6 +120,12 @@ public sealed class ImportPlanner(
         {
             issues.Add(new ImportIssue(ImportLevel.Open, "Die Folgen gehören zu verschiedenen Staffeln."));
             return new ImportPlanItem { Selection = selection, Issues = issues };
+        }
+
+        var inboxCategory = fixedId == null ? null : categories.FindById(fixedId);
+        if (fixedId != null && inboxCategory == null && selection is { CategoryId: null, FolderPath: null, LibraryPath: null })
+        {
+            issues.Add(new ImportIssue(ImportLevel.Check, "Die feste Kategorie dieses Eingangs gibt es nicht mehr. Bitte prüfe das Ziel."));
         }
 
         TitleFolder? titleFolder;
@@ -120,7 +145,7 @@ public sealed class ImportPlanner(
                 searchFailure = ex;
             }
 
-            titleFolder = await FindTitleFolderAsync(selection, searched, categories, snapshot, issues, ct);
+            titleFolder = await FindTitleFolderAsync(selection, searched, inboxCategory, categories, snapshot, issues, ct);
             if (titleFolder == null) return new ImportPlanItem { Selection = selection, Issues = issues };
 
             // Ein neuer Ordner könnte einen doppeln, der nur unter dem unbekannten Titel zu finden wäre. Ein vorhandener ist sicher
@@ -191,6 +216,7 @@ public sealed class ImportPlanner(
             IsNewTitleFolder = titleFolder.Path == null,
             TargetLibrary = titleFolder.Library.Path,
             CategoryId = category?.Id,
+            CategoryReason = titleFolder.Reason,
             IsTargetLibraryEmpty = titleFolder.Library.Index!.IsEmpty,
             FolderAlternatives = titleFolder.Alternatives,
             Companions = FindSubtitles(item.File, target, isOnlyVideo),
@@ -248,7 +274,8 @@ public sealed class ImportPlanner(
 
     /// <returns><c>null</c>, wenn es gerade kein Ziel gibt. Der Grund steht dann in <paramref name="issues"/>.</returns>
     private async Task<TitleFolder?> FindTitleFolderAsync(
-        ImportSelection selection, TitleInfo title, CategorySet categories, LibrarySnapshot snapshot, List<ImportIssue> issues, CancellationToken ct)
+        ImportSelection selection, TitleInfo title, LibraryCategory? inboxCategory, CategorySet categories, LibrarySnapshot snapshot, List<ImportIssue> issues,
+        CancellationToken ct)
     {
         var kindName = title.Kind == MediaKind.Movie ? "Filme" : "Serien";
         var paths = categories.GetFolders(title.Kind).Select(f => f.Path).Distinct().ToList();
@@ -287,18 +314,24 @@ public sealed class ImportPlanner(
         }
 
         var wanted = GetChosenCategory(selection, title.Kind, categories);
-        CheckLibraries(title, libraries, isFound, l => wanted == null || GetCategory(l) == wanted, issues);
+        // Durch eine Wahl von Hand oder die feste Kategorie steht schon fest, wohin ein neuer Titel kommt
+        var destination = wanted ?? categories.GetUsable(title.Kind).Find(c => c == inboxCategory);
+        CheckLibraries(title, libraries, isFound, l => destination == null || GetCategory(l) == destination, issues);
         if (available.Count == 0) return null;
 
         var folders = matches.SelectMany(m => m.Match.Alternatives ?? [m.Match.Path!]).ToList();
         if (selection.FolderPath is { } chosen && folders.Contains(chosen)) return CreateExisting(chosen, folders);
 
         // Vorhandene Titel bleiben, wo sie sind, außer jemand hat ausdrücklich eine andere Kategorie gewählt
-        var candidates = wanted == null ? matches : matches.Where(m => GetCategory(m.Library) == wanted).ToList();
+        // Liegt der Titel mehrfach vor, ist der Ordner in der festen Kategorie des Eingangs der bessere Vorschlag
+        var candidates = wanted == null
+            ? matches.OrderByDescending(m => GetCategory(m.Library) == inboxCategory).ToList()
+            : matches.Where(m => GetCategory(m.Library) == wanted).ToList();
         if (candidates.Count > 0)
         {
             if (candidates[0].Match.Issue is { } issue) issues.Add(issue);
             else if (candidates.Count > 1) issues.Add(new ImportIssue(ImportLevel.Check, DescribeSeveralPlaces(candidates.ConvertAll(m => GetCategory(m.Library).Name))));
+            if (wanted == null && CategorySelector.CheckInbox(title, GetCategory(candidates[0].Library), inboxCategory) is { } conflict) issues.Add(conflict);
             return CreateExisting(candidates[0].Match.Path!, folders.Count > 1 ? folders : []);
         }
 
@@ -308,7 +341,7 @@ public sealed class ImportPlanner(
                 ImportLevel.Check, $"„{title.DisplayName}“ liegt schon in „{GetCategory(matches[0].Library).Name}“. In „{wanted!.Name}“ entsteht ein zweiter Ordner."));
         }
 
-        var choice = CategorySelector.Select(categories, title, wanted, known.Count > 0 ? GetCategory(known[0].Library!) : null)!;
+        var choice = CategorySelector.Select(categories, title, wanted, known.Count > 0 ? GetCategory(known[0].Library!) : null, inboxCategory)!;
         if (choice.Issue is { } question) issues.Add(question);
         var target = GetFolderForNewTitle(selection, available.Where(l => GetCategory(l) == choice.Category).ToList());
         if (target == null)
@@ -317,7 +350,7 @@ public sealed class ImportPlanner(
             return null;
         }
 
-        return new TitleFolder(null, target, [], folders);
+        return new TitleFolder(null, target, [], folders, choice.Reason);
 
         LibraryCategory GetCategory(LibraryState library) => categories.FindByPath(library.Path, title.Kind)!;
 

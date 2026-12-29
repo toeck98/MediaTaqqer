@@ -194,7 +194,7 @@ internal sealed class ImportFixture : IDisposable
     public async Task<List<ImportPlanItem>> PlanAsync(ExistingFileChoice choice = ExistingFileChoice.Ask) =>
         await PlanAsync((await AnalyzeAsync()).Select(i => new ImportSelection(i, choice)));
 
-    public Task<List<ImportPlanItem>> PlanAsync(IEnumerable<ImportSelection> selections) => _planner.PlanAsync(selections.ToList(), Inbox.Mode, new LibrarySnapshot());
+    public Task<List<ImportPlanItem>> PlanAsync(IEnumerable<ImportSelection> selections) => _planner.PlanAsync(selections.ToList(), Inbox, new LibrarySnapshot());
 
     public Task<List<ImportFileResult>> ExecuteAsync(IReadOnlyList<ImportPlanItem> plan, IProgress<int>? progress = null, CancellationToken ct = default) =>
         _executor.ExecuteAsync(plan, Inbox, progress, ct);

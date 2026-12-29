@@ -53,7 +53,7 @@ public sealed class InboxSession(
             var (items, problems) = await analyzer.AnalyzeAsync(settings.Path, percent, ct);
             var selections = items.Select(i => new ImportSelection(i)).ToList();
             var snapshot = new LibrarySnapshot();
-            var plan = await planner.PlanAsync(selections, settings.Mode, snapshot, ct);
+            var plan = await planner.PlanAsync(selections, settings, snapshot, ct);
 
             (Inbox, ReadAt, Problems) = (settings, DateTimeOffset.Now, problems);
             (_selections, _snapshot, _plan) = (selections, snapshot, plan);
@@ -90,7 +90,7 @@ public sealed class InboxSession(
 
             var isOutdated = await planner.IsOutdatedAsync(_snapshot);
             var snapshot = new LibrarySnapshot();
-            var plan = await planner.PlanAsync(known.Values.ToList(), settings.Mode, snapshot, ct);
+            var plan = await planner.PlanAsync(known.Values.ToList(), settings, snapshot, ct);
             if (isOutdated) UncheckChanged(plan);
             (Inbox, ReadAt, Problems) = (settings, DateTimeOffset.Now, problems);
             (_selections, _snapshot, _plan) = ([.. known.Values], snapshot, plan);
@@ -161,7 +161,7 @@ public sealed class InboxSession(
     {
         var isOutdated = await planner.IsOutdatedAsync(_snapshot);
         var snapshot = isOutdated ? new LibrarySnapshot() : _snapshot;
-        var plan = await planner.PlanAsync(selections, Inbox!.Mode, snapshot, ct);
+        var plan = await planner.PlanAsync(selections, Inbox!, snapshot, ct);
         var changed = isOutdated ? UncheckChanged(plan) : [];
         (_selections, _snapshot, _plan) = (selections, snapshot, plan);
         return changed;
@@ -220,7 +220,7 @@ public sealed class InboxSession(
             var done = results.Where(r => r.Outcome == ImportOutcome.Success).Select(r => r.Plan.Item.File.FullPath).ToHashSet();
             _selections = _selections.Where(s => !done.Contains(s.Item.File.FullPath) && File.Exists(s.Item.File.FullPath)).ToList();
             _snapshot = new LibrarySnapshot();
-            _plan = await planner.PlanAsync(_selections, Inbox.Mode, _snapshot, CancellationToken.None);
+            _plan = await planner.PlanAsync(_selections, Inbox, _snapshot, CancellationToken.None);
             Publish();
             await UpdateCatalogAsync(results);
             return results;
