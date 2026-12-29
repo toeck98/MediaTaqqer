@@ -1,3 +1,4 @@
+@using System.Globalization
 @implements IDisposable
 @inject LibraryJobs LibraryJobs
 @inject JobService Jobs
@@ -9,12 +10,25 @@
     </TitleContent>
     <DialogContent>
         <MudStack Spacing="4">
+            @if (IsNew && CanChangeKind)
+            {
+                <div>
+                    <MudText Typo="Typo.subtitle2">Vorlage</MudText>
+                    <MudToggleGroup T="string" Value="_template" ValueChanged="ApplyTemplate" Color="Color.Primary" Size="Size.Small">
+                        @foreach (var template in CategoryTemplates.All)
+                        {
+                            <MudToggleItem @key="template.Key" Value="@template.Key">@template.Label</MudToggleItem>
+                        }
+                    </MudToggleGroup>
+                    <MudText Typo="Typo.caption" Color="Color.Secondary">Füllt Symbol, Regel und Profil aus. Alles bleibt änderbar.</MudText>
+                </div>
+            }
             <MudTextField @bind-Value="Category.Name" Label="Name" Immediate="true" AutoFocus="true" MaxLength="60" Variant="Variant.Outlined" Margin="Margin.Dense" />
 
             @if (CanChangeKind)
             {
                 <div>
-                    <MudToggleGroup T="MediaKind" @bind-Value="Category.Kind" Color="Color.Primary" Size="Size.Small">
+                    <MudToggleGroup T="MediaKind" Value="Category.Kind" ValueChanged="SetKind" Color="Color.Primary" Size="Size.Small">
                         <MudToggleItem Value="MediaKind.Show">Serien</MudToggleItem>
                         <MudToggleItem Value="MediaKind.Movie">Filme</MudToggleItem>
                     </MudToggleGroup>
@@ -97,6 +111,29 @@
                         {
                             <LibraryNamingEditor Naming="naming" Kind="Category.Kind" ReplaceUmlauts="Settings.ReplaceUmlauts" />
                         }
+                        <div>
+                            <MudText Typo="Typo.subtitle2">Regeln für den Eingang</MudText>
+                            <MudText Typo="Typo.caption" Color="Color.Secondary">
+                                Neue @CategoryStyles.GetKindName(Category.Kind), die dazu passen, sortiert der Eingang von selbst hierher. Ist beides
+                                gesetzt, muss beides zutreffen. Vorhandene Titel bleiben, wo sie sind.
+                            </MudText>
+                        </div>
+                        <MudSelect T="string" MultiSelection="true" SelectedValues="Category.Rules.OriginalLanguages" SelectedValuesChanged="SetOriginalLanguages"
+                                   Label="Originalsprache" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true"
+                                   MultiSelectionTextFunc="@(codes => string.Join(", ", (codes ?? []).Select(code => TmdbLanguages.GetName(code!))))">
+                            @foreach (var code in _originalLanguages)
+                            {
+                                <MudSelectItem T="string" Value="code">@TmdbLanguages.GetName(code)</MudSelectItem>
+                            }
+                        </MudSelect>
+                        <MudSelect T="int" MultiSelection="true" SelectedValues="Category.Rules.Genres" SelectedValuesChanged="SetGenres"
+                                   Label="Genre" Variant="Variant.Outlined" Margin="Margin.Dense" Clearable="true"
+                                   MultiSelectionTextFunc="DescribeGenres">
+                            @foreach (var genre in TmdbGenres.For(Category.Kind))
+                            {
+                                <MudSelectItem T="int" @key="genre.Id" Value="genre.Id">@genre.Name</MudSelectItem>
+                            }
+                        </MudSelect>
                     </MudStack>
                 </MudExpansionPanel>
             </MudExpansionPanels>
@@ -142,7 +179,9 @@
 
     private string? _problem;
     private bool _showsOverrides;
+    private string _template = CategoryTemplates.Empty.Key;
     private List<string> _languages = [];
+    private List<string> _originalLanguages = [];
 
     private bool IsNew => Category.Id.Length == 0;
     private string? ChosenColor => CategoryStyles.GetColor(Category.Color);
@@ -153,11 +192,37 @@
     protected override void OnInitialized()
     {
         // Wer schon etwas abweichend eingestellt hat, soll es sehen
-        _showsOverrides = Category.Naming != null || Category.TitleLanguage != null;
+        _showsOverrides = Category.Naming != null || Category.TitleLanguage != null || !Category.Rules.IsEmpty;
         // Eine von Hand eingetragene Sprache bleibt wählbar
         _languages = TitleLanguages.Codes.Append(Category.TitleLanguage).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        _originalLanguages = TmdbLanguages.Codes.Concat(Category.Rules.OriginalLanguages).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         Jobs.OnChanged += Refresh;
     }
+
+    private void ApplyTemplate(string? key)
+    {
+        if (CategoryTemplates.All.FirstOrDefault(t => t.Key == key) is not { } template) return;
+
+        _template = template.Key;
+        template.ApplyTo(Category);
+        // Die vorausgefüllte Regel soll zu sehen sein
+        _showsOverrides |= !Category.Rules.IsEmpty;
+    }
+
+    /// <summary>Serien und Filme haben teils verschiedene Genres, fremde fallen beim Wechsel weg.</summary>
+    private void SetKind(MediaKind kind)
+    {
+        Category.Kind = kind;
+        Category.Rules.Genres.RemoveAll(id => TmdbGenres.For(kind).All(g => g.Id != id));
+    }
+
+    /// <param name="ids">MudBlazor übergibt die gewählten Werte als Text.</param>
+    private string DescribeGenres(IReadOnlyList<string?>? ids) =>
+        string.Join(", ", (ids ?? []).Select(id => TmdbGenres.GetName(Category.Kind, int.Parse(id!, CultureInfo.InvariantCulture))));
+
+    private void SetOriginalLanguages(IReadOnlyCollection<string?>? codes) => Category.Rules.OriginalLanguages = (codes ?? []).OfType<string>().ToList();
+
+    private void SetGenres(IReadOnlyCollection<int>? ids) => Category.Rules.Genres = [.. ids ?? []];
 
     /// <summary>Eigene Vorlagen beginnen als Kopie der globalen.</summary>
     private void SetOwnNaming(bool isOwn) => Category.Naming = isOwn ? Settings.LibraryNaming with { } : null;

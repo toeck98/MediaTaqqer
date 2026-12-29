@@ -241,6 +241,107 @@ public sealed class SettingsEditorTests : BunitContext, IAsyncLifetime
         editor.WaitForAssertion(() => Assert.DoesNotContain("Titel: ", editor.Markup));
     }
 
+    private Task ChooseTemplateAsync(string key) =>
+        _dialogs.InvokeAsync(() => _dialogs.FindComponent<MudToggleGroup<string>>().Instance.ValueChanged.InvokeAsync(key));
+
+    private IRenderedComponent<MudSelect<T>> Select<T>(string label) => _dialogs.FindComponents<MudSelect<T>>().Single(s => s.Instance.Label == label);
+
+    [Fact]
+    public async Task Template_FillsKindIconRuleAndProfile()
+    {
+        var editor = await OpenAsync();
+        await OpenDialogAsync(editor, "Kategorie hinzufügen");
+
+        await ChooseTemplateAsync("anime-movies");
+        _dialogs.WaitForAssertion(() => Assert.Equal("Anime Filme", _dialogs.Find("input").GetAttribute("value")));
+        await ApplyAsync();
+        WaitUntilClosed();
+
+        var category = _settings.Categories[2];
+        Assert.Equal(("anime-filme", MediaKind.Movie, "anime", CompliancePreset.Anime), (category.Id, category.Kind, category.Icon, category.Profile));
+        Assert.Equal(["ja"], category.Rules.OriginalLanguages);
+        Assert.Equal([TmdbGenres.Animation], category.Rules.Genres);
+        editor.WaitForAssertion(() => Assert.Contains("Regel: Originalsprache Japanisch und Genre Animation", editor.Markup));
+    }
+
+    /// <summary>Die Vorlage ist nur eine Starthilfe: Wer etwas anderes wählt oder selbst benennt, behält das.</summary>
+    [Fact]
+    public async Task Template_CanBeChangedAndGivenUp()
+    {
+        var editor = await OpenAsync();
+        await OpenDialogAsync(editor, "Kategorie hinzufügen");
+
+        await ChooseTemplateAsync("anime");
+        await ChooseTemplateAsync("documentaries");
+        _dialogs.WaitForAssertion(() => Assert.Equal("Dokus", _dialogs.Find("input").GetAttribute("value")));
+        SetName("Wissen");
+        await ChooseTemplateAsync("empty");
+        await ChooseTemplateAsync("documentaries");
+        await ApplyAsync();
+        WaitUntilClosed();
+
+        var category = _settings.Categories[2];
+        Assert.Equal(("Wissen", MediaKind.Show, "nature", CompliancePreset.German), (category.Name, category.Kind, category.Icon, category.Profile));
+        Assert.Empty(category.Rules.OriginalLanguages);
+        Assert.Equal([TmdbGenres.Documentary], category.Rules.Genres);
+
+        // Beim Bearbeiten gibt es keine Vorlagen mehr
+        await OpenDialogAsync(editor, "Wissen bearbeiten");
+        Assert.Empty(_dialogs.FindComponents<MudToggleGroup<string>>());
+    }
+
+    [Fact]
+    public async Task Rules_AreEditedAndKeptToTheGenresOfTheKind()
+    {
+        var editor = await OpenAsync();
+        await OpenDialogAsync(editor, "Kategorie hinzufügen");
+        SetName("Krimi");
+        await _dialogs.InvokeAsync(() => _dialogs.Find(".mud-expand-panel-header").Click());
+
+        await _dialogs.InvokeAsync(() => Select<string>("Originalsprache").Instance.SelectedValuesChanged.InvokeAsync(["en", "de"]));
+        await _dialogs.InvokeAsync(() => Select<int>("Genre").Instance.SelectedValuesChanged.InvokeAsync([80, 10759]));
+
+        // „Action & Adventure“ gibt es nur bei Serien
+        await _dialogs.InvokeAsync(() => _dialogs.FindComponent<MudToggleGroup<MediaKind>>().Instance.ValueChanged.InvokeAsync(MediaKind.Movie));
+        await ApplyAsync();
+        WaitUntilClosed();
+
+        var category = _settings.Categories[2];
+        Assert.Equal(["en", "de"], category.Rules.OriginalLanguages);
+        Assert.Equal([80], category.Rules.Genres);
+        await _fixture.Settings.SaveSettingsAsync(_settings);
+        Assert.Equal([80], (await _fixture.Settings.GetSettingsAsync()).Categories[2].Rules.Genres);
+    }
+
+    [Fact]
+    public async Task Inbox_CanBeFixedToACategory()
+    {
+        await _fixture.ConfigureAsync(s => s.Inboxes.Add(_fixture.Inbox));
+        _settings = await _fixture.Settings.GetSettingsAsync();
+        var inboxes = Render<ImportSettingsEditor>(p => p.Add(e => e.Settings, _settings));
+        var select = inboxes.FindComponents<MudSelect<string>>().Single(s => s.Instance.Label == "Kategorie");
+
+        await inboxes.InvokeAsync(() => select.Instance.ValueChanged.InvokeAsync("filme"));
+        Assert.Equal("filme", _settings.Inboxes[0].CategoryId);
+        Assert.Null(ImportSettingsValidator.GetProblem(_settings, _settings));
+
+        await inboxes.InvokeAsync(() => select.Instance.ValueChanged.InvokeAsync(string.Empty));
+        Assert.Null(_settings.Inboxes[0].CategoryId);
+    }
+
+    [Fact]
+    public async Task Deleting_SetsItsInboxesBackToAutomatic()
+    {
+        await _fixture.ConfigureAsync(s => s.Inboxes.Add(new InboxSettings { Path = _fixture.Inbox.Path, CategoryId = "filme" }));
+        var editor = await OpenAsync();
+
+        await ClickAsync(editor, "Filme löschen");
+        _dialogs.WaitForAssertion(() => Assert.Contains("danach auf „Automatisch“", _dialogs.Markup));
+        await ClickAsync(_dialogs, "Löschen");
+
+        editor.WaitForAssertion(() => Assert.Null(_settings.Inboxes[0].CategoryId));
+    }
+
     [Fact]
     public async Task Order_CanBeChanged()
     {
