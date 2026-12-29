@@ -1,7 +1,7 @@
 # Plan 02 – Eigene Kategorien: mehr als Serien und Filme
 
-> **Status:** Entwurf vom 28.12.2026 auf dem Stand v2.5.0. **K1 bis K3 sind umgesetzt** (28.12.2026, noch nicht veröffentlicht), K4 steht
-> aus, K5 entfällt. Entscheidungen stehen in [Abschnitt 11](#11-entscheidungen). Abschnitt 2 beschreibt den Stand vor K1.
+> **Status:** Entwurf vom 28.12.2026 auf dem Stand v2.5.0. **K1 bis K4 sind umgesetzt** (K1 bis K3 am 28.12.2026, K4 am 29.12.2026, noch
+> nicht veröffentlicht), K5 entfällt. Entscheidungen stehen in [Abschnitt 11](#11-entscheidungen). Abschnitt 2 beschreibt den Stand vor K1.
 > Auf welche Festplatte ein neuer Titel kommt, plant [Plan 03](03-intelligente-speicherverteilung.md). Dieser Plan liefert dafür nur
 > die Ordnerliste je Kategorie. Übergabe und Unterschiede stehen in 3.6.
 
@@ -440,16 +440,33 @@ keinen Oberflächentest.
 - Hat eine Folge in der Sprache der Kategorie noch keinen Titel, steht die Datei auf „Prüfen“.
 - Im eingeklappten Bereich „Abweichend von den Vorgaben“ stehen Vorlagen und Sprache, das Profil bleibt offen im Dialog.
 
-### K4 – Eingang sortiert selbst (v2.9.0)
+### K4 – Eingang sortiert selbst (v2.9.0) ✅
 
-| Paket | Inhalt | Größe |
-|---|---|---|
-| 4.1 | Genres aus TMDb, `CategorySelector` mit Regeln und Begründung | M |
-| 4.2 | Feste Kategorie je Eingangsordner | S |
-| 4.3 | Vorlagen „Anime“ und „Dokus“ beim Anlegen | S |
+| Paket | Inhalt | Größe | Stand |
+|---|---|---|---|
+| 4.1 | Genres aus TMDb, `CategorySelector` mit Regeln und Begründung | M | umgesetzt |
+| 4.2 | Feste Kategorie je Eingangsordner | S | umgesetzt |
+| 4.3 | Vorlagen „Anime“, „Anime Filme“ und „Dokus“ beim Anlegen | S | umgesetzt |
 
 **Abnahme:** Ein Eingang mit Serie, Anime, Doku und Film wird ohne Tippen richtig verteilt. Eine Anime-Doku steht auf „Prüfen“. Die überwachte
 Automatik sortiert nichts ein, was auf „Prüfen“ steht.
+
+**Noch offen:** Die Oberfläche ist mit bUnit geprüft, im Browser noch nicht angesehen. Genres und Originalsprache sind nur gegen den
+TMDb-Testbestand geprüft, nicht gegen echte Antworten.
+
+**Abweichungen vom Entwurf:**
+
+- Fehlende Angaben bei TMDb führen nur dann zur Nachfrage, wenn die Regel noch zutreffen könnte. Passt etwa schon die Sprache nicht, ist das
+  fehlende Genre egal. Eine leere Genreliste gilt als fehlende Angabe.
+- Passt die feste Kategorie nicht (andere Art, noch ohne Ordner oder gelöscht), gilt der übliche Vorschlag nach den Regeln, immer mit
+  „Prüfen“.
+- Liegt ein Titel in mehreren Ordnern, ist der in der festen Kategorie des Eingangs vorgeschlagen.
+- Mit fester Kategorie fragt der Eingang nur wegen leerer Ordner dieser Kategorie nach dem Laufwerk, wie bei einer Wahl von Hand. Ohne sie
+  bleibt es wie bisher: Ein neuer, noch leerer Zielordner führt bei neuen Titeln der Art zur Nachfrage, auch wenn eine Regel trifft.
+- Beim Löschen einer Kategorie stellt der Editor ihre Eingänge auf „Automatisch“ und sagt das vorher.
+- Die Liste im Eingang nennt den Grund auch bei „Sicher“, sobald eine Regel oder die feste Kategorie entschieden hat.
+- „In eigene Kategorie“ übernimmt keine Regeln, sonst träfen immer beide Kategorien zu.
+- Die Vorlage „Anime Filme“ kommt dazu (E1).
 
 ### K5 – Art „Sonstiges“ (v2.10.0, nur bei Bedarf)
 
@@ -520,7 +537,7 @@ ein und braucht wegen B2 einen eigenen.
 | E2 | „Dokus“ mit Serien und Filmen | a) Zwei Kategorien, b) eine gemischte | **Empfehlung a)** übernommen: Serien und Filme bleiben getrennt (Vorlagen, TMDb und Jellyfin trennen ebenso). | K1 |
 | E3 | Art „Sonstiges“ ohne TMDb | a) K5 bauen, b) erst bei Bedarf, c) nie | **Entschieden: entfällt / nicht bauen** – alle genutzten Bibliotheken sind Varianten von Film oder Serie. | K5 entfällt |
 | E4 | Neuer Titel, andere Kategorie ohne Regel vorhanden | a) Nachfragen, b) still in die Auffangkategorie | Mit K2 wie empfohlen umgesetzt: **a)** | K2 |
-| E5 | Fest zugewiesener Eingang | a) Vorrang vor Regeln, b) nur Vorschlag | Offen (Empfehlung **a)**) | K4 |
+| E5 | Fest zugewiesener Eingang | a) Vorrang vor Regeln, b) nur Vorschlag | Mit K4 wie empfohlen umgesetzt: **a)**, ein vorhandener Titelordner geht weiterhin vor | K4 |
 | E6 | Mehrere vorhandene Serienordner nach dem Update | a) Eine Kategorie, später von Hand trennen, b) je Ordner eine | Mit K1 wie empfohlen umgesetzt: **a)** | K1 |
 | E7 | Titel in andere Kategorie verschieben | a) Von Hand auf der Platte, dann einlesen, b) eigene Funktion | Offen (Empfehlung **a)**) | später |
 | E8 | Gleicher Titel in zwei Kategorien | a) Weiter als Dublette melden, b) erlauben und schweigen | Mit K2 wie empfohlen umgesetzt: **a)** | K2 |

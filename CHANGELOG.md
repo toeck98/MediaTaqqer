@@ -15,6 +15,9 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 - **Bibliothek nach Kategorie**: Navigation und Bibliothek zeigen auf Wunsch nur eine Kategorie, die Titelseite nennt sie samt vorgegebenem Profil.
 - **Benennung je Kategorie**: Eine Kategorie kann eigene Vorlagen für Ordner- und Dateinamen haben, mit Vorschau. Sie gelten im Eingang und beim Umbenennen.
 - **Titelsprache je Kategorie**: Titel und Folgentitel kommen auf Wunsch in einer anderen Sprache als der global eingestellten. Die Bibliothek lädt sie beim nächsten Einlesen neu, Dateien behalten ihre Namen, bis du sie umbenennst. Ohne eigene Sprache fragt MediaTaqqer TMDb nicht öfter als bisher.
+- **Eingang sortiert selbst**: Kategorien können Regeln haben, nach Originalsprache und Genre von TMDb. Passt genau eine, kommt ein neuer Titel ohne Rückfrage dorthin, die Liste nennt den Grund. Passen mehrere oder fehlt TMDb eine Angabe, steht die Datei auf „Prüfen“. Vorhandene Titel bleiben, wo sie sind.
+- **Feste Kategorie je Eingangsordner**: Sie geht den Regeln vor. Passt sie nicht, etwa bei einem Film im Serien-Eingang oder einem Titel, der schon woanders liegt, fragt MediaTaqqer nach.
+- **Vorlagen für neue Kategorien**: „Anime“, „Anime Filme“ und „Dokus“ füllen Symbol, Regel und Spurenprofil aus.
 - **Kategorie im Eingang**: Jede Datei zeigt, in welche Kategorie sie kommt. Passen für einen neuen Titel mehrere, fragt MediaTaqqer einmal nach, weitere Folgen finden ihren Ordner selbst. Die Wahl gilt für alle Dateien des Titels.
 - **Zielordner in der Systemprüfung**: Sie meldet je Kategorie Ordner, die fehlen, schreibgeschützt sind oder außerhalb der Freigaben liegen.
 
