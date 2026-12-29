@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 166 32" width="166" height="32" role="img" aria-label="MediaTaqqer">
   <rect width="32" height="32" rx="7" fill="#3f51b5"/>
   <path d="M6 8H18L28 16L18 24H6Z" fill="#fff"/>
-  <circle cx="10" cy="16" r="2" fill="#3f51b5"/>
-  <path d="M14 16l3 3 5-6" fill="none" stroke="#3f51b5" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="9.5" cy="16" r="1.8" fill="#3f51b5"/>
+  <path d="M13.5 16l2.5 2.5 4.2-4.8" fill="none" stroke="#3f51b5" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
   <!-- "MediaTa" und "er": von Hand gezeichnete Pfade, keine Schrift nötig -->
   <g fill="none" stroke="#e0e6ed" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M41.3 22V10L46.8 17L52.3 10V22"/>
