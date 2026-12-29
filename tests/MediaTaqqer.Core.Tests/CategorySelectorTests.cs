@@ -133,6 +133,14 @@ public sealed class CategorySelectorTests
     }
 
     [Fact]
+    public void DefaultWithoutFolder_DoesNotProposeACategoryWhoseRuleExcludesTheTitle()
+    {
+        var categories = new CategorySet([Category("Serien", MediaKind.Show, true), AnimeRule, Kids]);
+
+        Assert.Same(Kids, CategorySelector.Select(categories, Title("de", 18))!.Category);
+    }
+
+    [Fact]
     public void FixedCategoryOfTheInbox_GoesBeforeTheRules_ButAfterTheChoiceByHand()
     {
         var categories = new CategorySet([Shows, AnimeRule, Documentaries]);

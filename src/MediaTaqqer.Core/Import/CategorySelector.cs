@@ -56,8 +56,10 @@ public static class CategorySelector
 
         if (!hasFallback)
         {
-            return new CategoryChoice(candidates[0], Ask(
-                $"„{title.DisplayName}“ ist neu, und „{fallback.Name}“ hat noch keinen Zielordner. Vorgeschlagen ist „{candidates[0].Name}“."));
+            // Lieber keine Kategorie vorschlagen, deren Regel klar nicht passt
+            var proposal = candidates.Find(c => c.Rules.IsEmpty || c.Rules.Matches(title) == null) ?? candidates[0];
+            return new CategoryChoice(proposal, Ask(
+                $"„{title.DisplayName}“ ist neu, und „{fallback.Name}“ hat noch keinen Zielordner. Vorgeschlagen ist „{proposal.Name}“."));
         }
 
         // Was in eine Kategorie ohne Regel gehört, kann MediaTaqqer nicht wissen. Weitere Folgen finden später über den Ordner ihren Platz
