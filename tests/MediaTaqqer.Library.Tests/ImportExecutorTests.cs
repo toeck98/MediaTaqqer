@@ -320,15 +320,21 @@ public sealed class ImportExecutorTests : IDisposable
         Assert.Contains("Hardlinks gehen nur", Reasons(Assert.Single(await _fixture.PlanAsync())));
     }
 
+    /// <summary>Zwischen Planen und Einsortieren kann ein Remux in der anderen Spur die Platte füllen.</summary>
     [Fact]
     public async Task FullDisk_ChangesNothing()
     {
-        _fixture.SeparateLibrary(freeBytes: 1000);
+        _fixture.SeparateLibrary();
         _fixture.Add("Dark.S01E01.mkv");
+        var plan = await _fixture.PlanAsync();
+        _fixture.Disks.SetFree(_fixture.Temp.Combine("serien"), 1000);
 
-        await Assert.ThrowsAsync<IOException>(async () => await _fixture.ExecuteAsync(await _fixture.PlanAsync()));
+        var result = Assert.Single(await _fixture.ExecuteAsync(plan));
 
+        Assert.Equal(ImportOutcome.Failed, result.Outcome);
+        Assert.Contains("Zu wenig Speicherplatz", result.Error);
         Assert.Single(_fixture.FilesIn("eingang"));
+        Assert.Empty(Directory.GetDirectories(_fixture.Temp.Combine("serien")));
         Assert.Empty(_fixture.History.GetOperations());
     }
 
