@@ -76,7 +76,7 @@ internal sealed class ImportFixture : IDisposable
         History = new OperationHistory(_database, TestAccess.Operations, bin, transfer, Disks, _mkvTool);
         History.Initialize();
         _planner = new ImportPlanner(_settings, access, _details, Disks, bin, Catalog, matcher, EpisodeResolver) { FolderTimeout = folderTimeout ?? TimeSpan.FromSeconds(15) };
-        _executor = new ImportExecutor(TestAccess.Operations, transfer, bin, Disks, History);
+        _executor = new ImportExecutor(TestAccess.Operations, transfer, bin, Disks, History, access);
         Renamer = new TitleRenamer(_settings, Catalog, Scanner, new RenameService(TestAccess.Operations), TestAccess.Operations, History);
         Compliance = new MkvComplianceService(_mkvTool, new FileService(TestAccess.Everything), presetDirectory: Temp.Combine("daten", "presets"));
         Tracks = new LibraryTracks(Catalog, Scanner, Compliance, _mkvTool, _settings, History);
