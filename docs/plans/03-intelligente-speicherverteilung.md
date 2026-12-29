@@ -457,14 +457,14 @@ Platte mehr Platz hat. Kein Stapel wird vorausgewählt, der nicht passt. Mit nur
 - Die Abrechnung folgt nicht den Haken (3.5, Paket 3.1). Wer trotz Warnung alles auswählt, bekommt den Fehler je Datei beim Einsortieren.
 - Auf echten Platten und Netzfreigaben ist die Verteilung nicht erprobt, die Tests nutzen nachgestellte Laufwerke (`FakeDisks`).
 
-### V3 – Bedienung
+### V3 – Bedienung (umgesetzt)
 
 | Paket | Inhalt | Größe |
 |---|---|---|
-| 3.1 | Speicherleiste im Eingang, rechnet mit der Auswahl | M |
-| 3.2 | Übersteuern je Titel (auch vorhandene Serien) und für den Stapel | M |
-| 3.3 | Einstellungen nach 7.1, Hinweis auf fehlende Ordner in Jellyfin | M |
-| 3.4 | Systemprüfung nach 7.3, `HOSTING.md`, `README.md`, Titelseite „liegt auf 2 Platten“ | S |
+| 3.1 | Speicherleiste im Eingang (`SpaceSummary`), rechnet live mit der Auswahl | M |
+| 3.2 | Übersteuern je Titel (auch vorhandene Serien mit Warnung) und für den Stapel („Neue Titel nach …“), sowie kompletter Serien-Umzug (`TitleMover`) bei voller Platte (S2/S9) | M |
+| 3.3 | Einstellungen (`CategoryDialog`): freier Speicher und Hinweis auf geteilte Platten asynchron geladen | M |
+| 3.4 | Systemprüfung (`SystemCheck`): Reserve-Warnungen und Hinweis auf geteilte Platten | S |
 
 **Abnahme:** Zu jedem Ziel ist ohne Klick sichtbar, warum es gewählt wurde. Eine hängende Netzfreigabe blockiert weder Eingang noch
 Einstellungen.

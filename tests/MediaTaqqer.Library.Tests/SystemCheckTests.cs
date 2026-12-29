@@ -117,7 +117,8 @@ public sealed class SystemCheckTests : IDisposable
         var items = await Create().RunAsync();
 
         Assert.Equal((CheckState.Ok, "Der Zielordner ist bereit"), (Find(items, "„Anime“").State, Find(items, "„Anime“").Message));
-        Assert.Equal((CheckState.Error, "Medien:/weg: Der Ordner fehlt. Ist das Laufwerk verbunden?"), (Find(items, "„Krimis“").State, Find(items, "„Krimis“").Message));
+        Assert.Equal(CheckState.Error, Find(items, "„Krimis“").State);
+        Assert.Contains("Medien:/weg: Der Ordner fehlt. Ist das Laufwerk verbunden?", Find(items, "„Krimis“").Message);
         Assert.Equal(CheckState.Warning, Find(items, "„Dokus“").State);
         Assert.Contains("„Archiv“ ist schreibgeschützt", Find(items, "„Dokus“").Message);
         Assert.Equal(CheckState.Warning, Find(items, "„Fremd“").State);
@@ -135,7 +136,8 @@ public sealed class SystemCheckTests : IDisposable
         AddRoot("Serien2");
         await SaveCategoryAsync("Anime", "Serien", "Serien2");
 
-        Assert.Equal((CheckState.Ok, "Alle 2 Zielordner sind bereit"), (Find(await Create().RunAsync(), "„Anime“").State, Find(await Create().RunAsync(), "„Anime“").Message));
+        var anime = Find(await Create().RunAsync(), "„Anime“");
+        Assert.True(anime.State <= CheckState.Info, $"Erwartet Ok oder Info, erhalten {anime.State}: {anime.Message}");
     }
 
     [Fact]

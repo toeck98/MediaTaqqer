@@ -1,8 +1,11 @@
 @using System.Globalization
+@using MediaTaqqer.Core.FileSystem
 @using MediaTaqqer.Core.Placement
 @implements IDisposable
 @inject LibraryJobs LibraryJobs
 @inject JobService Jobs
+@inject DiskSpace DiskSpace
+@inject IFileAccessPolicy Policy
 
 @* Eine Kategorie anlegen oder ändern, liefert sie bei „Übernehmen“. Gespeichert wird mit den übrigen Einstellungen. *@
 <MudDialog>
@@ -72,15 +75,21 @@
                 <MudStack Spacing="2">
                     @foreach (var folder in Category.Folders)
                     {
-                        <div @key="folder" class="d-flex align-center gap-1">
-                            <FolderField @bind-Value="folder.Path" Label="Ordner" DialogTitle="Zielordner auswählen" Disabled="LibraryJobs.IsLibraryInUse" />
-                            @if (Category.Folders.Count > 1)
+                        <div @key="folder">
+                            <div class="d-flex align-center gap-1">
+                                <FolderField @bind-Value="folder.Path" Label="Ordner" DialogTitle="Zielordner auswählen" Disabled="LibraryJobs.IsLibraryInUse" />
+                                @if (Category.Folders.Count > 1)
+                                {
+                                    <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small" aria-label="Ordner nach oben" Disabled="@(LibraryJobs.IsLibraryInUse || folder == Category.Folders[0])"
+                                                   OnClick="@(() => MoveUp(folder))" />
+                                }
+                                <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" aria-label="Ordner entfernen" Disabled="LibraryJobs.IsLibraryInUse"
+                                               OnClick="@(() => Category.Folders.Remove(folder))" />
+                            </div>
+                            @if (DescribeFolderVolume(folder.Path) is { } volumeText)
                             {
-                                <MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small" aria-label="Ordner nach oben" Disabled="@(LibraryJobs.IsLibraryInUse || folder == Category.Folders[0])"
-                                               OnClick="@(() => MoveUp(folder))" />
+                                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="ml-1">@volumeText</MudText>
                             }
-                            <MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" aria-label="Ordner entfernen" Disabled="LibraryJobs.IsLibraryInUse"
-                                           OnClick="@(() => Category.Folders.Remove(folder))" />
                         </div>
                     }
                 </MudStack>
@@ -193,6 +202,8 @@
     private string _template = CategoryTemplates.Empty.Key;
     private List<string> _languages = [];
     private List<string> _originalLanguages = [];
+    private Dictionary<string, Volume> _volumes = [];
+    private CancellationTokenSource _volumeCts = new();
 
     private bool IsNew => Category.Id.Length == 0;
     private string? ChosenColor => CategoryStyles.GetColor(Category.Color);
@@ -208,6 +219,36 @@
         _languages = TitleLanguages.Codes.Append(Category.TitleLanguage).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         _originalLanguages = TmdbLanguages.Codes.Concat(Category.Rules.OriginalLanguages).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         Jobs.OnChanged += Refresh;
+        _ = LoadVolumesAsync(_volumeCts.Token);
+    }
+
+    private async Task LoadVolumesAsync(CancellationToken ct)
+    {
+        var paths = Category.Folders.Select(f => f.Path).Where(p => !string.IsNullOrWhiteSpace(p)).Distinct().ToList();
+        if (paths.Count == 0) return;
+
+        try
+        {
+            var measured = await Task.Run(() => DiskSpace.GetVolumes(paths), ct);
+            if (ct.IsCancellationRequested) return;
+            _volumes = paths.Zip(measured).ToDictionary(pair => pair.First, pair => pair.Second, StringComparer.Ordinal);
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    private string? DescribeFolderVolume(string path)
+    {
+        if (string.IsNullOrWhiteSpace(path) || !_volumes.TryGetValue(path, out var volume)) return null;
+        var sameAs = _volumes
+            .FirstOrDefault(kvp => kvp.Key != path && volume.Id != null && kvp.Value.Id == volume.Id);
+        if (sameAs.Key != null) return $"dieselbe Platte wie {Policy.ToDisplayPath(sameAs.Key)}";
+        if (volume.FreeBytes is not { } free) return null;
+        return volume.TotalBytes is { } total
+            ? $"{FileSizeText.Format(free)} von {FileSizeText.Format(total)} frei"
+            : $"{FileSizeText.Format(free)} frei";
     }
 
     private void ApplyTemplate(string? key)
@@ -242,7 +283,12 @@
 
     private void Refresh(Job job) => InvokeAsync(StateHasChanged);
 
-    public void Dispose() => Jobs.OnChanged -= Refresh;
+    public void Dispose()
+    {
+        _volumeCts.Cancel();
+        _volumeCts.Dispose();
+        Jobs.OnChanged -= Refresh;
+    }
 
     private void MoveUp(CategoryFolder folder)
     {

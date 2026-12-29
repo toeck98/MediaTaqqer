@@ -80,6 +80,7 @@ builder.Services.AddSingleton<EpisodeResolver>();
 builder.Services.AddSingleton<ImportAnalyzer>();
 builder.Services.AddSingleton<LibraryCatalog>();
 builder.Services.AddSingleton<LibraryScanner>();
+builder.Services.AddSingleton<TitleMover>();
 builder.Services.AddSingleton<TitleRenamer>();
 builder.Services.AddSingleton<LibraryTracks>();
 builder.Services.AddSingleton<LibraryRemuxer>();

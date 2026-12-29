@@ -21,7 +21,10 @@ und dieses Projekt hält sich an [Semantic Versioning](https://semver.org/lang/d
 - **Feste Kategorie je Eingangsordner**: Sie geht den Regeln vor. Passt sie nicht, etwa bei einem Film im Serien-Eingang oder einem Titel, der schon woanders liegt, fragt MediaTaqqer nach.
 - **Vorlagen für neue Kategorien**: „Anime“, „Anime Filme“ und „Dokus“ füllen Symbol, Regel und Spurenprofil aus.
 - **Kategorie im Eingang**: Jede Datei zeigt, in welche Kategorie sie kommt. Passen für einen neuen Titel mehrere, fragt MediaTaqqer einmal nach, weitere Folgen finden ihren Ordner selbst. Die Wahl gilt für alle Dateien des Titels.
-- **Zielordner in der Systemprüfung**: Sie meldet je Kategorie Ordner, die fehlen, schreibgeschützt sind oder außerhalb der Freigaben liegen.
+- **Zielordner in der Systemprüfung**: Sie meldet je Kategorie Ordner, die fehlen, schreibgeschützt sind oder außerhalb der Freigaben liegen, sowie Reserve-Engpässe und mehrfach genutzte Laufwerke.
+- **Speicherleiste & Übersteuern im Eingang**: Die Speicherleiste rechnet live mit den gesetzten Haken (gruppiert nach physischem Laufwerk) und sperrt das Einsortieren bei Überbuchung. Neue Titel lassen sich für den ganzen Stapel auf einen anderen Zielordner setzen („Neue Titel nach …“). Im Zuordnungsdialog steht der freie Platz je Zielordner, und für bestehende Serien ist ein bewusster Wechsel auf eine andere Platte möglich (mit Hinweis).
+- **Kompletter Serien-Umzug bei voller Platte**: Reicht der Platz auf der Platte einer vorhandenen Serie nicht, bietet der Eingang an, den gesamten Serienordner gesichert über den Verlauf auf eine andere Platte derselben Kategorie umzuziehen.
+- **Speicheranzeige im Kategorie-Dialog**: Der freie Platz je Ordner wird asynchron geladen, ohne den Dialog bei hängenden Netzlaufwerken zu blockieren. Geteilte physische Laufwerke werden direkt gekennzeichnet.
 
 ### Geändert
 - **Ziel für neue Titel**: Wer mehrere Zielordner je Art hat, bekam Neues bisher immer in den ersten. Jetzt kommt es dorthin, wo am meisten frei ist. Mit „Der Reihe nach“ bleibt es fast wie bisher, abgesehen von der Reserve. Mit nur einem Ordner ändert sich nichts.

@@ -39,6 +39,7 @@ public sealed class SettingsEditorTests : BunitContext, IAsyncLifetime
         Services.AddSingleton(_fixture.Renamer);
         Services.AddSingleton(_fixture.Tracks);
         Services.AddSingleton(_fixture.Remuxer);
+        Services.AddSingleton<DiskSpace>(_fixture.Disks);
         Services.AddSingleton<LibraryJobs>();
         Render<MudPopoverProvider>();
         _dialogs = Render<MudDialogProvider>();

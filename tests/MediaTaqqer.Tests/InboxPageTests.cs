@@ -32,6 +32,13 @@ public sealed class InboxPageTests : BunitContext, IAsyncLifetime
         Services.AddSingleton(_fixture.Tmdb);
         Services.AddSingleton(_fixture.EpisodeResolver);
         Services.AddSingleton(_fixture.Decisions);
+        Services.AddSingleton(new MediaTaqqer.Library.Catalog.TitleMover(
+            new FileTransfer(TestAccess.Everything, new FileOperations(TestAccess.Everything), _fixture.Disks),
+            new FileOperations(TestAccess.Everything),
+            _fixture.Disks,
+            _fixture.History,
+            _fixture.Scanner,
+            TestAccess.Everything));
     }
 
     public Task InitializeAsync() => _jobs.StartAsync(CancellationToken.None);

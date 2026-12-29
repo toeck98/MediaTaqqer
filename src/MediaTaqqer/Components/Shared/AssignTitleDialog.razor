@@ -121,9 +121,13 @@
                 <MudSelect T="string" @bind-Value="_folder" Label="@(HasExistingFolders ? "Vorhandener Ordner" : "Zielordner für den neuen Titel")" Variant="Variant.Outlined" Margin="Margin.Dense">
                     @foreach (var folder in Folders)
                     {
-                        <MudSelectItem T="string" Value="@folder">@Policy.ToDisplayPath(folder)</MudSelectItem>
+                        <MudSelectItem T="string" Value="@folder">@DescribeFolder(folder)</MudSelectItem>
                     }
                 </MudSelect>
+                @if (!HasExistingFolders && !Plan.IsNewTitleFolder && !IsOtherCategory && _kind == MediaKind.Show && _folder != null && _folder != Plan.TargetLibrary)
+                {
+                    <MudAlert Severity="Severity.Warning" Dense="true">Die Serie liegt danach auf zwei Platten.</MudAlert>
+                }
             }
         </MudStack>
     </DialogContent>
@@ -150,6 +154,9 @@
     [Parameter] public int SimilarCount { get; set; }
 
     [Parameter] public CategorySet Categories { get; set; } = new([]);
+
+    /// <summary>Gemessener Speicher je Zielordner aus dem letzten Einlesen.</summary>
+    [Parameter] public IReadOnlyDictionary<string, Volume>? Volumes { get; set; }
 
     private MediaKind _kind;
     private string _query = string.Empty;
@@ -179,10 +186,20 @@
     private bool IsPlannedTitle => _chosen == null && Plan.Item.IsMatched && Plan.Item.Candidate.Title?.Kind == _kind;
     private bool IsOtherCategory => _categoryId != PlannedCategoryId;
     private bool HasExistingFolders => !IsOtherCategory && Plan.FolderAlternatives.Count > 1;
+    private bool CanSwitchSeriesDisk => !IsOtherCategory && !Plan.IsNewTitleFolder && _kind == MediaKind.Show
+        && Categories.GetFolders(_kind).Count(f => f.Category.Id == _categoryId) > 1;
 
     private IReadOnlyList<string> Folders => HasExistingFolders ? Plan.FolderAlternatives
-        : IsOtherCategory || Plan.IsNewTitleFolder ? Categories.GetFolders(_kind).Where(f => f.Category.Id == _categoryId).Select(f => f.Path).ToList()
+        : IsOtherCategory || Plan.IsNewTitleFolder || CanSwitchSeriesDisk ? Categories.GetFolders(_kind).Where(f => f.Category.Id == _categoryId).Select(f => f.Path).ToList()
         : [];
+
+    private string DescribeFolder(string path)
+    {
+        var display = Policy.ToDisplayPath(path);
+        return Volumes != null && Volumes.TryGetValue(path, out var volume) && volume.FreeBytes is { } free
+            ? $"{display} ({FileSizeText.Format(free)} frei)"
+            : display;
+    }
 
     /// <summary>Auch die vorgeschlagene Kategorie lässt sich übernehmen: Das beantwortet die Nachfrage für alle Dateien des Titels.</summary>
     private bool CanMove => IsPlannedTitle && (_folder != null || (_categoryId.Length > 0 && (IsOtherCategory || (Plan.IsNewTitleFolder && Usable.Count > 1))));

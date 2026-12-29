@@ -23,6 +23,7 @@ public sealed class InboxSession(
     ImportExecutor executor,
     LibraryCatalog catalog,
     LibraryScanner scanner,
+    DiskSpace? diskSpace = null,
     ILogger<InboxSession>? logger = null)
 {
     private readonly SemaphoreSlim _lock = new(1, 1);
@@ -41,6 +42,17 @@ public sealed class InboxSession(
     public DateTimeOffset? ReadAt { get; private set; }
     public IReadOnlyList<InboxRow> Rows { get; private set; } = [];
     public IReadOnlyList<ScanProblem> Problems { get; private set; } = [];
+
+    /// <summary>Gemessene Laufwerke je Zielordner aus dem letzten Einlesen.</summary>
+    public IReadOnlyDictionary<string, Volume> Volumes => _snapshot.Volumes;
+
+    /// <summary>Verschieben auf demselben Laufwerk und Hardlinks belegen keinen neuen Speicher.</summary>
+    public bool IsFreeMove(ImportPlanItem item)
+    {
+        if (Inbox == null || item.TargetPath == null) return false;
+        if (Inbox.Mode == TransferMode.Hardlink) return true;
+        return Inbox.Mode == TransferMode.Move && diskSpace != null && diskSpace.IsSameVolume(item.Item.File.FullPath, item.TargetPath);
+    }
 
     /// <summary>Liest den Ordner neu ein. Bei Fehler oder Abbruch bleibt der bisherige Stand.</summary>
     public async Task ReadAsync(InboxSettings inbox, IProgress<int>? progress = null, CancellationToken ct = default)

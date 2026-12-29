@@ -108,18 +108,55 @@ public sealed class SystemCheck(
     /// <summary>Ein Punkt je Kategorie mit Zielordnern. Den freien Platz nennen schon die Freigaben.</summary>
     private async Task<List<SystemCheckItem>> CheckCategoriesAsync(CancellationToken ct)
     {
-        var categories = (await settingsService.GetSettingsAsync()).GetCategories();
-        return [.. await Task.WhenAll(categories.GetUsable().Select(async category =>
+        var settings = await settingsService.GetSettingsAsync();
+        var categories = settings.GetCategories();
+        var reserve = settings.Placement.ToReserve();
+        var results = new List<SystemCheckItem>();
+
+        foreach (var category in categories.GetUsable())
         {
-            var paths = categories.GetFolders().Where(f => f.Category == category).Select(f => f.Path).Distinct();
+            var paths = categories.GetFolders().Where(f => f.Category == category).Select(f => f.Path).Distinct().ToList();
             var folders = await Task.WhenAll(paths.Select(path => CheckFolderAsync(policy.ToDisplayPath(path), () => CheckTargetFolder(path), ct)));
             var problems = folders.Where(f => f.State >= CheckState.Warning).ToList();
-            return new SystemCheckItem(
+            var state = folders.Max(f => f.State);
+            var notes = problems.Select(p => $"{p.Name}: {p.Message}").ToList();
+
+            if (paths.Count > 1)
+            {
+                var volumes = await Task.Run(() => diskSpace.GetVolumes(paths), ct).WaitAsync(FolderTimeout, ct);
+                var paired = paths.Zip(volumes).ToList();
+                var withSpace = paired.Where(p => p.Second.FreeBytes != null).ToList();
+                if (withSpace.Count > 0)
+                {
+                    var belowReserve = withSpace.Where(p => p.Second.FreeBytes!.Value < reserve.GetBytes(p.Second.TotalBytes)).ToList();
+                    if (belowReserve.Count == withSpace.Count)
+                    {
+                        state = state < CheckState.Warning ? CheckState.Warning : state;
+                        notes.Add($"Für neue {category.Name} ist auf keiner Platte die Reserve frei.");
+                    }
+                    else if (belowReserve.Count > 0)
+                    {
+                        state = state < CheckState.Info ? CheckState.Info : state;
+                        notes.Add($"{belowReserve.Count} {(belowReserve.Count == 1 ? "Platte liegt" : "Platten liegen")} unter der Reserve.");
+                    }
+                }
+
+                var duplicates = paired.Where(p => p.Second.Id != null).GroupBy(p => p.Second.Id).Any(g => g.Count() > 1);
+                if (duplicates)
+                {
+                    state = state < CheckState.Info ? CheckState.Info : state;
+                    notes.Add("Zwei Zielordner liegen auf derselben Platte.");
+                }
+            }
+
+            results.Add(new SystemCheckItem(
                 $"Kategorie „{category.Name}“",
-                folders.Max(f => f.State),
-                problems.Count > 0 ? string.Join(" ", problems.Select(p => $"{p.Name}: {p.Message}"))
-                : folders.Length == 1 ? "Der Zielordner ist bereit" : $"Alle {folders.Length} Zielordner sind bereit");
-        }))];
+                state,
+                notes.Count > 0 ? string.Join(" ", notes)
+                : folders.Length == 1 ? "Der Zielordner ist bereit" : $"Alle {folders.Length} Zielordner sind bereit"));
+        }
+
+        return results;
     }
 
     private (CheckState, string) CheckTargetFolder(string path)
