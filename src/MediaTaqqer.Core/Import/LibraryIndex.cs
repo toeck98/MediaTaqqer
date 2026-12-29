@@ -95,6 +95,35 @@ public sealed partial class LibraryIndex
     }
 
     /// <summary>
+    /// Welche Folgen je Staffel in einem Serienordner liegen, aus den Staffelordnern und den Dateien direkt darin. Staffeln ohne
+    /// Videos fehlen, denn auf ihnen wurde noch nichts fortgesetzt.
+    /// </summary>
+    /// <exception cref="IOException">Der Ordner ist nicht lesbar.</exception>
+    public static IReadOnlyDictionary<int, IReadOnlySet<int>> ReadSeasons(string showFolder)
+    {
+        var seasons = new Dictionary<int, HashSet<int>>();
+        if (Directory.Exists(showFolder))
+        {
+            foreach (var folder in Directory.EnumerateDirectories(showFolder).Where(d => GetSeason(Path.GetFileName(d)) != null)) Add(folder, GetSeason(Path.GetFileName(folder)));
+            Add(showFolder, null);
+        }
+
+        return seasons.ToDictionary(s => s.Key, s => (IReadOnlySet<int>)s.Value);
+
+        void Add(string folder, int? folderSeason)
+        {
+            foreach (var file in Directory.EnumerateFiles(folder).Where(FileService.IsVideo))
+            {
+                var name = MediaPathParser.Parse(Path.GetFileName(file), [Path.GetFileName(folder)]).Name;
+                if (name.IsSample || name.IsExtra || (name.Season ?? folderSeason) is not { } season) continue;
+
+                if (!seasons.TryGetValue(season, out var episodes)) seasons[season] = episodes = [];
+                episodes.UnionWith(name.Episodes);
+            }
+        }
+    }
+
+    /// <summary>
     /// Der vorhandene Ordner einer Staffel, egal ob „Season 1“ oder „Staffel 01“. Liegen alle Folgen ohne Staffelordner
     /// direkt im Serienordner, ist es dieser. <c>null</c>, wenn ein Ordner anzulegen ist.
     /// </summary>

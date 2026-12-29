@@ -63,6 +63,18 @@ public sealed class RecycleBin(IFileAccessPolicy policy, FileOperations fileOper
         return contents;
     }
 
+    /// <summary>So viel belegen die Papierkörbe auf demselben Laufwerk wie der Pfad.</summary>
+    public long GetBytesOn(string path)
+    {
+        var mount = diskSpace.GetMount(path);
+        return policy.Roots.SelectMany(GetHomes)
+            .Where(home => string.Equals(diskSpace.GetMount(home), mount, PathText.Comparison))
+            .Distinct()
+            .SelectMany(GetDayFolders)
+            .SelectMany(d => EnumerateFiles(d.Path))
+            .Sum(f => f.Length);
+    }
+
     private int DeleteDays(DateOnly before)
     {
         var deleted = 0;

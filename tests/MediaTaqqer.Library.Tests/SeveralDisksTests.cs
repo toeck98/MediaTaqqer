@@ -14,7 +14,8 @@ public sealed class SeveralDisksTests : IDisposable
 
     public SeveralDisksTests()
     {
-        _first = _fixture.AddDisk("platte1/serien");
+        // Auf der ersten ist am meisten frei, dorthin kommen also neue Serien
+        _first = _fixture.AddDisk("platte1/serien", 2 * FakeDisks.Plenty);
         _second = _fixture.AddDisk("platte2/serien");
         _fixture.ConfigureAsync(s =>
         {
@@ -190,22 +191,23 @@ public sealed class SeveralDisksTests : IDisposable
         Assert.Contains("antwortet nicht", Reasons(plan[1]));
     }
 
-    /// <summary>Die Abnahme: Eine Folge auf Platte 2 wird erkannt, auch wenn das Ziel Platte 1 wäre.</summary>
+    /// <summary>Die Abnahme: Eine Folge auf Platte 2 wird erkannt, und „Ersetzen“ bleibt dort, obwohl auf Platte 1 mehr frei ist.</summary>
     [Fact]
-    public async Task EpisodeOnTheOtherDisk_IsFoundAndCanBeReplaced()
+    public async Task EpisodeOnTheOtherDisk_IsFoundAndReplacedThere()
     {
         AddTo(1, "Dark (2017)/Season 01/Dark S01E01.mkv");
         AddTo(2, "Dark (2017)/Staffel 1/Dark S01E02.mkv");
 
         var plan = await PlanSingleAsync();
-        Assert.StartsWith(_first, plan.TargetPath);
+        Assert.StartsWith(_second, plan.TargetPath);
         Assert.True(plan is { NeedsChoice: true, CanReplace: true, CanExecute: false });
-        Assert.Contains($"„Dark S01E02.mkv“ in {Path.Combine(_second, "Dark (2017)", "Staffel 1")}", Reasons(plan));
+        Assert.Contains("„Dark S01E02.mkv“ (", Reasons(plan));
+        Assert.Equal($"Die Folge liegt schon auf {_second}", plan.PlacementReason);
 
         var result = Assert.Single(await _fixture.ExecuteAsync(await _fixture.PlanAsync(ExistingFileChoice.Replace)));
         Assert.True(result.Outcome == ImportOutcome.Success, result.Error);
-        Assert.Equal(["Dark (2017)/Season 01/Dark S01E01.mkv", "Dark (2017)/Season 01/Dark S01E02 Titel 2.mkv"], FilesOn(1));
-        Assert.Empty(FilesOn(2));
+        Assert.Equal(["Dark (2017)/Season 01/Dark S01E01.mkv"], FilesOn(1));
+        Assert.Equal(["Dark (2017)/Staffel 1/Dark S01E02 Titel 2.mkv"], FilesOn(2));
         Assert.Equal(["Dark S01E02.mkv"], _fixture.Discarded);
 
         Assert.True((await _fixture.History.UndoAsync(_fixture.History.LatestUndoable!.Id)).Success);
@@ -233,7 +235,7 @@ public sealed class SeveralDisksTests : IDisposable
 
         var plan = await PlanSingleAsync();
 
-        Assert.StartsWith(_first, plan.TargetPath);
+        Assert.StartsWith(Path.Combine(_second, "Zeitreisen"), plan.TargetPath);
         Assert.True(plan.NeedsChoice);
         Assert.Equal(2, plan.FolderAlternatives.Count);
     }

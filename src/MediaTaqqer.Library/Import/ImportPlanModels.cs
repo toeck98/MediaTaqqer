@@ -57,6 +57,18 @@ public sealed record ImportPlanItem
 
     /// <summary>Dort lag beim Einlesen noch nichts. War es anders und ist er beim Ausführen leer, fehlt das Laufwerk.</summary>
     public bool IsTargetLibraryEmpty { get; init; }
+
+    /// <summary>Warum der Titel in diesen Zielordner kommt, <c>null</c>, wenn es nichts zu wählen gab.</summary>
+    public string? PlacementReason { get; init; }
+
+    /// <summary>So viele Bytes werden übertragen, Video und Untertitel zusammen.</summary>
+    public long RequiredBytes { get; init; }
+
+    /// <summary>Die übrigen Zielordner der Kategorie. Ein neuer Titelordner darf dort nicht schon entstanden sein.</summary>
+    public IReadOnlyList<string> SiblingLibraries { get; init; } = [];
+
+    /// <summary>Der Titel mit allen Namen, unter denen sein Ordner gefunden wird.</summary>
+    public TitleInfo? SearchTitle { get; init; }
     public IReadOnlyList<string> FolderAlternatives { get; init; } = [];
     public IReadOnlyList<CompanionTransfer> Companions { get; init; } = [];
     public IReadOnlyList<ExistingFile> Existing { get; init; } = [];

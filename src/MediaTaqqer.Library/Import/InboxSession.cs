@@ -88,10 +88,9 @@ public sealed class InboxSession(
                 if (!isDecided) known[item.File.FullPath] = new ImportSelection(item);
             }
 
-            var isOutdated = await planner.IsOutdatedAsync(_snapshot);
             var snapshot = new LibrarySnapshot();
             var plan = await planner.PlanAsync(known.Values.ToList(), settings, snapshot, ct);
-            if (isOutdated) UncheckChanged(plan);
+            UncheckChanged(plan);
             (Inbox, ReadAt, Problems) = (settings, DateTimeOffset.Now, problems);
             (_selections, _snapshot, _plan) = ([.. known.Values], snapshot, plan);
             Publish();
@@ -162,7 +161,8 @@ public sealed class InboxSession(
         var isOutdated = await planner.IsOutdatedAsync(_snapshot);
         var snapshot = isOutdated ? new LibrarySnapshot() : _snapshot;
         var plan = await planner.PlanAsync(selections, Inbox!, snapshot, ct);
-        var changed = isOutdated ? UncheckChanged(plan) : [];
+        // Auch ohne neuen Stand: Weil der ganze Stapel zählt, kann eine Entscheidung andere Titel verschieben
+        var changed = UncheckChanged(plan);
         (_selections, _snapshot, _plan) = (selections, snapshot, plan);
         return changed;
     }
@@ -179,12 +179,10 @@ public sealed class InboxSession(
     }
 
     /// <summary>Sortiert die angehakten Dateien ein. Was gelungen ist, verschwindet aus der Liste.</summary>
-    /// <exception cref="IOException">Der Speicherplatz reicht nicht, es wurde nichts geändert.</exception>
     public Task<List<ImportFileResult>> ExecuteAsync(IProgress<int>? progress = null, CancellationToken ct = default) => ExecuteAsync(r => r.IsSelected, progress, ct);
 
     /// <summary>Sortiert ohne Rückfrage ein, was ohne jeden Zweifel erkannt wurde. Wo schon jemand eingegriffen hat, entscheidet weiter dieser Mensch.</summary>
     /// <param name="paths">Nur diese Dateien.</param>
-    /// <exception cref="IOException">Der Speicherplatz reicht nicht, es wurde nichts geändert.</exception>
     public Task<List<ImportFileResult>> ExecuteSureAsync(IReadOnlySet<string> paths, IProgress<int>? progress = null, CancellationToken ct = default) => ExecuteAsync(
         r => paths.Contains(r.Path) && r.IsSelected && r.Plan is { IsPreselected: true, Selection.IsDecided: false }, progress, ct);
 
@@ -221,6 +219,8 @@ public sealed class InboxSession(
             _selections = _selections.Where(s => !done.Contains(s.Item.File.FullPath) && File.Exists(s.Item.File.FullPath)).ToList();
             _snapshot = new LibrarySnapshot();
             _plan = await planner.PlanAsync(_selections, Inbox, _snapshot, CancellationToken.None);
+            // Was liegen blieb, wurde mit neu gemessenem Platz geplant
+            UncheckChanged(_plan);
             Publish();
             await UpdateCatalogAsync(results);
             return results;

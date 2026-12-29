@@ -75,7 +75,7 @@ internal sealed class ImportFixture : IDisposable
         var transfer = new FileTransfer(access, TestAccess.Operations, Disks);
         History = new OperationHistory(_database, TestAccess.Operations, bin, transfer, Disks, _mkvTool);
         History.Initialize();
-        _planner = new ImportPlanner(_settings, access, _details, Disks, Catalog, matcher, EpisodeResolver) { FolderTimeout = folderTimeout ?? TimeSpan.FromSeconds(15) };
+        _planner = new ImportPlanner(_settings, access, _details, Disks, bin, Catalog, matcher, EpisodeResolver) { FolderTimeout = folderTimeout ?? TimeSpan.FromSeconds(15) };
         _executor = new ImportExecutor(TestAccess.Operations, transfer, bin, Disks, History);
         Renamer = new TitleRenamer(_settings, Catalog, Scanner, new RenameService(TestAccess.Operations), TestAccess.Operations, History);
         Compliance = new MkvComplianceService(_mkvTool, new FileService(TestAccess.Everything), presetDirectory: Temp.Combine("daten", "presets"));
@@ -150,11 +150,11 @@ internal sealed class ImportFixture : IDisposable
     public FakeDisks Disks { get; } = new();
 
     /// <summary>Legt einen Ordner an, der ein eigenes Laufwerk ist.</summary>
-    public string AddDisk(string folder, long? freeBytes = FakeDisks.Plenty)
+    public string AddDisk(string folder, long? freeBytes = FakeDisks.Plenty, long? totalBytes = null)
     {
         var path = Temp.Combine(folder.Split('/'));
         Directory.CreateDirectory(path);
-        Disks.Add(path, freeBytes);
+        Disks.Add(path, freeBytes, totalBytes: totalBytes);
         return path;
     }
 

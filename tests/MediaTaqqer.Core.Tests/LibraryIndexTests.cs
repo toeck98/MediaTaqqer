@@ -123,6 +123,25 @@ public sealed class LibraryIndexTests : IDisposable
     }
 
     [Fact]
+    public void Seasons_AreReadWithTheirEpisodes()
+    {
+        _temp.CreateFile("Staffel 1/Dark S01E01.mkv");
+        _temp.CreateFile("Staffel 1/02.mkv");
+        _temp.CreateFile("Staffel 1/Sample/Dark S01E09.mkv");
+        _temp.CreateFile("Specials/Dark S00E01.mkv");
+        _temp.CreateFile("Dark S02E03-E04.mkv");
+        _temp.CreateFile("Season 03/notiz.txt");
+
+        var seasons = LibraryIndex.ReadSeasons(_temp.Path);
+
+        Assert.Equal([0, 1, 2], seasons.Keys.Order());
+        Assert.Contains(1, seasons[1]);
+        Assert.DoesNotContain(9, seasons[1]);
+        Assert.Equal([3, 4], seasons[2].Order());
+        Assert.Empty(LibraryIndex.ReadSeasons(_temp.Combine("fehlt")));
+    }
+
+    [Fact]
     public void FlatShows_StayFlat()
     {
         Assert.Null(LibraryIndex.FindSeasonFolder(_temp.Path, 1));
